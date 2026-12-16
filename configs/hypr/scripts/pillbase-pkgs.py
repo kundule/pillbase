@@ -40,6 +40,21 @@ PACKAGES = {
 ACTIVE = ("pulling", "building", "installing", "restarting")
 
 
+def build_jobs():
+    """
+    Parallel compile jobs for a package build: one per CPU thread, but no more than one per
+    1.5 GB of RAM. The engine's C++ files take about that much each, and on a 16-thread laptop
+    with 5.5 GB a -j16 build runs out of memory and the OOM killer takes the terminal with it.
+    """
+    try:
+        with open("/proc/meminfo") as f:
+            kb = next(int(l.split()[1]) for l in f if l.startswith("MemTotal:"))
+    except (OSError, StopIteration, ValueError):
+        kb = 0
+    by_ram = max(1, kb // (1536 * 1024)) if kb else 2
+    return max(1, min(os.cpu_count() or 1, by_ram))
+
+
 def installed_version(pkg):
     try:
         r = subprocess.run(["pacman", "-Q", pkg], capture_output=True, text=True, check=False)
@@ -131,13 +146,13 @@ def start(key):
     return {"ok": True}
 
 
-def step(argv, cwd=None):
+def step(argv, cwd=None, env=None):
     """Run one step with its output appended to the log; returns the exit code."""
     with LOG.open("a") as log:
         log.write("$ " + " ".join(argv) + "\n")
         log.flush()
         try:
-            return subprocess.run(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+            return subprocess.run(argv, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
                                   stdin=subprocess.DEVNULL, check=False).returncode
         except OSError as exc:
             log.write(f"{exc}\n")
@@ -190,7 +205,9 @@ def run(key):
     # --nodeps: installing dependencies needs sudo, which a background job has no terminal for, and
     # pacman cannot see tools from outside it (cargo from rustup). The installer pulled the
     # dependencies already; a tool that is really missing fails the build with its own message.
-    rc = step(["makepkg", "-f", "--noconfirm", "--nodeps"], cwd=d)
+    jobs = str(build_jobs())
+    env = dict(os.environ, MAKEFLAGS=f"-j{jobs}", CMAKE_BUILD_PARALLEL_LEVEL=jobs)
+    rc = step(["makepkg", "-f", "--noconfirm", "--nodeps"], cwd=d, env=env)
     if rc != 0:
         return fail("the build failed: " + last_log_line())
     files = subprocess.run(["makepkg", "--packagelist"], cwd=d, capture_output=True, text=True,

@@ -76,6 +76,21 @@ def summary_lines(keys):
     return out
 
 
+def build_jobs():
+    """
+    Parallel compile jobs for a package build: one per CPU thread, but no more than one per
+    1.5 GB of RAM. The engine's C++ files take about that much each, and on a 16-thread laptop
+    with 5.5 GB a -j16 build runs out of memory and the OOM killer takes the terminal with it.
+    """
+    try:
+        with open("/proc/meminfo") as f:
+            kb = next(int(l.split()[1]) for l in f if l.startswith("MemTotal:"))
+    except (OSError, StopIteration, ValueError):
+        kb = 0
+    by_ram = max(1, kb // (1536 * 1024)) if kb else 2
+    return max(1, min(os.cpu_count() or 1, by_ram))
+
+
 def package_script(repo, pkgname):
     """
     Clone or update the package repo, then build and install it unless pacman already has
@@ -96,6 +111,7 @@ def package_script(repo, pkgname):
         f"have=$(pacman -Q {q(pkgname)} 2>/dev/null | awk '{{print $2}}')",
         f"if [ -n \"$want\" ] && [ \"$want\" = \"$have\" ]; then "
         f"echo '  {pkgname} '\"$have\"' is already installed'; exit 0; fi",
+        f"export MAKEFLAGS=-j{build_jobs()} CMAKE_BUILD_PARALLEL_LEVEL={build_jobs()}",
         "makepkg -si --noconfirm --needed",
     ])
 
