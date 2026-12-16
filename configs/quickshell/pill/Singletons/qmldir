@@ -30,3 +30,4 @@ singleton Tailscale Tailscale.qml
 singleton WallEngine WallEngine.qml
 singleton WallCycle WallCycle.qml
 singleton Workshop Workshop.qml
+singleton Dictate Dictate.qml

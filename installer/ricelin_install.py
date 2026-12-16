@@ -924,6 +924,8 @@ def run(args):
         if "spotify" in choices["extras"]:
             extras.spotify_theming(deploy.CONFIG_ROOT, lambda argv: _run(argv, dry),
                                    lambda cmd: _shell(cmd, dry), distro.ROOT, record, notes, dry)
+        if "dictation" in choices["extras"]:
+            extras.dictation_setup(deploy.CONFIG_ROOT, lambda cmd: _shell(cmd, dry), record, notes, dry)
 
         # k2. put the ricelin control CLI on PATH now that the script is deployed.
         ok, detail, linked = link_ricelin_cli(dry)

@@ -41,6 +41,8 @@ OPTIONS = [
      "Browse and subscribe to Wallpaper Engine items from the Wallpaper page (needs Steam)", True),
     ("spotify", "Spotify theming",
      "Spicetify with the pinned Comfy theme, colours follow the wallpaper live", False),
+    ("dictation", "Dictation",
+     "Hold Right Alt and talk: offline speech-to-text (about 2 GB of models; processor-only under 8 GB of RAM)", False),
     ("settings", "Restore my settings",
      "From your private pillbase-personal repo, never over existing files (skipped if you have none)", False),
 ]
@@ -71,6 +73,8 @@ def summary_lines(keys):
             out.append(f"Build and install the {labels[k].lower()} (makepkg).")
     if "spotify" in keys:
         out.append("Set up Spotify theming with Spicetify.")
+    if "dictation" in keys:
+        out.append("Set up offline dictation (downloads about 2 GB of speech models).")
     if "settings" in keys:
         out.append("Restore your saved shell settings where none exist yet.")
     return out
@@ -114,6 +118,25 @@ def package_script(repo, pkgname):
         f"export MAKEFLAGS=-j{build_jobs()} CMAKE_BUILD_PARALLEL_LEVEL={build_jobs()}",
         "makepkg -si --noconfirm --needed",
     ])
+
+
+def dictation_setup(config_root, shell, record, notes, dry):
+    """
+    Fetch the dictation models and build Whisper (no root): the deployed setup.sh, processor-only on a
+    machine under 8 GB of RAM, where Whisper large would not fit beside everything else.
+    """
+    script = Path(config_root) / "hypr" / "scripts" / "dictate" / "setup.sh"
+    try:
+        with open("/proc/meminfo") as f:
+            kb = next(int(l.split()[1]) for l in f if l.startswith("MemTotal:"))
+    except (OSError, StopIteration, ValueError):
+        kb = 0
+    cpu_only = 0 < kb < 8 * 1024 * 1024
+    ok, detail = shell(f"sh {shlex.quote(str(script))}" + (" --cpu-only" if cpu_only else ""))
+    record(ok, detail, "Set up dictation", f"Run sh {script} yourself, or Settings > Dictation > Set up.")
+    if ok and not dry:
+        notes.append("Dictation is set up" + (" (Parakeet on the processor, for this machine's RAM)" if cpu_only else "")
+                     + ": turn it on in Settings > Dictation, then hold Right Alt and talk.")
 
 
 def install_packages(keys, shell, record):

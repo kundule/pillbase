@@ -4,7 +4,7 @@ var sections = [
     { title: "Pill", pages: ["pill", "appearance", "clock", "notifications", "presets"] },
     { title: "Desktop", pages: ["windows", "workspaces", "animation", "wallpaper"] },
     { title: "Devices", pages: ["display", "input"] },
-    { title: "System", pages: ["keybinds", "idlelock", "recorder", "weather", "updates"] }
+    { title: "System", pages: ["keybinds", "dictation", "idlelock", "recorder", "weather", "updates"] }
 ];
 
 var pages = {
@@ -20,6 +20,7 @@ var pages = {
     display:    { name: "Display",      kanji: "画", icon: "monitor",    file: "PageDisplay.qml",    preview: false, desc: "Arrange monitors, pick modes and scale" },
     input:      { name: "Input",        kanji: "操", icon: "mouse",      file: "PageInput.qml",      preview: false, desc: "Pointer, keyboard and cursor" },
     keybinds:   { name: "Keybinds",     kanji: "鍵", icon: "keyboard",   file: "PageKeybinds.qml",   preview: false, desc: "Every shortcut, searchable and editable" },
+    dictation:  { name: "Dictation",    kanji: "声", icon: "mic",        file: "PageDictation.qml",  preview: false, desc: "Hold a key, talk, and the words land where you type" },
     idlelock:   { name: "Idle & lock",  kanji: "錠", icon: "lock",       file: "PageIdleLock.qml",   preview: false, desc: "When the screen locks, blanks and sleeps" },
     recorder:   { name: "Recorder",     kanji: "録", icon: "video",      file: "PageRecorder.qml",   preview: false, desc: "Frame rate, quality, audio and where clips go" },
     weather:    { name: "Weather",      kanji: "天", icon: "cloud",      file: "PageWeather.qml",    preview: true,  desc: "Town and units" },

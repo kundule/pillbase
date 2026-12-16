@@ -10,6 +10,8 @@ Face {
     mode: "rest"
 
     readonly property real s: host.s
+    /** A dictation take started on this monitor: the module row gives way to the mic bars, the pill keeps its shape. */
+    readonly property bool dictating: Dictate.active && Dictate.mon === face.host.screenName
     readonly property real rowWidth: face.host.specialView !== "" ? special.implicitWidth : modules.implicitWidth
 
     /**
@@ -29,12 +31,41 @@ Face {
         anchors.centerIn: parent
         visible: face.host.specialView === ""
         ids: Flags.idleModules
+        opacity: face.dictating ? 0 : 1
+        scale: face.dictating ? 0.92 : 1
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Motion.standard
+                easing.type: Motion.easeStandard
+            }
+        }
+        Behavior on scale {
+            NumberAnimation {
+                duration: Motion.standard
+                easing.type: Motion.easeStandard
+            }
+        }
         phase: "rest"
         host: face.host
         s: face.s
         screenName: face.host.screenName
         barWindow: face.host.barWindow
         live: face.live
+    }
+
+    DictateBars {
+        anchors.centerIn: parent
+        width: Math.max(60 * face.s, modules.implicitWidth)
+        height: modules.implicitHeight > 0 ? modules.implicitHeight : 24 * face.s
+        s: face.s
+        visible: face.dictating || opacity > 0.01
+        opacity: face.dictating ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Motion.standard
+                easing.type: Motion.easeStandard
+            }
+        }
     }
 
     Text {

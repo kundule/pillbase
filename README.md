@@ -44,6 +44,13 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 - OpenRGB lighting follows the wallpaper palette, with a fade.
 - Spotify follows it live through Spicetify and a pinned (reviewed, offline) copy of the Comfy theme.
 
+**Dictation**
+- Hold Right Alt (AltGr on UK and similar layouts), talk, let go: the words are pasted where you're
+  typing and copied. Tap twice to keep listening hands-free. Fully offline.
+- Whisper on the graphics card (Vulkan) or Parakeet on the processor, voice commands for new lines,
+  lists, quotes and brackets, a word count and history in Settings > Dictation, and a tray icon.
+- Settings > Dictation > Set up downloads the models (about 2 GB, or 760 MB processor-only).
+
 **Your fork, your updates**
 - The in-app updater pulls from this repo, not upstream, and Settings > Updates has a **Get updates**
   switch to freeze an install exactly as it is.
@@ -71,6 +78,7 @@ and starts the guided installer: packages, configs (anything it replaces is back
 | Live wallpaper engine | builds and installs the patched engine (10+ minutes) |
 | Steam Workshop helper | builds and installs the Workshop helper |
 | Spotify theming | Spicetify + pinned Comfy theme + live colours (pick Spotify and Spicetify in Optional apps) |
+| Dictation | downloads the speech models and builds Whisper (processor-only under 8 GB of RAM) |
 | Restore my settings | copies your private `pillbase-personal` repo in, if you have one |
 
 Then start `Hyprland` from a TTY. Skip the wizard with flags:
@@ -119,6 +127,7 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
 | `Super` + `T` | toggle floating |
 | `Super` + `L` | lock |
 | `Print` | rishot |
+| `Right Alt` (hold) | dictation; tap twice to lock it on |
 
 ## Credits
 
@@ -129,6 +138,10 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
   [@Seza007](https://github.com/Seza007); AutoEQ profiles come from [AutoEq](https://github.com/jaakkopasanen/AutoEq).
 - [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) by Almamu (GPL-3.0), patched.
 - The Workshop helper is forked from [skwd-deck](https://github.com/liixini/skwd-deck) by liixini (MIT).
+- Dictation is ported from [Lumen](https://github.com/aprameyansr/Lumen) by Aprameyan Srinivasa
+  Raghavan (MIT, notice in `configs/hypr/scripts/dictate/LICENSE-lumen`), running
+  [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
+  with NVIDIA's Parakeet model.
 - [Comfy](https://github.com/Comfy-Themes/Spicetify) (WTFPL) and
   [spicetify-visualizer](https://github.com/Konsl/spicetify-visualizer) (MIT), pinned copies in `extras/spicetify`.
 

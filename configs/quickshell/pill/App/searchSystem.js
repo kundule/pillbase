@@ -39,6 +39,10 @@ var entries = [
 
     { page: "updates", tab: "", group: "Updates", label: "Get updates", sub: "Turn Pillbase updates on or off", keywords: "stop disable pause turn off freeze updates automatic", key: "updates.enabled", advanced: false },
     { page: "updates", tab: "", group: "Wallpaper engine and Workshop helper", label: "Update the wallpaper engine", sub: "Rebuilds the engine or Workshop helper when a newer one is out", keywords: "linux-wallpaperengine engine workshop steam helper rebuild package pkgbuild", key: "updates.pkg.engine", advanced: false },
+    { page: "dictation", tab: "", group: "Set up", label: "Set up dictation", sub: "Download the speech models and build Whisper", keywords: "voice speech talk whisper parakeet transcribe speech-to-text stt install", key: "dictation.setup", advanced: false },
+    { page: "dictation", tab: "", group: "Dictation", label: "Dictation", sub: "Hold a key and talk, the words are pasted where you type", keywords: "voice speech talk microphone transcribe speech-to-text stt right alt", key: "dictation.enabled", advanced: false },
+    { page: "dictation", tab: "", group: "Dictation", label: "Dictation engine", sub: "Whisper on the graphics card or Parakeet on the processor", keywords: "whisper parakeet gpu cpu model", key: "dictation.engine", advanced: false },
+    { page: "dictation", tab: "", group: "Dictation", label: "Dictation microphone", sub: "Which mic dictation listens to", keywords: "mic input source headset", key: "dictation.mic", advanced: false },
     { page: "updates", tab: "", group: "Installed version", label: "Check for updates", sub: "See if a newer Pillbase is out", keywords: "version upgrade new release latest", key: "updates.check", advanced: false },
     { page: "updates", tab: "", group: "Installed version", label: "Update now", sub: "Installs the update and restarts the shell", keywords: "upgrade install latest version", key: "updates.check", advanced: false },
     { page: "updates", tab: "", group: "Installed version", label: "What's new", sub: "The changelog of a waiting update", keywords: "changelog release notes changes news", key: "updates.check", advanced: false }

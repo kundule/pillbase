@@ -112,7 +112,7 @@ ShellRoot {
         settings: "", appearance: "appearance", fontpicker: "appearance", look: "windows",
         display: "display", input: "input", animation: "animation", keybinds: "keybinds",
         workspaces: "workspaces", stash: "workspaces", spaceapps: "workspaces",
-        idlelock: "idlelock", updates: "updates", weather: "weather", livewall: "wallpaper:Live", wallcycle: "wallpaper:Cycling", wallpick: "wallpaper:Pick", workshop: "wallpaper:Workshop"
+        idlelock: "idlelock", updates: "updates", weather: "weather", dictation: "dictation", livewall: "wallpaper:Live", wallcycle: "wallpaper:Cycling", wallpick: "wallpaper:Pick", workshop: "wallpaper:Workshop"
     })
     property string appPage: ""
 
@@ -164,6 +164,14 @@ ShellRoot {
 
     Process {
         id: awakeNote
+    }
+
+    /** Dictation without the bind: `qs -c pill ipc call dictate press` / `release` / `cancel`. */
+    IpcHandler {
+        target: "dictate"
+        function press(): void { Dictate.press(); }
+        function release(): void { Dictate.release(); }
+        function cancel(): void { Dictate.cancel(); }
     }
 
     IpcHandler {
@@ -278,6 +286,7 @@ ShellRoot {
              * for the same reason, so only a busy state that survives the binding pass brings the pill back.
              */
             readonly property bool pillBusy: modal || pill.hovered || pill.held || ScreenRec.recording
+                || (Dictate.active && Dictate.mon === pill.screenName)
                 || (pill.mode !== "rest" && !((pill.mode === "toast"
                         || (pill.mode === "osd" && (pill.osdKind === "track" || pill.osdKind === "battery")))
                     && idleCollapsed && !Flags.pillHideToasts))

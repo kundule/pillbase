@@ -50,6 +50,9 @@ Singleton {
     property alias musicViz: adapter.musicViz
     property alias gameMode: adapter.gameMode
     property alias pillAutoHide: adapter.pillAutoHide
+    property alias dictateEnabled: adapter.dictateEnabled
+    property alias dictateEngine: adapter.dictateEngine
+    property alias dictateMic: adapter.dictateMic
     property alias pillHideDelay: adapter.pillHideDelay
     property alias pillHideLine: adapter.pillHideLine
     property alias pillPixelShift: adapter.pillPixelShift
@@ -178,6 +181,12 @@ Singleton {
             property bool gameMode: false
             /** Auto-hide: after pillHideDelay seconds at rest the pill collapses to a thin line (or nothing) and windows grow into its band; hover the line to bring it back. Burn-in care for OLED. */
             property bool pillAutoHide: false
+            /** Hold-to-talk dictation on the `dictate` global bind; off until Settings → Dictation has set it up. */
+            property bool dictateEnabled: false
+            /** "whisper" (GPU, most accurate) or "parakeet" (CPU, light). */
+            property string dictateEngine: "whisper"
+            /** A PipeWire source node name, or "default". */
+            property string dictateMic: "default"
             property real pillHideDelay: 4
             property bool pillHideLine: true
             /** Nudges the pill a few pixels every few minutes so the same pixels are not lit all day. */
