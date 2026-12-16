@@ -47,6 +47,7 @@ var entries = [
     { page: "display", tab: "", group: "Colour", label: "Colour mode", sub: "sRGB, wide gamut or HDR", keywords: "hdr color colour mode gamut srgb wide bt2020 edid cm", key: "display.color", advanced: false },
     { page: "display", tab: "", group: "Colour", label: "Adaptive sync", sub: "VRR matches the refresh rate to the game", keywords: "vrr adaptive sync freesync gsync variable refresh tearing", key: "display.vrr", advanced: false },
     { page: "display", tab: "", group: "HDR", label: "SDR brightness", sub: "How bright normal content looks while HDR is on", keywords: "hdr sdr brightness", key: "display.sdrBrightness", advanced: false },
+    { page: "display", tab: "", group: "HDR", label: "SDR curve", sub: "Gamma 2.2 or sRGB for normal content in HDR", keywords: "hdr sdr eotf gamma 2.2 srgb curve washed out", key: "display.sdrCurve", advanced: false },
     { page: "display", tab: "", group: "HDR", label: "SDR saturation", sub: "How vivid normal content looks while HDR is on", keywords: "hdr sdr saturation vivid", key: "display.sdrSaturation", advanced: false },
     { page: "display", tab: "", group: "HDR", label: "HDR luminance", sub: "Black level and peak brightness", keywords: "hdr luminance nits peak black level brightness", key: "display.luminance", advanced: true },
 

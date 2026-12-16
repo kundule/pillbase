@@ -73,6 +73,14 @@ Singleton {
     property bool pendingRestart: false
 
     /**
+     * Startup sync: hyprsunset with no conf falls back to its built-in 6000 K, which tints the screen even with night light off, so the conf is written (and the daemon re-armed if it was missing) and the live state pushed.
+     */
+    function restore() {
+        var had = writer.text().length > 0;
+        root.commit(!had);
+    }
+
+    /**
      * The conf write and daemon restart are debounced so a scrub flurry collapses into one write and one restart.
      */
     function commit(restart) {
@@ -113,6 +121,7 @@ Singleton {
     FileView {
         id: writer
         path: root.confPath
+        blockLoading: true
         atomicWrites: true
         printErrors: false
     }

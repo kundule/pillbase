@@ -46,6 +46,7 @@ ShellRoot {
         refresh();
         Devices.restore();
         Devices.detect();
+        NightLight.restore();
         void GameMode.active;
         void Sound.eq;
     }
