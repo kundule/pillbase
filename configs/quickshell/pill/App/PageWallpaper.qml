@@ -704,7 +704,7 @@ AppPage {
     AppGroup {
         tab: "Live"
         title: "On screen now"
-        visible: !WallEngine.anyLive
+        visible: page.currentTab === "Live" && !WallEngine.anyLive
 
         Text {
             x: 12 * page.s
