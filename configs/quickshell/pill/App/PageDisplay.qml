@@ -24,60 +24,110 @@ AppPage {
     property string pendingOut: ""
     property int countdown: 0
     property string note: ""
-    property bool quietRead: false
     property bool loaded: false
 
-    /** A map drag waiting for Apply: `{ name, side }`, or null. */
-    property var pendingMove: null
-
-    property int resIndex: 0
-    property int rateIndex: 0
-    property real pickScale: 1
+    /** What the selected screen runs now (`base`) and what the controls show (`draft`), both shaped by Mon.draftFrom. */
+    property var base: null
+    property var draft: null
+    property var selLua: null
     property bool pendingMain: false
+
+    /** The fields Apply sent, kept for writing monitors.lua on Keep. */
+    property var applied: null
 
     readonly property var selMon: monitorByName(selName)
     readonly property bool selIsMain: selMon !== null && selMon.name === mainName
     readonly property bool locked: pendingOut.length > 0
     readonly property var resolutions: selMon ? resolutionsFor(selMon) : []
-    readonly property var pickedRes: resolutions.length > 0 ? resolutions[Math.min(resIndex, resolutions.length - 1)] : null
+    readonly property var pickedRes: draft ? resolutions.find(r => r.w === draft.w && r.h === draft.h) || null : null
     readonly property var rates: pickedRes ? pickedRes.rates : []
-    readonly property int pickedHz: rates.length > 0 ? rates[Math.min(rateIndex, rates.length - 1)] : 0
-    readonly property bool pending: selMon !== null && pendingOut === selMon.name
     readonly property var nativeRes: selMon && selMon.modes.length > 0 ? selMon.modes.reduce((a, m) => m.w * m.h > a.w * a.h ? m : a) : null
+    readonly property var pendingDiff: base && draft ? Mon.diffFields(base, draft) : ({})
+    readonly property bool hdrOn: draft !== null && (draft.cm === "hdr" || draft.cm === "hdredid")
 
+    /** Screens that show the desktop (not off, not mirroring), so the map and the Main / Mirror pickers agree. */
+    readonly property var liveScreens: monitors.filter(m => {
+        const mine = m.name === selName && draft !== null;
+        return !(mine ? draft.disabled : m.disabled) && !(mine ? draft.mirror : m.mirrorOf);
+    })
+
+    readonly property var changeLabels: ({
+        mode: "mode", position: "position", scale: "scale", transform: "rotation", bitdepth: "bit depth",
+        vrr: "adaptive sync", cm: "colour mode", sdrbrightness: "SDR brightness", sdrsaturation: "SDR saturation",
+        sdr_min_luminance: "luminance", sdr_max_luminance: "luminance", min_luminance: "luminance",
+        max_luminance: "luminance", max_avg_luminance: "luminance", mirror: "mirroring", disabled: "on / off"
+    })
     readonly property var changes: {
-        const mon = selMon;
         const out = [];
-        if (!mon || !pickedRes)
-            return out;
-        if (pickedRes.w !== mon.width || pickedRes.h !== mon.height)
-            out.push("resolution");
-        if (pickedHz !== mon.refresh)
-            out.push("refresh rate");
-        if (pickScale !== mon.scale)
-            out.push("scale");
-        const p = pendingXY(mon);
-        if (p !== null && (p.x !== mon.x || p.y !== mon.y))
-            out.push("position");
+        const d = pendingDiff;
+        for (const k in d) {
+            let label = changeLabels[k] || k;
+            if (k === "mode" && base && draft)
+                label = base.w !== draft.w || base.h !== draft.h ? "resolution" : "refresh rate";
+            if (out.indexOf(label) === -1)
+                out.push(label);
+        }
         if (pendingMain && !selIsMain)
             out.push("main monitor");
         return out;
     }
-    readonly property bool dirty: changes.some(c => c !== "main monitor")
+    readonly property bool dirty: Object.keys(pendingDiff).length > 0
     readonly property bool applyReady: changes.length > 0
 
     readonly property var scaleOptions: {
         const base = [1, 1.25, 1.5, 2];
-        const list = selMon && base.indexOf(selMon.scale) < 0 ? base.concat([selMon.scale]).sort((a, b) => a - b) : base;
+        const cur = draft ? draft.scale : 1;
+        const list = base.indexOf(cur) < 0 ? base.concat([cur]).sort((a, b) => a - b) : base;
         return list.map(v => ({ label: Math.round(v * 100) + "%", value: v }));
     }
 
+    readonly property var transformOptions: [
+        { label: "Normal", value: 0 }, { label: "Rotated 90°", value: 1 },
+        { label: "Rotated 180°", value: 2 }, { label: "Rotated 270°", value: 3 },
+        { label: "Flipped", value: 4 }, { label: "Flipped, 90°", value: 5 },
+        { label: "Flipped, 180°", value: 6 }, { label: "Flipped, 270°", value: 7 }
+    ]
+
+    /** HDR presets only for a screen that says it can do HDR, wide only for BT.2020, unless monitors.lua already asks for one. */
+    readonly property var cmOptions: {
+        const mon = selMon;
+        const cur = draft ? draft.cm : null;
+        const all = [
+            { label: "Auto", value: null, ok: true },
+            { label: "sRGB", value: "srgb", ok: true },
+            { label: "Adobe RGB", value: "adobe", ok: true },
+            { label: "Wide (BT.2020)", value: "wide", ok: mon && mon.wideCapable },
+            { label: "From the screen (EDID)", value: "edid", ok: true },
+            { label: "HDR", value: "hdr", ok: mon && mon.hdrCapable },
+            { label: "HDR, from the screen", value: "hdredid", ok: mon && mon.hdrCapable }
+        ];
+        return all.filter(o => o.ok || o.value === cur).map(o => ({ label: o.label, value: o.value }));
+    }
+
+    readonly property var vrrOptions: [
+        { label: "Use global", value: null }, { label: "Off", value: 0 }, { label: "On", value: 1 },
+        { label: "Fullscreen only", value: 2 }, { label: "Fullscreen games", value: 3 }
+    ]
+
+    readonly property var mirrorOptions: {
+        const list = [{ label: "Off", value: null }];
+        for (let i = 0; i < monitors.length; i++) {
+            const m = monitors[i];
+            if (m.name !== selName && !m.disabled && !m.mirrorOf)
+                list.push({ label: m.name, value: m.name });
+        }
+        return list;
+    }
+
+    /** At least one other screen must keep showing the desktop before this one may go dark or mirror. */
+    readonly property bool canLeaveDesktop: liveScreens.some(m => m.name !== selName)
+
     Component.onCompleted: readProc.running = true
 
-    /** Leaving with an unkept mode puts the old one back, the same as letting the timer run out. */
+    /** Leaving with an unkept change puts the old one back, the same as letting the timer run out. */
     Component.onDestruction: {
         if (pendingOut.length > 0)
-            Quickshell.execDetached(["sh", "-c", "sh \"$1\" revert \"$2\"", "sh", helper, pendingOut]);
+            Quickshell.execDetached(["sh", helper, "revert", pendingOut]);
     }
 
     onSelMonChanged: if (selMon) syncToCurrent()
@@ -90,9 +140,9 @@ AppPage {
     }
 
     function otherMonitor(name) {
-        for (let i = 0; i < monitors.length; i++)
-            if (monitors[i].name !== name)
-                return monitors[i];
+        for (let i = 0; i < liveScreens.length; i++)
+            if (liveScreens[i].name !== name)
+                return liveScreens[i];
         return null;
     }
 
@@ -111,119 +161,81 @@ AppPage {
             byRes[k].rates.sort((a, b) => b - a);
             list.push(byRes[k]);
         }
-        list.sort((a, b) => {
-            if (a.w === mon.width && a.h === mon.height)
-                return -1;
-            if (b.w === mon.width && b.h === mon.height)
-                return 1;
-            return b.w * b.h - a.w * a.h;
-        });
+        list.sort((a, b) => b.w * b.h - a.w * a.h);
         return list;
-    }
-
-    function nearestIn(list, hz) {
-        let best = 0;
-        let bestDiff = 1e9;
-        for (let i = 0; i < list.length; i++) {
-            const d = Math.abs(list[i] - hz);
-            if (d < bestDiff) {
-                bestDiff = d;
-                best = i;
-            }
-        }
-        return best;
     }
 
     function syncToCurrent() {
         const mon = selMon;
         if (!mon)
             return;
-        const resos = resolutionsFor(mon);
-        let ri = 0;
-        for (let i = 0; i < resos.length; i++) {
-            if (resos[i].w === mon.width && resos[i].h === mon.height) {
-                ri = i;
-                break;
+        selLua = Mon.readMonitor(luaNow(), mon.name);
+        base = Mon.draftFrom(mon, selLua);
+        draft = Object.assign({}, base);
+        pendingMain = false;
+    }
+
+    /** One draft edit; anything that changes the screen's footprint re-snaps it so it never overlaps or floats loose. */
+    function setDraft(fields) {
+        if (!draft)
+            return;
+        const d = Object.assign({}, draft, fields);
+        if ("w" in fields || "scale" in fields || "transform" in fields || "disabled" in fields || "mirror" in fields) {
+            const others = rectsExcept(selName);
+            if (others.length > 0 && !d.disabled && !d.mirror) {
+                const sz = Mon.logicalSize(d.w, d.h, d.scale, d.transform);
+                const p = Mon.snapPosition({ x: d.x, y: d.y, w: sz.w, h: sz.h }, others, 0);
+                d.x = p.x;
+                d.y = p.y;
             }
         }
-        resIndex = ri;
-        rateIndex = nearestIn(resos.length > 0 ? resos[ri].rates : [], mon.refresh);
-        pickScale = mon.scale;
-        pendingMain = false;
-        pendingMove = null;
+        draft = d;
     }
 
-    function pickRes(i) {
-        resIndex = i;
-        rateIndex = 0;
-    }
-
-    function placementXY(other, side, w, h) {
-        const oW = Math.round(other.width / other.scale);
-        const oH = Math.round(other.height / other.scale);
-        if (side === "left")
-            return { x: other.x - w, y: other.y };
-        if (side === "above")
-            return { x: other.x, y: other.y - h };
-        if (side === "below")
-            return { x: other.x, y: other.y + oH };
-        return { x: other.x + oW, y: other.y };
-    }
-
-    function pendingXY(mon) {
-        if (!pendingMove || pendingMove.name !== mon.name || !pickedRes)
-            return null;
-        const other = otherMonitor(mon.name);
-        if (!other)
-            return null;
-        return placementXY(other, pendingMove.side, Math.round(pickedRes.w / pickScale), Math.round(pickedRes.h / pickScale));
-    }
-
-    /** A dropped tile snaps to the side of the other screen its centre landed on; dropping it back home clears the move. */
-    function dropTile(name, cx, cy) {
-        const mon = monitorByName(name);
-        const other = otherMonitor(name);
-        if (!mon || !other)
+    function pickRes(key) {
+        const r = resolutions.find(x => x.key === key);
+        if (!r || !selMon)
             return;
-        const oT = mapLayout.tiles.find(t => t.name !== name);
-        if (!oT)
-            return;
-        const nx = (cx - (oT.x + oT.w / 2)) / oT.w;
-        const ny = (cy - (oT.y + oT.h / 2)) / oT.h;
-        const side = Math.abs(nx) >= Math.abs(ny) ? (nx < 0 ? "left" : "right") : (ny < 0 ? "above" : "below");
-        const isSel = name === selName && pickedRes;
-        const w = isSel ? Math.round(pickedRes.w / pickScale) : Math.round(mon.width / mon.scale);
-        const h = isSel ? Math.round(pickedRes.h / pickScale) : Math.round(mon.height / mon.scale);
-        const p = placementXY(other, side, w, h);
-        if (name !== selName)
-            selName = name;
-        pendingMove = p.x === mon.x && p.y === mon.y ? null : { name: name, side: side };
+        const hz = r.rates.indexOf(draft.hz) >= 0 ? draft.hz : r.rates[0];
+        setDraft({ w: r.w, h: r.h, hz: hz, exact: Mon.exactRate(selMon, r.w, r.h, hz) });
     }
 
-    /** Tile rects for the map; selection stays out of them so a click never rebuilds the Repeater mid-press. */
+    function pickRate(hz) {
+        if (selMon)
+            setDraft({ hz: hz, exact: Mon.exactRate(selMon, draft.w, draft.h, hz) });
+    }
+
+    /** HDR wants a 10-bit signal, so picking it lifts an unset bit depth to 10. */
+    function pickCm(v) {
+        const f = { cm: v };
+        if ((v === "hdr" || v === "hdredid") && draft.bitdepth === null)
+            f.bitdepth = 10;
+        setDraft(f);
+    }
+
+    /** Desktop rect of a screen as the map shows it: the draft for the selected one, live for the rest. */
+    function rectFor(m) {
+        const d = m.name === selName && draft ? draft : null;
+        const w = d ? d.w : m.width, h = d ? d.h : m.height;
+        const sz = Mon.logicalSize(w, h, d ? d.scale : m.scale, d ? d.transform : m.transform);
+        return { name: m.name, x: d ? d.x : m.x, y: d ? d.y : m.y, w: sz.w, h: sz.h,
+            mode: w + " × " + h, hz: d ? d.hz : m.refresh, turned: (d ? d.transform : m.transform) % 2 === 1 };
+    }
+
+    function rectsExcept(name) {
+        return liveScreens.filter(m => m.name !== name).map(m => rectFor(m));
+    }
+
+    /** Tile rects for the map, keyed by name so the Repeater (over names) never rebuilds mid-drag. */
     readonly property var mapLayout: {
-        const mons = monitors;
         const W = mapArea.width - 2 * mapArea.pad;
         const H = mapArea.maxH;
-        if (mons.length === 0 || W <= 0)
-            return { h: 0, tiles: [] };
-        const rects = [];
+        const rects = liveScreens.map(m => rectFor(m));
+        if (rects.length === 0 || W <= 0)
+            return { h: 0, k: 1, ox: 0, minX: 0, minY: 0, byName: {} };
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (let i = 0; i < mons.length; i++) {
-            const m = mons[i];
-            const r = { name: m.name, hz: m.refresh, mode: m.width + " × " + m.height, x: m.x, y: m.y, w: Math.round(m.width / m.scale), h: Math.round(m.height / m.scale) };
-            if (m.name === selName && pickedRes && !locked) {
-                const p = pendingXY(m);
-                if (p) {
-                    r.x = p.x;
-                    r.y = p.y;
-                }
-                r.w = Math.round(pickedRes.w / pickScale);
-                r.h = Math.round(pickedRes.h / pickScale);
-                r.mode = pickedRes.w + " × " + pickedRes.h;
-                r.hz = pickedHz;
-            }
-            rects.push(r);
+        for (let i = 0; i < rects.length; i++) {
+            const r = rects[i];
             minX = Math.min(minX, r.x);
             minY = Math.min(minY, r.y);
             maxX = Math.max(maxX, r.x + r.w);
@@ -231,10 +243,26 @@ AppPage {
         }
         const k = Math.min(W / (maxX - minX), H / (maxY - minY));
         const ox = mapArea.pad + (W - (maxX - minX) * k) / 2;
-        return {
-            h: (maxY - minY) * k,
-            tiles: rects.map(t => ({ name: t.name, hz: t.hz, mode: t.mode, x: ox + (t.x - minX) * k, y: (t.y - minY) * k, w: t.w * k, h: t.h * k }))
-        };
+        const byName = {};
+        for (let i = 0; i < rects.length; i++) {
+            const t = rects[i];
+            byName[t.name] = { mode: t.mode, hz: t.hz, turned: t.turned,
+                x: ox + (t.x - minX) * k, y: (t.y - minY) * k, w: t.w * k, h: t.h * k };
+        }
+        return { h: (maxY - minY) * k, k: k, ox: ox, minX: minX, minY: minY, byName: byName };
+    }
+
+    /** A dropped tile (top-left at map px `tx`, `ty`) lands flush against the nearest free side of another screen. */
+    function dropTile(name, tx, ty) {
+        const L = mapLayout;
+        const t = L.byName[name];
+        if (!t || L.k <= 0)
+            return;
+        if (name !== selName)
+            selName = name;
+        const r = { x: L.minX + (tx - L.ox) / L.k, y: L.minY + ty / L.k, w: t.w / L.k, h: t.h / L.k };
+        const p = Mon.snapPosition(r, rectsExcept(name), 24 * page.s / L.k);
+        setDraft({ x: p.x, y: p.y });
     }
 
     /** monitors.lua stays in memory after the first read, so back-to-back rewrites never see a stale copy. */
@@ -265,7 +293,7 @@ AppPage {
         const other = otherMonitor(name);
         pendingMain = false;
         if (!other) {
-            note = "Main monitor needs two connected screens.";
+            note = "Main monitor needs two screens showing the desktop.";
             return;
         }
         const r = Mon.setWorkspaceLoops(luaNow(), name, other.name);
@@ -284,41 +312,41 @@ AppPage {
             note = "Saved. " + name + " is the main monitor now.";
     }
 
-    /** A main swap saves at once; mode, scale and position go to the helper and its 12 s watchdog. */
+    /** A main swap saves at once; every other change goes live through the helper and reverts unless kept. */
     function apply() {
         const mon = selMon;
-        if (!mon || locked)
+        if (!mon || locked || !draft)
             return;
         if (pendingMain && !selIsMain)
             applyMainSwap(mon.name);
         if (!dirty)
             return;
-        const p = pendingXY(mon);
+        applied = { out: mon.name, diff: pendingDiff, full: Mon.luaFields(draft), hadBlock: selLua !== null, draft: draft };
         applyProc.out = mon.name;
-        applyProc.mode = pickedRes.w + "x" + pickedRes.h + "@" + pickedHz;
-        applyProc.position = p ? p.x + "x" + p.y : mon.x + "x" + mon.y;
-        applyProc.scale = pickScale;
+        applyProc.newSpec = Mon.fullSpec(mon.name, selLua, draft);
+        applyProc.oldSpec = Mon.fullSpec(mon.name, selLua, base);
         pendingOut = mon.name;
         note = "";
         applyProc.running = true;
     }
 
     function keep() {
-        if (!locked)
+        if (!locked || !applied)
             return;
         keepProc.out = pendingOut;
         keepProc.running = true;
-        const r = Mon.setMonitor(luaNow(), applyProc.out, applyProc.mode, applyProc.position, applyProc.scale);
         cancelCountdown();
+        const r = Mon.setFields(luaNow(), applied.out, applied.hadBlock ? applied.diff : applied.full);
         if (!r.ok) {
             note = "Live for now, but monitors.lua was not written: " + r.error;
             return;
         }
         luaText = r.text;
         writer.put(r.text);
-        quietRead = true;
         readProc.running = true;
-        note = "Saved. " + applyProc.out + " runs at " + applyProc.mode.replace("x", " × ").replace("@", " · ") + " Hz, scale " + Math.round(applyProc.scale * 100) + "%.";
+        const d = applied.draft;
+        note = d.disabled ? "Saved. " + applied.out + " stays off."
+            : "Saved. " + applied.out + " runs at " + d.w + " × " + d.h + " · " + d.hz + " Hz, scale " + Math.round(d.scale * 100) + "%.";
         App.toast("Display kept");
     }
 
@@ -328,7 +356,7 @@ AppPage {
         revertProc.out = pendingOut;
         revertProc.running = true;
         cancelCountdown();
-        note = why || "Reverted to the previous mode.";
+        note = why || "Reverted to the previous settings.";
     }
 
     function cancelCountdown() {
@@ -339,7 +367,7 @@ AppPage {
 
     Process {
         id: readProc
-        command: ["hyprctl", "monitors", "-j"]
+        command: ["hyprctl", "monitors", "all", "-j"]
         stdout: StdioCollector {
             onStreamFinished: {
                 page.monitors = Mon.parse(this.text);
@@ -350,7 +378,6 @@ AppPage {
                 } else if (page.selMon) {
                     page.syncToCurrent();
                 }
-                page.quietRead = false;
                 page.loaded = true;
             }
         }
@@ -359,17 +386,16 @@ AppPage {
     Process {
         id: applyProc
         property string out: ""
-        property string mode: ""
-        property string position: ""
-        property real scale: 1
-        command: ["sh", "-c", "sh \"$1\" apply \"$2\" \"$3\" \"$4\" \"$5\"", "sh", page.helper, out, mode, position, String(scale)]
+        property string newSpec: ""
+        property string oldSpec: ""
+        command: ["sh", page.helper, "apply", out, newSpec, oldSpec]
         onExited: (code) => {
             if (code === 0) {
                 page.countdown = 12;
                 countTimer.start();
             } else {
                 page.pendingOut = "";
-                page.note = "Apply failed. The current mode could not be saved first.";
+                page.note = "Apply failed before anything changed.";
             }
         }
     }
@@ -377,17 +403,14 @@ AppPage {
     Process {
         id: keepProc
         property string out: ""
-        command: ["sh", "-c", "sh \"$1\" keep \"$2\"", "sh", page.helper, out]
+        command: ["sh", page.helper, "keep", out]
     }
 
     Process {
         id: revertProc
         property string out: ""
-        command: ["sh", "-c", "sh \"$1\" revert \"$2\"", "sh", page.helper, out]
-        onExited: {
-            page.quietRead = true;
-            readProc.running = true;
-        }
+        command: ["sh", page.helper, "revert", out]
+        onExited: readProc.running = true
     }
 
     Process {
@@ -458,10 +481,11 @@ AppPage {
     AppGroup {
         title: "Monitors"
         hint: "Undo does not cover this page; an unkept change reverts on its own"
+        enabled: !page.locked
 
         AppRow {
             label: "Arrangement"
-            sub: page.monitors.length > 1 ? "Drag a screen to move it. It snaps to a side of the other one. Click one to edit it below"
+            sub: page.liveScreens.length > 1 ? "Drag a screen anywhere along another; it snaps flush. Click one to edit it below"
                 : "Click the screen to edit it below"
             key: "display.map"
             block: true
@@ -469,7 +493,7 @@ AppPage {
             Rectangle {
                 id: mapArea
                 readonly property real pad: 18 * page.s
-                readonly property real maxH: 150 * page.s
+                readonly property real maxH: 170 * page.s
                 width: parent.width
                 height: (page.loaded ? Math.max(60 * page.s, page.mapLayout.h) : 60 * page.s) + 2 * pad
                 radius: 12 * page.s
@@ -480,7 +504,7 @@ AppPage {
 
                 Text {
                     anchors.centerIn: parent
-                    visible: page.loaded && page.monitors.length === 0
+                    visible: page.loaded && page.liveScreens.length === 0
                     text: "No screens reported by Hyprland"
                     color: Theme.textFaint
                     font.family: Theme.font
@@ -488,22 +512,25 @@ AppPage {
                 }
 
                 Repeater {
-                    model: page.mapLayout.tiles
+                    model: page.monitors.map(m => m.name)
 
                     Rectangle {
                         id: tile
-                        required property var modelData
+                        required property string modelData
 
-                        readonly property bool sel: modelData.name === page.selName
-                        readonly property bool isMain: modelData.name === page.mainName
-                        readonly property bool moved: page.pendingMove !== null && page.pendingMove.name === modelData.name
+                        readonly property var r: page.mapLayout.byName[modelData] || null
+                        readonly property bool sel: modelData === page.selName
+                        readonly property bool isMain: modelData === page.mainName
+                        readonly property bool moved: sel && page.draft !== null && page.base !== null
+                            && (page.draft.x !== page.base.x || page.draft.y !== page.base.y)
                         property real dx: 0
                         property real dy: 0
 
-                        x: modelData.x + 2 * page.s + dx
-                        y: mapArea.pad + modelData.y + 2 * page.s + dy
-                        width: Math.max(4, modelData.w - 4 * page.s)
-                        height: Math.max(4, modelData.h - 4 * page.s)
+                        visible: r !== null
+                        x: (r ? r.x : 0) + 2 * page.s + dx
+                        y: mapArea.pad + (r ? r.y : 0) + 2 * page.s + dy
+                        width: Math.max(4, (r ? r.w : 0) - 4 * page.s)
+                        height: Math.max(4, (r ? r.h : 0) - 4 * page.s)
                         z: tileArea.pressed ? 10 : (sel ? 5 : 0)
                         radius: 9 * page.s
                         color: sel ? Qt.alpha(Theme.onGlow, 0.12) : (tileArea.containsMouse ? Theme.cardTop : Theme.tileBg)
@@ -513,6 +540,8 @@ AppPage {
 
                         Behavior on x { enabled: !tileArea.pressed && !Motion.calm; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
                         Behavior on y { enabled: !tileArea.pressed && !Motion.calm; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                        Behavior on width { enabled: !Motion.calm; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                        Behavior on height { enabled: !Motion.calm; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
                         Behavior on color { ColorAnimation { duration: 140 } }
                         Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
@@ -524,7 +553,7 @@ AppPage {
                             Text {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
-                                text: tile.modelData.name
+                                text: tile.modelData
                                 color: Theme.cream
                                 elide: Text.ElideRight
                                 font.family: Theme.font
@@ -534,9 +563,11 @@ AppPage {
                             Text {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
-                                visible: tile.height > 54 * page.s
-                                text: tile.modelData.mode + " · " + tile.modelData.hz + " Hz"
+                                visible: tile.height > 96 * page.s && tile.width > 70 * page.s && tile.r !== null
+                                text: tile.r ? tile.r.mode + "\n" + tile.r.hz + " Hz" + (tile.r.turned ? " · portrait" : "") : ""
                                 color: Theme.textFaint
+                                wrapMode: Text.WordWrap
+                                maximumLineCount: 3
                                 elide: Text.ElideRight
                                 font.family: Theme.font
                                 font.pixelSize: 11 * page.s
@@ -560,24 +591,23 @@ AppPage {
                             anchors.fill: parent
                             hoverEnabled: true
                             preventStealing: true
-                            enabled: !page.locked
-                            cursorShape: pressed ? Qt.ClosedHandCursor : (page.monitors.length >= 2 ? Qt.OpenHandCursor : Qt.PointingHandCursor)
+                            cursorShape: pressed ? Qt.ClosedHandCursor : (page.liveScreens.length >= 2 ? Qt.OpenHandCursor : Qt.PointingHandCursor)
                             property real sx: 0
                             property real sy: 0
                             onPressed: (mouse) => {
-                                page.selName = tile.modelData.name;
+                                page.selName = tile.modelData;
                                 sx = mouse.x;
                                 sy = mouse.y;
                             }
                             onPositionChanged: (mouse) => {
-                                if (!pressed || page.monitors.length < 2)
+                                if (!pressed || page.liveScreens.length < 2)
                                     return;
                                 tile.dx += mouse.x - sx;
                                 tile.dy += mouse.y - sy;
                             }
                             onReleased: {
                                 if (Math.abs(tile.dx) + Math.abs(tile.dy) > 4 * page.s)
-                                    page.dropTile(tile.modelData.name, tile.x + tile.width / 2, tile.y - mapArea.pad + tile.height / 2);
+                                    page.dropTile(tile.modelData, tile.x - 2 * page.s, tile.y - mapArea.pad - 2 * page.s);
                                 tile.dx = 0;
                                 tile.dy = 0;
                             }
@@ -590,36 +620,48 @@ AppPage {
                 }
             }
         }
+
+        AppRow {
+            label: "Monitor"
+            sub: page.selMon && page.selMon.description ? page.selMon.description : "The screen the settings below change"
+            key: "display.monitor"
+            visible: page.monitors.length > 1
+            AppSeg {
+                small: true
+                options: page.monitors.map(m => ({ label: m.name + (m.disabled ? " (off)" : ""), value: m.name }))
+                value: page.selName
+                onPicked: (v) => page.selName = v
+            }
+        }
     }
 
     AppGroup {
         title: page.selMon ? page.selMon.name + (page.selIsMain ? " · main monitor" : "") : "Selected monitor"
-        visible: page.selMon !== null
+        visible: page.draft !== null
+        enabled: !page.locked
 
         AppRow {
-            label: "Monitor"
-            sub: "The screen the settings below change"
-            key: "display.monitor"
+            label: "Enabled"
+            sub: page.draft && page.draft.disabled ? "Off: no picture, workspaces move to the other screen"
+                : (page.canLeaveDesktop ? "Turn it off without unplugging it" : "The only screen showing the desktop stays on")
+            key: "display.enabled"
             visible: page.monitors.length > 1
-            enabled: !page.locked
+            enabled: page.draft !== null && (page.draft.disabled || page.canLeaveDesktop)
             opacity: enabled ? 1 : 0.5
-            AppSeg {
-                small: true
-                options: page.monitors.map(m => m.name)
-                value: page.selName
-                onPicked: (v) => page.selName = v
+            AppToggle {
+                checked: page.draft !== null && !page.draft.disabled
+                onToggled: (on) => page.setDraft({ disabled: !on })
             }
         }
         AppRow {
             label: "Resolution"
             sub: page.nativeRes ? "The screen's own is " + page.nativeRes.w + " × " + page.nativeRes.h : ""
             key: "display.resolution"
-            enabled: !page.locked
-            opacity: enabled ? 1 : 0.5
+            visible: page.draft !== null && !page.draft.disabled
             AppSelect {
                 minWidth: 150
-                options: page.resolutions.map((r, i) => ({ label: r.w + " × " + r.h, value: i }))
-                value: Math.min(page.resIndex, Math.max(0, page.resolutions.length - 1))
+                options: page.resolutions.map(r => ({ label: r.w + " × " + r.h, value: r.key }))
+                value: page.draft ? page.draft.w + "x" + page.draft.h : ""
                 onPicked: (v) => page.pickRes(v)
             }
         }
@@ -627,34 +669,45 @@ AppPage {
             label: "Refresh rate"
             sub: "Higher is smoother"
             key: "display.refresh"
-            enabled: !page.locked
-            opacity: enabled ? 1 : 0.5
+            visible: page.draft !== null && !page.draft.disabled
             AppSelect {
                 minWidth: 150
-                options: page.rates.map((hz, i) => ({ label: hz + " Hz", value: i }))
-                value: Math.min(page.rateIndex, Math.max(0, page.rates.length - 1))
-                onPicked: (v) => page.rateIndex = v
+                options: page.rates.map(hz => ({ label: hz + " Hz", value: hz }))
+                value: page.draft ? page.draft.hz : 0
+                onPicked: (v) => page.pickRate(v)
             }
         }
         AppRow {
             label: "Scale"
-            sub: page.pickedRes ? "Things look as big as on a " + Math.round(page.pickedRes.w / page.pickScale) + " × " + Math.round(page.pickedRes.h / page.pickScale) + " screen" : ""
+            sub: page.draft ? "Things look as big as on a " + Mon.logicalSize(page.draft.w, page.draft.h, page.draft.scale, 0).w
+                + " × " + Mon.logicalSize(page.draft.w, page.draft.h, page.draft.scale, 0).h + " screen" : ""
             key: "display.scale"
-            enabled: !page.locked
-            opacity: enabled ? 1 : 0.5
+            visible: page.draft !== null && !page.draft.disabled
             AppSeg {
                 small: true
                 options: page.scaleOptions
-                value: page.pickScale
-                onPicked: (v) => page.pickScale = v
+                value: page.draft ? page.draft.scale : 1
+                onPicked: (v) => page.setDraft({ scale: v })
+            }
+        }
+        AppRow {
+            label: "Rotation"
+            sub: "Turn the picture to match a screen on its side"
+            key: "display.rotation"
+            visible: page.draft !== null && !page.draft.disabled
+            AppSelect {
+                minWidth: 150
+                options: page.transformOptions
+                value: page.draft ? page.draft.transform : 0
+                onPicked: (v) => page.setDraft({ transform: v })
             }
         }
         AppRow {
             label: "Main monitor"
             sub: page.selIsMain ? "Workspace 1 and its neighbours live here" : "Moves workspace 1 and its neighbours here"
             key: "display.main"
-            enabled: !page.locked && !page.selIsMain && page.monitors.length > 1
-            opacity: page.locked || page.monitors.length < 2 ? 0.5 : 1
+            enabled: !page.selIsMain && page.liveScreens.length > 1 && page.draft !== null && !page.draft.disabled && !page.draft.mirror
+            opacity: enabled || page.selIsMain ? 1 : 0.5
             clickable: enabled
             onClicked: page.pendingMain = !page.pendingMain
             AppToggle {
@@ -662,6 +715,165 @@ AppPage {
                 onToggled: (on) => page.pendingMain = on
             }
         }
+
+        advanced: [
+            AppRow {
+                label: "Mirror"
+                sub: page.canLeaveDesktop || (page.draft && page.draft.mirror) ? "Show another screen's picture here instead of its own desktop"
+                    : "Needs another screen showing the desktop"
+                key: "display.mirror"
+                enabled: page.draft !== null && (page.canLeaveDesktop || page.draft.mirror !== null)
+                opacity: enabled ? 1 : 0.5
+                AppSelect {
+                    minWidth: 150
+                    options: page.mirrorOptions
+                    value: page.draft ? page.draft.mirror : null
+                    onPicked: (v) => page.setDraft({ mirror: v })
+                }
+            }
+        ]
+    }
+
+    AppGroup {
+        title: "Colour"
+        hint: page.selMon ? (page.selMon.hdrCapable ? "This screen supports HDR" : "This screen does not report HDR support") : ""
+        visible: page.draft !== null && !page.draft.disabled
+        enabled: !page.locked
+
+        AppRow {
+            label: "Bit depth"
+            sub: page.selMon ? "Running at " + (page.selMon.tenBit ? "10-bit" : "8-bit") + " now. 10-bit has smoother gradients" : ""
+            key: "display.bitdepth"
+            AppSeg {
+                small: true
+                options: [{ label: "Auto", value: null }, { label: "8-bit", value: 8 }, { label: "10-bit", value: 10 }]
+                value: page.draft ? page.draft.bitdepth : null
+                onPicked: (v) => page.setDraft({ bitdepth: v })
+            }
+        }
+        AppRow {
+            label: "Colour mode"
+            sub: page.hdrOn ? "HDR on. Pick 10-bit above for the best result" : "The colour space the screen is driven in"
+            key: "display.color"
+            AppSelect {
+                minWidth: 170
+                options: page.cmOptions
+                value: page.draft ? page.draft.cm : null
+                onPicked: (v) => page.pickCm(v)
+            }
+        }
+        AppRow {
+            label: "Adaptive sync"
+            sub: "VRR matches the refresh rate to the game's frame rate"
+            key: "display.vrr"
+            visible: page.selMon !== null && page.selMon.vrrCapable
+            AppSelect {
+                minWidth: 150
+                options: page.vrrOptions
+                value: page.draft ? page.draft.vrr : null
+                onPicked: (v) => page.setDraft({ vrr: v })
+            }
+        }
+    }
+
+    AppGroup {
+        title: "HDR"
+        hint: "Only used while the colour mode is HDR"
+        visible: page.hdrOn && page.draft !== null && !page.draft.disabled
+        enabled: !page.locked
+
+        AppRow {
+            label: "SDR brightness"
+            sub: "How bright normal content looks while HDR is on"
+            key: "display.sdrBrightness"
+                        AppSlider {
+                from: 0; to: 2; step: 0.05
+                value: page.draft && page.draft.sdrbrightness !== null ? page.draft.sdrbrightness : (page.selMon ? page.selMon.sdrBrightness : 1)
+                onMoved: (v) => page.setDraft({ sdrbrightness: Math.round(v * 100) / 100 })
+            }
+        }
+        AppRow {
+            label: "SDR saturation"
+            sub: "How vivid normal content looks while HDR is on"
+            key: "display.sdrSaturation"
+                        AppSlider {
+                from: 0; to: 2; step: 0.05
+                value: page.draft && page.draft.sdrsaturation !== null ? page.draft.sdrsaturation : (page.selMon ? page.selMon.sdrSaturation : 1)
+                onMoved: (v) => page.setDraft({ sdrsaturation: Math.round(v * 100) / 100 })
+            }
+        }
+
+        advanced: [
+            AppRow {
+                id: lumAuto
+                label: "Luminance from the screen"
+                sub: "Off lets you set the brightness range below by hand"
+                key: "display.luminance"
+                                readonly property bool auto: page.draft !== null && page.draft.sdr_min_luminance === null && page.draft.sdr_max_luminance === null
+                    && page.draft.min_luminance === null && page.draft.max_luminance === null && page.draft.max_avg_luminance === null
+                AppToggle {
+                    checked: lumAuto.auto
+                    onToggled: (on) => page.setDraft(on
+                        ? { sdr_min_luminance: null, sdr_max_luminance: null, min_luminance: null, max_luminance: null, max_avg_luminance: null }
+                        : { sdr_min_luminance: page.selMon.sdrMinLuminance, sdr_max_luminance: page.selMon.sdrMaxLuminance,
+                            min_luminance: 0, max_luminance: 800, max_avg_luminance: 500 })
+                }
+            },
+            AppRow {
+                label: "SDR black level"
+                key: "display.luminance"
+                visible: page.hdrOn && page.draft !== null && page.draft.sdr_min_luminance !== null
+                AppSlider {
+                    from: 0; to: 1; step: 0.05; unit: " nits"
+                    value: page.draft && page.draft.sdr_min_luminance !== null ? page.draft.sdr_min_luminance : 0
+                    onMoved: (v) => page.setDraft({ sdr_min_luminance: Math.round(v * 100) / 100 })
+                }
+            },
+            AppRow {
+                label: "SDR peak"
+                key: "display.luminance"
+                visible: page.hdrOn && page.draft !== null && page.draft.sdr_max_luminance !== null
+                AppSlider {
+                    from: 0; to: 2000; step: 10; unit: " nits"
+                    value: page.draft && page.draft.sdr_max_luminance !== null ? page.draft.sdr_max_luminance : 0
+                    onMoved: (v) => page.setDraft({ sdr_max_luminance: Math.round(v / 10) * 10 })
+                }
+            },
+            AppRow {
+                label: "HDR black level"
+                key: "display.luminance"
+                visible: page.hdrOn && page.draft !== null && page.draft.min_luminance !== null
+                AppSlider {
+                    from: 0; to: 1; step: 0.05; unit: " nits"
+                    value: page.draft && page.draft.min_luminance !== null ? page.draft.min_luminance : 0
+                    onMoved: (v) => page.setDraft({ min_luminance: Math.round(v * 100) / 100 })
+                }
+            },
+            AppRow {
+                label: "HDR peak"
+                key: "display.luminance"
+                visible: page.hdrOn && page.draft !== null && page.draft.max_luminance !== null
+                AppSlider {
+                    from: 0; to: 2000; step: 10; unit: " nits"
+                    value: page.draft && page.draft.max_luminance !== null ? page.draft.max_luminance : 0
+                    onMoved: (v) => page.setDraft({ max_luminance: Math.round(v / 10) * 10 })
+                }
+            },
+            AppRow {
+                label: "HDR average peak"
+                key: "display.luminance"
+                visible: page.hdrOn && page.draft !== null && page.draft.max_avg_luminance !== null
+                AppSlider {
+                    from: 0; to: 2000; step: 10; unit: " nits"
+                    value: page.draft && page.draft.max_avg_luminance !== null ? page.draft.max_avg_luminance : 0
+                    onMoved: (v) => page.setDraft({ max_avg_luminance: Math.round(v / 10) * 10 })
+                }
+            }
+        ]
+    }
+
+    AppGroup {
+        visible: page.draft !== null
 
         AppRow {
             key: "display.apply"
@@ -696,7 +908,7 @@ AppPage {
                         Text {
                             width: parent.width
                             text: page.locked ? "Reverting in " + page.countdown + " s"
-                                : (page.dirty ? "Reverts after 12 s unless you keep it" : "Pick a mode, scale or place, then apply")
+                                : (page.dirty ? "Reverts after 12 s unless you keep it" : "Change something above, then apply")
                             color: Theme.textFaint
                             wrapMode: Text.WordWrap
                             font.family: Theme.font
@@ -712,6 +924,12 @@ AppPage {
                         spacing: 8 * page.s
 
                         AppButton {
+                            visible: !page.locked && page.applyReady
+                            kind: "ghost"
+                            text: "Reset"
+                            onClicked: page.syncToCurrent()
+                        }
+                        AppButton {
                             visible: page.locked
                             text: "Revert"
                             onClicked: page.revert()
@@ -725,7 +943,7 @@ AppPage {
                         AppButton {
                             visible: !page.locked
                             kind: page.applyReady ? "primary" : "secondary"
-                            enabled: page.applyReady && page.pendingOut.length === 0 && !applyProc.running
+                            enabled: page.applyReady && !applyProc.running
                             text: "Apply"
                             onClicked: page.apply()
                         }

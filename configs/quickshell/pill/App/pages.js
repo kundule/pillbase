@@ -17,7 +17,7 @@ var pages = {
     workspaces: { name: "Workspaces",   kanji: "場", icon: "layers",     file: "PageWorkspaces.qml", preview: false, desc: "Special spaces, their keys and apps" },
     animation:  { name: "Animation",    kanji: "動", icon: "waves",      file: "PageAnimation.qml",  preview: false, desc: "Speed and the curve every window moves on" },
     wallpaper:  { name: "Wallpaper",    kanji: "映", icon: "play",       file: "PageWallpaper.qml",  preview: false, desc: "Pick, cycle, and live wallpaper sound and options" },
-    display:    { name: "Display",      kanji: "画", icon: "monitor",    file: "PageDisplay.qml",    preview: false, desc: "Arrange monitors, pick modes and scale" },
+    display:    { name: "Display",      kanji: "画", icon: "monitor",    file: "PageDisplay.qml",    preview: false, desc: "Arrange monitors, modes, rotation and HDR" },
     input:      { name: "Input",        kanji: "操", icon: "mouse",      file: "PageInput.qml",      preview: false, desc: "Pointer, keyboard and cursor" },
     keybinds:   { name: "Keybinds",     kanji: "鍵", icon: "keyboard",   file: "PageKeybinds.qml",   preview: false, desc: "Every shortcut, searchable and editable" },
     dictation:  { name: "Dictation",    kanji: "声", icon: "mic",        file: "PageDictation.qml",  preview: false, desc: "Hold a key, talk, and the words land where you type" },
