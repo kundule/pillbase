@@ -94,9 +94,13 @@ Singleton {
         return "";
     }
 
-    /** 50% is Hyprland's neutral 1.0, 100% doubles SDR white. */
+    /** A narrow band around Hyprland's neutral 1.0 (at 67%): wider goes murky at the bottom and washes out at the top. */
     function pctToSdr(pct) {
-        return Math.round(Math.max(0.1, Math.min(2, pct / 50)) * 100) / 100;
+        return Math.round(Math.max(0.5, Math.min(1.25, 0.5 + pct * 0.0075)) * 100) / 100;
+    }
+
+    function sdrToPct(sdr) {
+        return Math.round(Math.max(5, Math.min(100, (sdr - 0.5) / 0.0075)));
     }
 
     function setBrightness(bus, pct) {
@@ -154,7 +158,7 @@ Singleton {
                 for (var j = 0; j < root.ddcMonitors.length; j++) {
                     var b = root.ddcMonitors[j];
                     if (map[b.label] !== undefined)
-                        root.storePct(b.bus, Math.round(map[b.label] * 50));
+                        root.storePct(b.bus, root.sdrToPct(map[b.label]));
                 }
             }
         }
