@@ -19,6 +19,7 @@ echo ":: Copying theme files (${SUDO})"
 
 echo ":: Installing X11 setup script (primary output + cursor warp)"
 "$SUDO" install -D -m 0755 "${SRC_DIR}/Xsetup-torii.sh" /etc/sddm/Xsetup-torii.sh
+"$SUDO" install -d -m 0755 "${CONF_DIR}"
 "$SUDO" tee "${CONF_DIR}/20-xsetup.conf" >/dev/null <<EOF
 [X11]
 DisplayCommand=/etc/sddm/Xsetup-torii.sh
