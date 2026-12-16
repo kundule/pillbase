@@ -15,6 +15,12 @@ var flags = {
     pillRounding: 18,
     idleWidth: 160,
     uiScale: 1.0,
+    uiScale2: 0,
+    pillHeight2: -1,
+    idleWidth2: -1,
+    pillRounding2: -1,
+    topGap2: -1,
+    appGap2: -1,
     pillOpacity: 1.0,
     pillBlur: false,
     pillShadow: true,
@@ -38,6 +44,7 @@ var flags = {
     uiFont: "",
     iconWeight: 1.0,
     appTheme: false,
+    rgbTheme: true,
     randomScope: "all",
     reduceMotion: false,
     time12h: false,
@@ -48,7 +55,7 @@ var flags = {
 };
 
 var pillKeys = ["idleModules", "hoverModules", "hoverActions", "expandMode", "openDelay", "closeDelay", "wsStyle", "wsShow", "wsScroll",
-    "pillHeight", "pillRounding", "idleWidth", "uiScale", "pillOpacity", "pillBlur", "pillShadow", "pillBorder", "pillSheen", "springFeel",
+    "pillHeight", "pillRounding", "idleWidth", "uiScale", "uiScale2", "pillHeight2", "idleWidth2", "pillRounding2", "topGap2", "appGap2", "pillOpacity", "pillBlur", "pillShadow", "pillBorder", "pillSheen", "springFeel",
     "topGap", "appGap", "liveOrder", "liveOff", "batteryWarn"];
 var appearanceKeys = ["paletteMode", "manualHue", "manualDark", "manualSat", "paletteVibrancy", "showGlyphs", "restGlyph", "musicViz", "musicBars",
     "uiFont", "iconWeight", "appTheme", "randomScope", "reduceMotion"];
@@ -99,6 +106,8 @@ var modules = [
     { id: "dnd", label: "Do not disturb", icon: "dnd", note: "Shows only while it is on" },
     { id: "wifi", label: "Wi-Fi", icon: "wifi", note: "" },
     { id: "bt", label: "Bluetooth", icon: "bluetooth", note: "" },
+    { id: "tailscale", label: "Tailscale", icon: "mesh", note: "Click for exit nodes; right-click toggles the exit node" },
+    { id: "autohide", label: "Auto-hide", icon: "minimize", note: "Click to turn pill auto-hide on or off" },
     { id: "inbox", label: "Notifications", icon: "inbox", note: "" },
     { id: "mixer", label: "Mixer", icon: "mixer", note: "" },
     { id: "sound", label: "Sound", icon: "music", note: "" },
@@ -137,6 +146,7 @@ var actions = [
     { label: "Toggle Bluetooth", value: "toggle-bt" },
     { label: "Toggle do not disturb", value: "toggle-dnd" },
     { label: "Toggle game mode", value: "toggle-game" },
+    { label: "Toggle pill auto-hide", value: "toggle-autohide" },
     { label: "Stop recording", value: "stop-recording" },
     { label: "Nothing", value: "none" },
     { label: "Run command…", value: "cmd" }

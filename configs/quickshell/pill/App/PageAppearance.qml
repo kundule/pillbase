@@ -256,6 +256,18 @@ AppPage {
                 }
             },
             AppRow {
+                label: "Theme RGB lighting"
+                sub: Flags.rgbTheme ? "Board and monitor LEDs fade to the palette accent"
+                    : "Off: OpenRGB's main profile drives the LEDs"
+                key: "app.rgb"
+
+                AppToggle {
+                    s: page.s
+                    checked: Flags.rgbTheme
+                    onToggled: (on) => Flags.rgbTheme = on
+                }
+            },
+            AppRow {
                 label: "Random wallpaper"
                 sub: "Which screens Super + B repaints"
                 key: "app.wallScope"

@@ -16,7 +16,7 @@ QtObject {
     readonly property var byId: ({
         glyph: glyph, clock: clock, date: date, clockdate: clockdate, workspaces: workspaces,
         weather: weather, battery: battery, musicbars: musicbars, live: live, minimized: minimized,
-        tray: tray, dnd: dnd, wifi: wifi, bt: bt, inbox: inbox, mixer: mixer, sound: sound,
+        tray: tray, dnd: dnd, wifi: wifi, bt: bt, tailscale: tailscale, autohide: autohide, inbox: inbox, mixer: mixer, sound: sound,
         sysmon: sysmon, recorder: recorder, settings: settings, power: power
     })
 
@@ -285,6 +285,37 @@ QtObject {
                 color: Theme.vermLit
                 stroke: 1.7
             }
+        }
+    }
+
+    readonly property Component tailscale: Component {
+        HoverIcon {
+            row: mods.row
+            iconId: "tailscale"
+            surface: "tailscale"
+            glyph: Tailscale.up ? "mesh" : "mesh-off"
+            tint: Tailscale.on ? Theme.onGlow : Theme.iconDim
+            shown: Tailscale.available
+            implicitWidth: 15 * mods.s
+            implicitHeight: 15 * mods.s
+            onRightClicked: {
+                if (!Tailscale.toggleExit())
+                    mods.row.open("tailscale");
+            }
+        }
+    }
+
+    /** Pill auto-hide on/off: lit while on. */
+    readonly property Component autohide: Component {
+        HoverIcon {
+            row: mods.row
+            iconId: "autohide"
+            glyph: "minimize"
+            tint: Flags.pillAutoHide ? Theme.onGlow : Theme.iconDim
+            implicitWidth: 15 * mods.s
+            implicitHeight: 15 * mods.s
+            leftAction: () => Flags.pillAutoHide = !Flags.pillAutoHide
+            onRightClicked: Flags.pillAutoHide = !Flags.pillAutoHide
         }
     }
 

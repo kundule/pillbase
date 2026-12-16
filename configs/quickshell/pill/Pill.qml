@@ -68,6 +68,8 @@ Item {
     }
     readonly property bool toastActive: Notifs.popups.length > 0
     readonly property bool osdActive: osd.flashing
+    /** The OSD that is showing ("volume", "track", ...); auto-hide lets automatic ones (track, battery) pass a collapsed pill */
+    readonly property string osdKind: osd.kind
 
     /**
      * Quick record belongs to the monitor its keybind targeted and yields to the recorder surface.
@@ -79,6 +81,7 @@ Item {
     PillMetrics {
         id: metrics
         s: pill.s
+        monName: pill.screenName
     }
 
     readonly property real restW: metrics.restW
@@ -107,6 +110,7 @@ Item {
         wifi:       { file: "WifiSurface.qml", w: 272 },
         sound:      { file: "SoundSurface.qml", w: 400, extra: 6 },
         bt:         { file: "BtSurface.qml", w: 286 },
+        tailscale:  { file: "TailscaleSurface.qml", w: 320 },
         battery:    { file: "BatterySurface.qml", w: 316, extra: -6 },
         recorder:   { file: "Recorder.qml", w: 384, extra: 7 },
         sysmon:     { file: "SysmonSurface.qml", w: 392, extra: 3 }

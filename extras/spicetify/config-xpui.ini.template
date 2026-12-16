@@ -1,0 +1,28 @@
+[Setting]
+current_theme          = Comfy
+inject_theme_js        = 1
+inject_css             = 1
+replace_colors         = 1
+always_enable_devtools = 0
+spotify_path           = /opt/spotify/
+color_scheme           = Ricelin
+overwrite_assets       = 1
+spotify_launch_flags   = --remote-debugging-port=9222
+check_spicetify_update = 1
+prefs_path             = @HOME@/.config/spotify/prefs
+
+[Preprocesses]
+disable_sentry     = 1
+disable_ui_logging = 1
+remove_rtl_rule    = 1
+expose_apis        = 1
+
+[AdditionalOptions]
+extensions            = 
+custom_apps           = new-releases|visualizer
+sidebar_config        = 0
+home_config           = 1
+experimental_features = 1
+
+[Patch]
+

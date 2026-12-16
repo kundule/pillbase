@@ -1,78 +1,105 @@
 <div align="center">
 
-# Ricelin
+# Pillbase
 
-**My Hyprland setup on CachyOS. The whole shell is hand-written Quickshell, no copied dotfiles.**
+**A Hyprland desktop to start from, then make your own.**
+One hand-written Quickshell pill, live wallpapers, colours that follow the wallpaper everywhere.
+
+Based on [**Ricelin**](https://github.com/Gakuseei/Ricelin) by [Gakuseei](https://github.com/Gakuseei).
 
 ![Ricelin desktop](assets/hero.png)
+<sub>Screenshot from Ricelin, which Pillbase is built on.</sub>
 
 </div>
 
-I started this a few months into Linux, mostly to learn how things work. It somehow turned into my daily driver.
+## What it is
 
-## The shell
+Pillbase is Gakuseei's Ricelin (a Hyprland setup with a single Quickshell "pill" that turns into media,
+calendar, launcher, mixer, clipboard, network, settings and more) plus a pile of features built on top of
+it. It is meant as a **base**: install it, keep what you like, change the rest. Everything is plain Lua,
+QML, shell and Python in `configs/`, and the installer, updater and package recipes are in the open too.
 
-Everything you see is hand-written Quickshell. One pill bar that morphs into whatever surface I need.
+## What Pillbase adds
 
-![The pill surfaces](assets/shell.png)
+**Live wallpapers that actually work**
+- Wallpaper Engine scenes through a [patched linux-wallpaperengine](https://github.com/kundule/pillbase-wallpaperengine):
+  scene scripts, puppets (animated characters), sound layers and music options, Wallpaper Engine presets,
+  colour correction, zoom / pan / mirror, and per-wallpaper fixes. Big scenes start about 4x faster
+  (Persona 5: 11 s to 3 s).
+- Videos through mpvpaper. Per-wallpaper options, volume and mute live in Settings > Wallpaper > Live;
+  wallpaper sound mutes itself while another app plays.
+- **Steam Workshop tab**: browse, subscribe to and remove Wallpaper Engine items without the Windows app
+  ([pillbase-steam](https://github.com/kundule/pillbase-steam)). Needs Steam and a copy of Wallpaper Engine.
 
-The pill becomes media and now playing, a calendar, the wallpaper picker, clipboard history, an audio and brightness mixer, a sound page with an EQ, AutoEQ headphone profiles, per-app volume and a mic noise filter, and network and bluetooth controls. There is also an app launcher, a lock screen, and [rishot](https://github.com/Gakuseei/rishot), my own screenshot and annotation tool, which lives in its own repo so you can read all of it there.
+**OLED care**
+- The pill can auto-hide into a thin line (windows grow into the space), shift by a few pixels over time,
+  and cycle wallpapers from a pool you pick.
 
-## Stack
+**Weather that knows where you are**
+- Set your town, paste coordinates, or paste a Google Maps / OpenStreetMap link (an "Open Google Maps"
+  button helps you find the spot).
+- Wallpapers with their own weather (Persona 5) can follow the live forecast.
 
-- WM: Hyprland, configured in Lua
-- Shell UI: custom Quickshell
-- Terminal: Ghostty
-- Shell: fish
-- Font: JetBrains Mono Nerd
-- Colors: matugen, palette pulled from the wallpaper
+**Colours everywhere**
+- OpenRGB lighting follows the wallpaper palette, with a fade.
+- Spotify follows it live through Spicetify and a pinned (reviewed, offline) copy of the Comfy theme.
 
-matugen pulls a palette from each wallpaper and recolors the pill, terminal, window borders, fastfetch and GTK apps. The shell itself runs a warm vermilion theme I tuned by hand.
-
-<div align="center">
-
-![the palette is pulled from the wallpaper](assets/wallust.gif)
-
-![Wallpaper retheme](assets/retheme.gif)
-
-</div>
+**Your fork, your updates**
+- The in-app updater pulls from this repo, not upstream, and Settings > Updates has a **Get updates**
+  switch to freeze an install exactly as it is.
+- Personal settings (monitor layout, pill settings, OpenRGB profiles) stay out of the public repo. Keep
+  them in your own private `pillbase-personal` repo and the installer restores them for you.
 
 ## Install
 
 > [!WARNING]
-> The installer is young. It hasn't had a clean-machine run beyond mine yet, so expect rough edges. Read `install.sh` first and keep backups. If something breaks, file a bug and say it's the installer.
-
-One line, straight through the pipe:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/Gakuseei/Ricelin/main/install.sh | bash
-```
-
-`install.sh` is a thin bootstrap: it detects your distro (Arch, Debian, Fedora,
-openSUSE or Gentoo), makes sure git and python3 are there, clones the rice into
-`~/.local/share/ricelin`, then hands off to the guided Python installer. That part
-walks you through a short wizard, picks the right package names for your distro,
-pulls the deps and copies the configs into `~/.config`, backing up anything it
-replaces. The monitor layout and GPU env are swapped for portable defaults so it
-boots on any hardware; my own layout is kept next to it as `monitors.lua.example`.
-Then start `Hyprland` from a TTY.
-
-Skip the wizard with flags, passed straight through the pipe:
+> Young installer, built on Ricelin's. Read `install.sh` first and keep backups. Arch and CachyOS get
+> everything; Debian, Fedora, openSUSE and Gentoo get the shell without the Pillbase extras.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Gakuseei/Ricelin/main/install.sh | bash -s -- --quickstart
+curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | bash
+```
+
+It detects your distro, installs git and python3 if needed, clones Pillbase into `~/.local/share/pillbase`
+and starts the guided installer: packages, configs (anything it replaces is backed up first), then the
+**Pillbase extras** step:
+
+| Extra | What it does |
+|---|---|
+| Live wallpaper engine | builds and installs the patched engine (10+ minutes) |
+| Steam Workshop helper | builds and installs the Workshop helper |
+| Spotify theming | Spicetify + pinned Comfy theme + live colours (pick Spotify and Spicetify in Optional apps) |
+| Restore my settings | copies your private `pillbase-personal` repo in, if you have one |
+
+Then start `Hyprland` from a TTY. Skip the wizard with flags:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | bash -s -- --quickstart
 ```
 
 ```
---quickstart  core defaults, no questions
---full        also install the daily apps (dolphin, keepassxc, zathura, imv, rnote)
---sddm        also install the torii SDDM login theme
---no-deps     skip the package step, just deploy the configs
+--quickstart  defaults, no questions (extras included on Arch)
+--full        also the optional apps (OpenRGB, Steam, Spotify, Tailscale, dolphin, keepassxc, ...)
+--sddm        also the torii SDDM login theme
+--no-extras   skip the Pillbase extras
+--no-deps     skip packages, only deploy the configs
 --dry-run     walk the whole flow and change nothing
 ```
 
-Ricelin is a Hyprland shell. On Niri, Sway or anything else only rishot (the
-screenshot tool) makes sense; grab it from [rishot](https://github.com/Gakuseei/rishot)'s own installer.
+## Build on it
+
+- **Fork it.** Point the installer and updater at your fork: `PILLBASE_REPO=<your repo url>` for
+  `install.sh`, `PILLBASE_REMOTE` for the updater, `PILLBASE_PKG_BASE` for where the package repos live.
+- **Keep your machine out of git.** `hypr/modules/monitors.lua` (written by Settings > Display),
+  `hypr/hypridle.conf` and `fish/conf.d/local.fish` are per-machine and untracked; the repo ships
+  `monitors-default.lua` as the fallback.
+- **Personal repo.** Make a private `<you>/pillbase-personal` with `state/` (copied to
+  `~/.local/state/`), `common/config/` and `hosts/<hostname>/config/` (copied to `~/.config/`). With
+  `gh` signed in, the installer finds it on its own (or set `PILLBASE_PERSONAL`).
+- **Hack on it live.** Clone the repo and symlink `~/.config/{hypr,quickshell,ghostty,fish,fastfetch}`
+  to its `configs/` folders: every edit is then a git change, and the updater stays out of the way.
+- Internally a lot is still named `ricelin` (the `ricelin` CLI, `~/.local/state/ricelin`, IPC names),
+  inherited from upstream so its tools keep working.
 
 ## Keybinds
 
@@ -80,24 +107,27 @@ screenshot tool) makes sense; grab it from [rishot](https://github.com/Gakuseei/
 |---|---|
 | `Super` + `Return` | terminal |
 | `Super` + `Space` | app launcher |
+| `Super` + `Q` / `Super` + `Shift` + `Q` | close / kill window |
 | `Super` + `V` | clipboard history |
 | `Super` + `C` | wallpaper picker |
 | `Super` + `B` | shuffle wallpaper and retheme |
-| `Super` + `E` | file manager |
+| `Super` + `E` | file manager (Nautilus) |
+| `Super` + `W` | browser (Zen, from Flathub: change it in `hypr/modules/binds.lua`) |
+| `Super` + `J` | flip the split |
 | `Super` + `T` | toggle floating |
 | `Super` + `L` | lock |
 | `Print` | rishot |
 
-## Notes
-
-These started as my personal dotfiles, built around my own machine. The installer neutralises the hardware-specific bits, but some paths and choices still lean on how I run things, so read before you borrow.
-
-## Support
-
-If Ricelin made your setup nicer, you can [buy me a coffee on Ko-fi](https://ko-fi.com/gakuseei). I build this on my own and it keeps the work going.
-
 ## Credits
 
-The lock screen, the SDDM background and the wallpapers are not mine. See [CREDITS](configs/sddm/themes/torii/CREDITS.md).
+- **Ricelin** by [Gakuseei](https://github.com/Gakuseei/Ricelin) (MIT): the shell, the installer and most of
+  what you see. If you like the base, [support Gakuseei on Ko-fi](https://ko-fi.com/gakuseei).
+- The lock screen, SDDM background and wallpapers are not Gakuseei's or mine: see
+  [CREDITS](configs/sddm/themes/torii/CREDITS.md). The sound page started as a proposal by
+  [@Seza007](https://github.com/Seza007); AutoEQ profiles come from [AutoEq](https://github.com/jaakkopasanen/AutoEq).
+- [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) by Almamu (GPL-3.0), patched.
+- The Workshop helper is forked from [skwd-deck](https://github.com/liixini/skwd-deck) by liixini (MIT).
+- [Comfy](https://github.com/Comfy-Themes/Spicetify) (WTFPL) and
+  [spicetify-visualizer](https://github.com/Konsl/spicetify-visualizer) (MIT), pinned copies in `extras/spicetify`.
 
-The sound page started as a proposal by [@Seza007](https://github.com/Seza007) in [#31](https://github.com/Gakuseei/Ricelin/issues/31). AutoEQ profiles come from [AutoEq](https://github.com/jaakkopasanen/AutoEq).
+MIT licensed, like Ricelin: see [LICENSE](LICENSE).

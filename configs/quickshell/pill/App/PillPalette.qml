@@ -77,5 +77,8 @@ Item {
         function onAppThemeChanged() {
             root.scheduleApps();
         }
+        function onRgbThemeChanged() {
+            Quickshell.execDetached(["sh", "-c", root.wc + ' --rgb "$1"', "sh", Flags.rgbTheme ? "on" : "off"]);
+        }
     }
 }

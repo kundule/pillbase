@@ -262,16 +262,16 @@ def banner():
         _clip(
             [
                 ("", "  "),
-                (FLAME, "Ricelin"),
+                (FLAME, "Pillbase"),
                 ("", "   "),
-                (DIM, "A warm Hyprland rice"),
+                (DIM, "A Hyprland base to build on"),
             ],
             width,
         )
     )
-    lines.append(_clip([("", "  "), (FAINT, "github.com/Gakuseei/Ricelin")], width))
+    lines.append(_clip([("", "  "), (FAINT, "github.com/kundule/pillbase · based on Ricelin by Gakuseei")], width))
     lines.append("")
-    lines.append(_header(INTRO, VERM, "Ricelin installer", CREAM, width))
+    lines.append(_header(INTRO, VERM, "Pillbase installer", CREAM, width))
     lines.append(_spacer(width))
     _write("\n".join(lines) + "\n")
 

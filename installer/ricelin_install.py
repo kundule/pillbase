@@ -29,6 +29,7 @@ from pathlib import Path
 
 import deploy
 import distro
+import extras
 import fallbacks
 import grub_theme
 import pkg
@@ -150,6 +151,7 @@ def _default_choices(args, info, manifest):
         "root_cmd": info["root_cmd"],
         "overlays": True,
         "services": True,
+        "extras": set() if args.no_extras else extras.default_keys(info["family"], args.full),
     }
 
 
@@ -215,7 +217,7 @@ def _wizard(args, info, manifest):
     grub = False
     if info["bootloader"] == "grub":
         grub = tui.confirm("GRUB theme", [
-            "Install the Ricelin GRUB theme.",
+            "Install the torii GRUB theme.",
             "Theme only, it does not touch your boot entries.",
         ])
 
@@ -227,12 +229,22 @@ def _wizard(args, info, manifest):
         ], default=1)
         brave = bidx == 0
 
+    extra_keys = set()
+    if not args.no_extras:
+        avail = extras.available(family)
+        rows = [o for o in extras.OPTIONS if o[0] in avail]
+        default = extras.default_keys(family, profile == "full")
+        chosen = tui.select_many("Pillbase extras", [(label, desc, rec) for _, label, desc, rec in rows],
+                                 preselect=[i for i, o in enumerate(rows) if o[0] in default])
+        extra_keys = {rows[i][0] for i in chosen}
+
     fish = tui.confirm("Login shell", ["Set fish as your login shell. (Recommended)"])
 
     return {
         "profile": profile, "aur_choice": aur_choice, "optional_ids": optional_ids,
         "sddm": sddm, "grub": grub, "fish": fish, "brave": brave,
         "root_cmd": root_cmd, "overlays": overlays, "services": services,
+        "extras": extra_keys,
     }
 
 
@@ -366,12 +378,13 @@ def _summary_lines(info, choices, plan, args, do_pkgs):
         lines.append("Install the GRUB theme.")
     if choices["brave"]:
         lines.append("Install Brave and set it to follow your wallpaper colors.")
+    lines.extend(extras.summary_lines(choices.get("extras", set())))
     if choices["fish"]:
         lines.append("Set fish as your login shell.")
     if _is_update(info):
-        lines.append("Update the Ricelin config; your Settings are kept.")
+        lines.append("Update the Pillbase config; your Settings are kept.")
     else:
-        lines.append("Back up and deploy the Ricelin config.")
+        lines.append("Back up and deploy the Pillbase config.")
     return lines
 
 
@@ -625,7 +638,7 @@ def _report(plan, failures, notes, info, choices, args, do_pkgs, dry):
         cmd = hint[len("Run: "):] if hint.startswith("Run: ") else hint
         attention.append((step, cmd))
 
-    title = "Dry run complete" if dry else "Ricelin is in"
+    title = "Dry run complete" if dry else "Pillbase is in"
     tui.closing(title, tally, steps, attention, notes or None)
 
 
@@ -647,7 +660,7 @@ def run(args):
         helper_label = "Not needed"
     has_config = any(v["exists"] for v in info["existing"].values())
     if _is_update(info):
-        config_label = "Ricelin (this run updates it, your Settings are kept)"
+        config_label = "Pillbase (this run updates it, your Settings are kept)"
     elif has_config:
         config_label = "Found (backed up before anything is replaced)"
     else:
@@ -714,7 +727,7 @@ def run(args):
             failures.append((step, detail, hint))
 
     needs_sudo = (do_pkgs or choices["sddm"] or choices.get("grub")
-                  or choices["fish"] or choices["brave"]) and not dry
+                  or choices["fish"] or choices["brave"] or choices["extras"]) and not dry
     keepalive_stop = sudo_keepalive() if needs_sudo else None
     try:
         if do_pkgs:
@@ -841,6 +854,9 @@ def run(args):
             else:
                 notes.extend(_service_note(info["init"]))
 
+        # h2. this fork's own packages, built from their repos once the rest is in.
+        extras.install_packages(choices["extras"], lambda cmd: _shell(cmd, dry), record)
+
         # i. bridge the wallpaper binary onto swww when the rice's awww name is
         #    missing, so the background sets on every family, not just CachyOS.
         ok, detail, bridged = bridge_wallpaper_binary(dry)
@@ -894,6 +910,20 @@ def run(args):
         except OSError as exc:
             record(False, str(exc), "Neutralize configs",
                    "Check ~/.config permissions and re-run the installer.")
+
+        # k1. your own settings from a private pillbase-personal repo, before the seeds below
+        #     can create their own copies.
+        if "settings" in choices["extras"]:
+            ok, detail, restored = extras.restore_personal(deploy.CONFIG_ROOT, lambda cmd: _shell(cmd, dry), dry)
+            record(ok, detail, "Restore settings",
+                   "Clone your pillbase-personal repo and copy its files in by hand.")
+            if restored:
+                notes.append(f"Restored {len(restored)} files from your pillbase-personal repo.")
+            elif detail:
+                notes.append("Restore my settings: " + detail + ", skipped.")
+        if "spotify" in choices["extras"]:
+            extras.spotify_theming(deploy.CONFIG_ROOT, lambda argv: _run(argv, dry),
+                                   lambda cmd: _shell(cmd, dry), distro.ROOT, record, notes, dry)
 
         # k2. put the ricelin control CLI on PATH now that the script is deployed.
         ok, detail, linked = link_ricelin_cli(dry)
@@ -1002,7 +1032,7 @@ def run_uninstall(args):
     plan = deploy.uninstall(config_root=deploy.CONFIG_ROOT, apply=False)
     removals = [a for a in plan if a["action"] == "remove"]
     if not removals:
-        tui.info(["Nothing Ricelin-managed found in ~/.config, nothing to remove."])
+        tui.info(["Nothing Pillbase-managed found in ~/.config, nothing to remove."])
         tui.outro("Done")
         return 0
 
@@ -1022,7 +1052,7 @@ def run_uninstall(args):
         tui.outro("Dry run complete")
         return 0
     try:
-        if not tui.confirm("Remove Ricelin", lines):
+        if not tui.confirm("Remove Pillbase", lines):
             tui.outro("Cancelled")
             return 0
     except RuntimeError:
@@ -1051,13 +1081,13 @@ def run_uninstall(args):
                 pass
     tui.info(["The repo clone in ~/.local/share/ricelin and your wallpapers in "
               "~/Ricelin are left for you to delete."])
-    tui.outro("Ricelin removed")
+    tui.outro("Pillbase removed")
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Install the Ricelin Hyprland rice across distro families.")
+        description="Install Pillbase (a fork of the Ricelin Hyprland rice) across distro families.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Walk the whole flow and change nothing")
     parser.add_argument("--quickstart", action="store_true",
@@ -1072,9 +1102,11 @@ def main():
                         help="Preselect Brave, set to follow the app theme")
     parser.add_argument("--no-deps", action="store_true",
                         help="Skip the package step, only deploy the configs")
+    parser.add_argument("--no-extras", action="store_true",
+                        help="Skip the Pillbase extras (engine, Workshop helper, Spotify theming, settings)")
     # install.sh reads --reinstall to skip its already-installed gate, then forwards "$@" here.
     parser.add_argument("--reinstall", action="store_true",
-                        help="Run the full install over an existing Ricelin install")
+                        help="Run the full install over an existing install")
     parser.add_argument("--uninstall", action="store_true",
                         help="Remove the deployed configs and restore the backups")
     args = parser.parse_args()

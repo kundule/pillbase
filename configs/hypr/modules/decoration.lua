@@ -22,19 +22,24 @@ hl.config({
         allow_session_lock_restore = true,
     },
     general = {
-        gaps_in     = 6,
-        gaps_out    = 12,
+        gaps_in     = 4,
+        gaps_out    = 8,
         border_size = 2,
         layout      = "dwindle",
         resize_on_border = true,
         ["col.active_border"]   = active,
         ["col.inactive_border"] = inactive,
     },
+    -- Keep each split as set: without this, dwindle recomputes it from the window shape and
+    -- undoes Mod+J (togglesplit) straight away.
+    dwindle = {
+        preserve_split = true,
+    },
     decoration = {
         rounding         = 12,
         rounding_power   = 4,
-        active_opacity   = 1.00,
-        inactive_opacity = 1.00,
+        active_opacity   = 0.95,
+        inactive_opacity = 0.90,
         shadow = {
             enabled      = true,
             range        = 12,
@@ -45,10 +50,12 @@ hl.config({
             enabled           = true,
             size              = 8,
             passes            = 3,
-            vibrancy          = 0.25,
+            vibrancy          = 0.17,
             vibrancy_darkness = 0.15,
-            noise             = 0.015,
+            noise             = 0.01,
             new_optimizations = true,
         },
     },
 })
+
+hl.layer_rule({ name = "pill-blur", match = { namespace = "pill" }, blur = true, ignore_alpha = 0.5 })

@@ -141,11 +141,11 @@ Item {
         Marquee {
             anchors.verticalCenter: parent.verticalCenter
             visible: act.scrolls
-            width: Math.min(implicitWidth, (act.kind === "music" ? 180 : 170) * act.s)
+            width: (act.kind === "music" && Lyrics.hasLyrics) ? 200 * act.s : Math.min(implicitWidth, (act.kind === "music" ? 180 : 170) * act.s)
             s: act.s
             auto: true
             active: act.visible && act.scrolls
-            text: act.kind === "music" ? Players.title
+            text: act.kind === "music" ? (Lyrics.hasLyrics && Lyrics.currentLine.length > 0 ? Lyrics.currentLine : Players.title)
                 : act.kind === "message" && Notifs.flash ? Notifs.flash.summary
                 : ""
             color: act.kind === "music" ? Theme.cream : Theme.textFaint

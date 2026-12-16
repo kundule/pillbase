@@ -102,6 +102,9 @@ ShellRoot {
         }
     }
 
+    /** Creates the wallpaper-cycling singleton at startup (singletons are lazy), so its timer runs without opening its page. */
+    readonly property bool wallCycleRunning: Flags.wallCycle && WallCycle.canCycle
+
     /**
      * Settings surfaces open as pages of the settings window; an empty page keeps the window where it is, or starts on Pill.
      */
@@ -109,7 +112,7 @@ ShellRoot {
         settings: "", appearance: "appearance", fontpicker: "appearance", look: "windows",
         display: "display", input: "input", animation: "animation", keybinds: "keybinds",
         workspaces: "workspaces", stash: "workspaces", spaceapps: "workspaces",
-        idlelock: "idlelock", updates: "updates"
+        idlelock: "idlelock", updates: "updates", weather: "weather", livewall: "wallpaper:Live", wallcycle: "wallpaper:Cycling", wallpick: "wallpaper:Pick", workshop: "wallpaper:Workshop"
     })
     property string appPage: ""
 
@@ -159,6 +162,10 @@ ShellRoot {
         root.peekMon = root.peekMon === mon ? "" : mon;
     }
 
+    Process {
+        id: awakeNote
+    }
+
     IpcHandler {
         target: "pill"
         function mixer(mon: string): void { root.toggleSurface(mon, "mixer"); }
@@ -193,9 +200,25 @@ ShellRoot {
             }
         }
         function gameMode(mon: string): void { Flags.gameMode = !Flags.gameMode; }
+        /** Turns pill auto-hide on or off. */
+        function autoHide(): void { Flags.pillAutoHide = !Flags.pillAutoHide; }
+        function keepAwake(mon: string): void {
+            Flags.keepAwake = !Flags.keepAwake;
+            awakeNote.command = ["notify-send", "-a", "Ricelin", "-t", "2500",
+                Flags.keepAwake ? "Keep awake on" : "Keep awake off",
+                Flags.keepAwake ? "Screen won't lock, blank or sleep" : "Normal lock and sleep restored"];
+            awakeNote.running = true;
+        }
         function sysmon(mon: string): void { root.toggleSurface(mon, "sysmon"); }
         function clipboard(mon: string): void { root.toggleSurface(mon, "clipboard"); }
         function wallpaper(mon: string): void { root.toggleSurface(mon, "wallpaper"); }
+        function liveWall(mon: string): void { root.toggleSurface(mon, "livewall"); }
+        function wallCycle(mon: string): void { root.toggleSurface(mon, "wallcycle"); }
+        function wallPick(mon: string): void { root.toggleSurface(mon, "wallpick"); }
+        function workshop(mon: string): void { root.toggleSurface(mon, "workshop"); }
+        /** Wallpaper cycling: swap to the next pick from the pool now. */
+        function wallNext(): void { WallCycle.next(); }
+        function wallSound(mon: string): void { WallEngine.toggleSound(); }
         function media(mon: string): void {
             if (Players.list.length > 0)
                 root.toggleSurface(mon, "media");
@@ -227,8 +250,9 @@ ShellRoot {
         PanelWindow {
             id: overlay
             required property var modelData
-            readonly property real s: modelData ? (modelData.height / 1080) * Flags.uiScale : 1
-            readonly property real topGap: 8 * Flags.topGap * s
+            readonly property real s: modelData ? (Math.min(modelData.width, modelData.height) / 1080) * (modelData.name === "HDMI-A-2" && Flags.uiScale2 > 0 ? Flags.uiScale2 : Flags.uiScale) : 1
+            readonly property bool alt: modelData ? modelData.name === "HDMI-A-2" : false
+            readonly property real topGap: 8 * (alt && Flags.topGap2 >= 0 ? Flags.topGap2 : Flags.topGap) * s
             readonly property string surface: root.openMon === modelData.name ? root.openSurface : ""
             readonly property bool surfaceOpen: surface.length > 0
             readonly property bool modal: surfaceOpen || pill.held || pill.quickChoosing
@@ -242,7 +266,55 @@ ShellRoot {
                 return ws && ws.lastIpcObject ? !!ws.lastIpcObject.hasfullscreen : false;
             }
             readonly property bool summoned: modal || root.peekMon === modelData.name
-            readonly property bool pillHidden: monFullscreen && !summoned
+
+            /**
+             * Auto-hide (burn-in care): after a quiet spell at rest the pill collapses to a thin line and windows grow
+             * into its band, like a dynamic island. Anything that needs the pill (hover, a toast, the OSD, an open
+             * surface, a pin, a recording) brings it back and restarts the wait.
+             */
+            /**
+             * The toast exemption (also automatic OSDs: Spotify's track change, battery) is inlined, not a separate property: with an intermediate, pillBusy could re-evaluate
+             * before it on a mode change, read a stale false, and un-collapse the pill for a frame. The reset is deferred
+             * for the same reason, so only a busy state that survives the binding pass brings the pill back.
+             */
+            readonly property bool pillBusy: modal || pill.hovered || pill.held || ScreenRec.recording
+                || (pill.mode !== "rest" && !((pill.mode === "toast"
+                        || (pill.mode === "osd" && (pill.osdKind === "track" || pill.osdKind === "battery")))
+                    && idleCollapsed && !Flags.pillHideToasts))
+            property bool idleCollapsed: false
+            onPillBusyChanged: if (pillBusy) Qt.callLater(() => { if (overlay.pillBusy) overlay.idleCollapsed = false; })
+            Timer {
+                interval: Math.max(1, Flags.pillHideDelay) * 1000
+                running: Flags.pillAutoHide && !overlay.pillBusy && !overlay.idleCollapsed
+                onTriggered: overlay.idleCollapsed = true
+            }
+            Connections {
+                target: Flags
+                function onPillAutoHideChanged() { if (!Flags.pillAutoHide) overlay.idleCollapsed = false; }
+            }
+            readonly property bool autoHidden: Flags.pillAutoHide && idleCollapsed && !summoned && !monFullscreen
+            readonly property bool pillHidden: (monFullscreen && !summoned) || autoHidden
+
+            /** The collapsed line: what stays lit while hidden, and the strip to hover to bring the pill back. */
+            readonly property real lineH: Math.max(2, Math.round(3 * s))
+            readonly property real lineReserve: Flags.pillHideLine ? lineH + Math.round(3 * s) : 0
+
+            /** Pixel shift: a small random offset every few minutes, applied to the pill and the line alike. */
+            property real shiftX: 0
+            property real shiftY: 0
+            Timer {
+                interval: 4 * 60 * 1000
+                repeat: true
+                running: Flags.pillPixelShift
+                onTriggered: {
+                    overlay.shiftX = Math.round((Math.random() * 2 - 1) * 6 * overlay.s);
+                    overlay.shiftY = Math.round(Math.random() * 2 * overlay.s);
+                }
+            }
+            Connections {
+                target: Flags
+                function onPillPixelShiftChanged() { if (!Flags.pillPixelShift) { overlay.shiftX = 0; overlay.shiftY = 0; } }
+            }
 
             onMonFullscreenChanged: if (monFullscreen) {
                 if (root.openMon === modelData.name) root.close();
@@ -251,12 +323,12 @@ ShellRoot {
             }
 
             /** Trimming the reserved band below the pill's bottom lets windows climb, so App gap sets the pill-to-window air without touching the desktop gaps_out. */
-            readonly property real reservedH: Math.max(0, pill.restH + topGap - 12 * (1 - Flags.appGap) * s)
+            readonly property real reservedH: Math.max(0, pill.restH + topGap - 12 * (1 - (alt && Flags.appGap2 >= 0 ? Flags.appGap2 : Flags.appGap)) * s)
 
             screen: modelData
             color: "transparent"
             exclusionMode: ExclusionMode.Normal
-            exclusiveZone: Flags.gameMode ? 34 * s : reservedH
+            exclusiveZone: Flags.gameMode ? 34 * s : autoHidden ? lineReserve : reservedH
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: (surfaceOpen || pill.quickChoosing) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             WlrLayershell.namespace: "pill"
@@ -267,15 +339,24 @@ ShellRoot {
              */
             implicitHeight: modelData.height
 
-            mask: modal ? fullRegion : (pillHidden ? hiddenRegion : pillRegion)
+            mask: modal ? fullRegion : autoHidden ? lineRegion : (pillHidden ? hiddenRegion : pillRegion)
             Region { id: hiddenRegion }
+            /** Hover strip while auto-hidden: the line's width, from the screen edge down past the line. */
+            Region {
+                id: lineRegion
+                x: hideLine.x - 8 * overlay.s
+                y: 0
+                width: hideLine.width + 16 * overlay.s
+                height: overlay.lineReserve + 6 * overlay.s
+            }
             Region {
                 id: pillRegion
                 readonly property real baseW: Math.max(pill.width, pill.targetW)
                 x: slot.x + pill.x + (pill.width - baseW) / 2
-                y: slot.y + pill.y
+                readonly property real top: slot.y + pill.y
+                y: Flags.pillAutoHide ? 0 : top
                 width: baseW + pill.inputPadRight
-                height: Math.max(pill.height, pill.targetH)
+                height: Math.max(pill.height, pill.targetH) + (Flags.pillAutoHide ? top : 0)
             }
             Region {
                 id: fullRegion
@@ -332,6 +413,25 @@ ShellRoot {
                     e.accepted = pill.current !== null && pill.current.handleRelease(e) === true;
                 }
 
+                Rectangle {
+                    id: hideLine
+                    width: Math.round(pill.restW * 0.45)
+                    height: overlay.lineH
+                    radius: height / 2
+                    x: (parent.width - width) / 2 + overlay.shiftX
+                    y: Math.round((overlay.lineReserve - height) / 2) + overlay.shiftY
+                    color: Theme.cream
+                    visible: opacity > 0
+                    opacity: overlay.autoHidden && Flags.pillHideLine ? 0.45 : 0
+                    Behavior on opacity {
+                        NumberAnimation {
+                            duration: Motion.morph
+                            easing.type: Motion.easeMorph
+                            easing.bezierCurve: Motion.morphCurve
+                        }
+                    }
+                }
+
                 /**
                  * While a toast is dragged the slot becomes a soft-edged mask in the padding outside the pill, so an unmoved pill is never faded.
                  */
@@ -340,8 +440,9 @@ ShellRoot {
                     readonly property real pad: 56 * overlay.s
                     readonly property bool swiping: pill.swipeX !== 0 || pill.swipeY !== 0
                     anchors.top: parent.top
-                    anchors.topMargin: (pill.mode === "game" ? 0 : overlay.topGap) - pad
+                    anchors.topMargin: (pill.mode === "game" ? 0 : overlay.topGap) - pad + overlay.shiftY
                     anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.horizontalCenterOffset: overlay.shiftX
                     width: pill.width + 2 * pad
                     height: pill.height + 2 * pad
 

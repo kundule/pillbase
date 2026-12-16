@@ -94,3 +94,22 @@ if ok and type(stashApps) == "table" then
         })
     end
 end
+
+-- Steam games get their own workspace (10, on the 240Hz DP-1, SUPER+0) and open
+-- fullscreen. Proton/Wine games carry class steam_app_<id>; native games and
+-- gamescope are caught by the "game" content type or the gamescope class.
+-- Steam's own client windows (class "steam") are left alone.
+hl.workspace_rule({ workspace = "10", monitor = "DP-1" })
+
+for _, m in ipairs({
+    { key = "proton",    match = { class = "^steam_app_\\d+$" } },
+    { key = "gamescope", match = { class = "^gamescope$" } },
+    { key = "content",   match = { content = "game" } },
+}) do
+    hl.window_rule({
+        name       = "steam-game-" .. m.key,
+        match      = m.match,
+        workspace  = "10",
+        fullscreen = true,
+    })
+end

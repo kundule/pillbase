@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Ricelin bootstrap.
+# Pillbase bootstrap (Pillbase is a fork of Ricelin by Gakuseei).
 #
 # Thin entrypoint for `curl -fsSL .../install.sh | bash`. It does the bare
 # minimum to get the real installer running on a fresh machine: detect the
@@ -11,8 +11,11 @@
 
 set -e
 
-REPO_URL="https://github.com/Gakuseei/Ricelin.git"
-DIR="${XDG_DATA_HOME:-$HOME/.local/share}/ricelin"
+# Pillbase. Upstream is https://github.com/Gakuseei/Ricelin.git. PILLBASE_REPO installs your own fork instead.
+REPO_URL="${PILLBASE_REPO:-https://github.com/kundule/pillbase.git}"
+# Run from a checkout (sh ~/pillbase/install.sh), install from that checkout as it is.
+SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
+DIR="${XDG_DATA_HOME:-$HOME/.local/share}/pillbase"
 
 # os-release ID / ID_LIKE tokens per family, mirroring installer/distro.py so the
 # bootstrap picks the same package manager the Python installer expects.
@@ -24,7 +27,7 @@ GENTOO_IDS="gentoo funtoo calculate pentoo redcore"
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n:: %s\n' "$*"; }
-die()  { printf 'ricelin: %s\n' "$*" >&2; exit 1; }
+die()  { printf 'pillbase: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 in_list() {
@@ -89,13 +92,18 @@ ensure_deps() {
 }
 
 fetch() {
+	if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/installer/ricelin_install.py" ] && [ -d "$SELF_DIR/configs" ]; then
+		DIR="$SELF_DIR"
+		step "Installing from the checkout in $DIR"
+		return 0
+	fi
 	mkdir -p "$(dirname "$DIR")"
 	if [ -d "$DIR/.git" ]; then
-		step "Updating Ricelin in $DIR"
+		step "Updating Pillbase in $DIR"
 		git -C "$DIR" pull --ff-only || say "  could not fast-forward, using the current checkout"
 	else
-		step "Cloning Ricelin into $DIR"
-		git clone --depth 1 "$REPO_URL" "$DIR"
+		step "Cloning Pillbase into $DIR"
+		git clone --depth 1 "$REPO_URL" "$DIR" || die "could not clone $REPO_URL"
 	fi
 }
 
@@ -110,16 +118,16 @@ has_flag() {
 
 main() {
 	say "Preparing installer interface..."
-	[ "$(uname -s)" = Linux ] || die "Ricelin only installs on Linux"
+	[ "$(uname -s)" = Linux ] || die "Pillbase only installs on Linux"
 
 	# A box that already carries the managed deploy updates through the in-app
 	# updater, not through a full re-install; re-running the one-liner is almost
 	# always someone looking for "how do I update". --reinstall forces the wizard.
 	if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/.ricelin-managed" ] \
 		&& ! has_flag --reinstall "$@" && ! has_flag --uninstall "$@"; then
-		say "Ricelin is already installed."
+		say "Pillbase (or Ricelin) is already installed."
 		say "  Update:       open Settings > Updates in the pill, or run: ricelin update"
-		say "  Re-install:   curl -fsSL https://raw.githubusercontent.com/Gakuseei/Ricelin/main/install.sh | sh -s -- --reinstall"
+		say "  Re-install:   curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | sh -s -- --reinstall"
 		say "  Uninstall:    ricelin uninstall"
 		exit 0
 	fi

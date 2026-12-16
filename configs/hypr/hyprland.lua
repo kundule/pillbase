@@ -1,5 +1,12 @@
 require("modules.env")
-require("modules.monitors")
+-- A catch-all default ships; this machine's own layout (written by Settings > Display) sits in
+-- modules/monitors.lua, untracked, and its rules for named outputs win over the catch-all.
+require("modules.monitors-default")
+local own = io.open(os.getenv("HOME") .. "/.config/hypr/modules/monitors.lua")
+if own then
+    own:close()
+    require("modules.monitors")
+end
 require("modules.input")
 require("modules.decoration")
 require("modules.animations")

@@ -6,14 +6,16 @@ import "Singletons"
  */
 QtObject {
     property real s: 1
+    property string monName: ""
+    readonly property bool alt: monName === "HDMI-A-2"
 
-    readonly property real baseH: Math.max(24, Math.min(64, Flags.pillHeight))
+    readonly property real baseH: Math.max(24, Math.min(64, alt && Flags.pillHeight2 >= 0 ? Flags.pillHeight2 : Flags.pillHeight))
     readonly property real restH: baseH * s
     readonly property real hoverH: restH * 58 / 38
-    readonly property real restW: Math.max(0, Flags.idleWidth) * s
+    readonly property real restW: Math.max(0, alt && Flags.idleWidth2 >= 0 ? Flags.idleWidth2 : Flags.idleWidth) * s
     readonly property real restPad: 18 * s
     readonly property real hoverPad: 20 * s
-    readonly property real restCorner: Math.max(0, Math.min(Flags.pillRounding, baseH / 2)) * s
+    readonly property real restCorner: Math.max(0, Math.min(alt && Flags.pillRounding2 >= 0 ? Flags.pillRounding2 : Flags.pillRounding, baseH / 2)) * s
     readonly property real openCorner: restCorner * 22 / 18
 
     function restWidth(rowW) {

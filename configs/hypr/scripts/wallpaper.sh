@@ -23,12 +23,40 @@ MAP="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-map"
 BAG="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-bag"
 STILL="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-still.png"
 WLOG="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/wallcolors.log"
+SCENES="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-scenes"
+WE="$(dirname "$0")/wallpaper-we.sh"
+LWE_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/wallpaperengine.log"
 
 is_video() {
     case "${1##*.}" in
         [Mm][Pp]4|[Ww][Ee][Bb][Mm]|[Mm][Kk][Vv]|[Mm][Oo][Vv]) return 0 ;;
         *) return 1 ;;
     esac
+}
+
+# Wallpaper Engine scene/web items are picked by their project.json and drawn by linux-wallpaperengine.
+is_scene() {
+    [ "${1##*/}" = "project.json" ]
+}
+
+# Folder linux-wallpaperengine draws for a scene item. A preset item (a project.json with saved option values and a
+# "dependency", e.g. Persona 3 Reload's "gndiego") runs its dependency's scene; lwe_args adds the preset's values.
+scene_dir() {
+    local pj="$1" dep root
+    root=$(dirname "$(dirname "$pj")")
+    dep=$(jq -r 'if (.preset | type) == "object" then (.dependency // "" | tostring) else "" end' "$pj" 2>/dev/null)
+    if [ -n "$dep" ] && [[ "$dep" =~ ^[0-9A-Za-z_-]+$ ]] && [ -f "$root/$dep/project.json" ]; then
+        printf '%s\n' "$root/$dep"
+    else
+        dirname "$pj"
+    fi
+}
+
+# Writes a png still of a scene's preview to $2, the frame awww shows under it and the palette reads.
+scene_still() {
+    local prev
+    prev=$(bash "$WE" still "$1") || return 1
+    make_still "$prev" "$2"
 }
 
 ensure_daemon() {
@@ -134,6 +162,19 @@ apply_visual() {
     local pic="$1" out="${2:-}" show="$1" st
     local -a oflag=()
     [ -n "$out" ] && oflag=(--outputs "$out")
+    if is_scene "$pic"; then
+        st="$STILL"
+        [ -n "$out" ] && st="${STILL%.png}-$out.png"
+        scene_still "$pic" "$st" && show="$st"
+        [ "$show" != "$pic" ] || return 0
+        awww img ${oflag[@]+"${oflag[@]}"} "$show" \
+            --transition-type wave \
+            --transition-angle 30 \
+            --transition-wave "60,30" \
+            --transition-fps 60 \
+            --transition-step 90
+        return 0
+    fi
     case "${pic##*.}" in
         [Mm][Pp]4|[Ww][Ee][Bb][Mm]|[Mm][Kk][Vv]|[Mm][Oo][Vv]|[Gg][Ii][Ff])
             st="$STILL"
@@ -153,12 +194,76 @@ apply_visual() {
     fi
 }
 
+# Live wallpaper settings written by the Settings "Live wallpaper" page and the
+# strip's sound button. Keys of .items are the exact paths the map holds (a
+# scene's project.json, a video's file), so one entry follows its wallpaper
+# onto whichever monitor shows it. A missing file means the old behaviour: muted.
+WECONF="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/wallpaper-engine.json"
+
+# Volume (0-100) a wallpaper plays at, or -1 when it should stay silent.
+we_volume() {
+    jq -r --arg k "$1" '(.items[$k] // {}) as $i
+        | if (.sound // false) and (($i.muted // false) | not)
+          then (($i.volume // .volume // 15) | floor | if . < 0 then 0 elif . > 100 then 100 else . end)
+          else -1 end' "$WECONF" 2>/dev/null || echo -1
+}
+
+# linux-wallpaperengine flags for one scene: sound, performance switches and the
+# scene's own user properties. Printed NUL-separated for mapfile -d ''.
+lwe_args() {
+    local vol
+    vol=$(we_volume "$1")
+    if [ "$vol" -ge 0 ] 2>/dev/null; then
+        printf '%s\0' --volume "$vol"
+    else
+        printf '%s\0' --silent
+    fi
+    # The pill mutes wallpaper streams itself while other apps play (WallEngine.qml); the
+    # engine's own automute counts paused and sandboxed streams and the other monitors' engines.
+    printf '%s\0' --noautomute
+    # a preset's saved option values go first; the item's own Live-tab values override them
+    local preset conf
+    preset=$(jq -c 'if (.preset | type) == "object" then .preset else {} end' "$1" 2>/dev/null) || preset='{}'
+    [ -n "$preset" ] || preset='{}'
+    conf=$(cat "$WECONF" 2>/dev/null) || conf='{}'
+    [ -n "$conf" ] || conf='{}'
+    printf '%s' "$conf" | jq -j --arg k "$1" --argjson preset "$preset" '(.items[$k] // {}) as $i
+        | ( ["--fps", ((.fps // 30) | floor | tostring)]
+          + (if .particles == false then ["--disable-particles"] else [] end)
+          + (if .mouse == false then ["--disable-mouse"] else [] end)
+          + (if .parallax == false then ["--disable-parallax"] else [] end)
+          # framing from the Live tab (items[].view), else the preset zoom/mirror (alignmentz/alignmentfliph)
+          + ( ($i.view // {}) as $v
+              | (($v.zoom // $preset.alignmentz // 100) | tonumber? // 100) as $z
+              | (if $z > 100 then ["--zoom", ($z | if . > 400 then 400 else . end | tostring),
+                    "--offset-x", (($v.x // 0) | tonumber? // 0 | tostring),
+                    "--offset-y", (($v.y // 0) | tonumber? // 0 | tostring)] else [] end)
+              + (if ($v.flip // $preset.alignmentfliph // false) == true then ["--flip-h"] else [] end) )
+          # Wallpaper Engine app-level colour correction saved in presets: wec_* (brightness/contrast/saturation/
+          # hue, on when wec_e) and wcc_* (colour filter LUT + amount) become engine options, not scene properties
+          + (if $preset.wec_e == true then
+                ["--color-brightness", ($preset.wec_brs // 50 | tostring), "--color-contrast", ($preset.wec_con // 50 | tostring),
+                 "--color-saturation", ($preset.wec_sa // 50 | tostring), "--color-hue", ($preset.wec_hue // 50 | tostring)]
+             else [] end)
+          + (if (($preset.wcc_v // "") | type) == "string" and (($preset.wcc_v // "") | test("^[A-Za-z0-9_.-]+$"))
+                and (($preset.wcc_amt // 100) | tonumber? // 0) > 0 then
+                ["--color-lut", $preset.wcc_v, "--color-lut-amount", ($preset.wcc_amt // 100 | tostring)]
+             else [] end)
+          + [ (($preset | with_entries(select(.value != null))) + ($i.props // {})) | to_entries[]
+              | select(.key | test("^[A-Za-z0-9_.-]+$"))
+              | select(.key | test("^(wec|wcc)_|^alignment") | not)
+              | "--set-property", "\(.key)=\(.value | tostring | gsub("[\n\u0000]"; " "))" ] )
+        | map(. + "\u0000") | add // ""' "$WECONF" 2>/dev/null || printf '%s\0' --fps 30
+}
+
 # The desired video set comes from the map, collapsed to one '*' instance when
 # every output plays the same file so a shared video decodes once. The running
-# instances are compared first and the kill/respawn skipped on a match, so
-# changing one monitor's still never restarts the other monitor's video.
+# instances are compared with their mpv options too, so a sound change restarts
+# only what it touches and changing one monitor's still never restarts another's
+# video. A file showing on several outputs gets its sound on the first one only.
 sync_videos() {
-    local desired="" actual="" o pic outs n_out n_vid
+    local desired="" actual="" o pic outs n_out n_vid opts vol heard=$'\n'
+    local base="loop-file=inf hwdec=auto panscan=1.0"
     outs=$(outputs)
     for o in $outs; do
         pic=$(map_get "$o")
@@ -170,9 +275,19 @@ sync_videos() {
     if [ "$n_vid" -gt 0 ] && [ "$n_vid" = "$n_out" ] && [ "$(printf '%s' "$desired" | cut -f2 | sort -u | wc -l)" = 1 ]; then
         desired="*"$'\t'"$(printf '%s' "$desired" | head -n1 | cut -f2)"$'\n'
     fi
-    desired=$(printf '%s' "$desired" | sort)
+    desired=$(printf '%s' "$desired" | sort | while IFS=$'\t' read -r o pic; do
+        [ -n "$o" ] || continue
+        vol=$(we_volume "$pic")
+        if [ "$vol" -ge 0 ] 2>/dev/null && [[ "$heard" != *$'\n'"$pic"$'\n'* ]]; then
+            opts="$base volume=$vol audio-client-name=ricelin-wallpaper"
+            heard+="$pic"$'\n'
+        else
+            opts="no-audio $base"
+        fi
+        printf '%s\t%s\t%s\n' "$o" "$pic" "$opts"
+    done)
     actual=$(for pid in $(pgrep -x mpvpaper 2>/dev/null); do
-        mapfile -d '' -t a 2>/dev/null < "/proc/$pid/cmdline" && [ "${#a[@]}" -ge 2 ] && printf '%s\t%s\n' "${a[-2]}" "${a[-1]}"
+        mapfile -d '' -t a 2>/dev/null < "/proc/$pid/cmdline" && [ "${#a[@]}" -ge 3 ] && printf '%s\t%s\t%s\n' "${a[-2]}" "${a[-1]}" "${a[-3]}"
     done | sort || true)
     [ "$desired" = "$actual" ] && return 0
     if pgrep -x mpvpaper >/dev/null 2>&1; then
@@ -184,10 +299,119 @@ sync_videos() {
     fi
     [ -n "$desired" ] || return 0
     sleep 0.8
-    while IFS=$'\t' read -r o pic; do
+    while IFS=$'\t' read -r o pic opts; do
         [ -n "$o" ] || continue
-        setsid -f mpvpaper -p -o "no-audio loop-file=inf hwdec=auto panscan=1.0" "$o" "$pic" >/dev/null 2>&1
+        setsid -f mpvpaper -p -o "$opts" "$o" "$pic" >/dev/null 2>&1 7>&-
     done <<< "$desired"
+}
+
+# One linux-wallpaperengine process per scene output: the engine applies sound
+# and --set-property to everything it draws, so per-wallpaper settings need a
+# process each. $SCENES keeps one "output<TAB>spec" line per running process,
+# so only an output whose wallpaper or settings changed respawns.
+lwe_running() {
+    pgrep -f '^\./linux-wallpaperengine' >/dev/null 2>&1 || pgrep -x linux-wallpaper >/dev/null 2>&1
+}
+
+# PIDs of engine processes drawing output $1.
+lwe_pids_for() {
+    local pid i
+    local -a a
+    for pid in $(pgrep -f '^\./linux-wallpaperengine' 2>/dev/null); do
+        mapfile -d '' -t a 2>/dev/null < "/proc/$pid/cmdline" || continue
+        for ((i = 0; i + 1 < ${#a[@]}; i++)); do
+            if [ "${a[i]}" = "--screen-root" ] && [ "${a[i+1]}" = "$1" ]; then
+                printf '%s\n' "$pid"
+                break
+            fi
+        done
+    done
+}
+
+lwe_kill() {
+    local pids
+    [ -n "$*" ] || return 0
+    kill "$@" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+        pids=""
+        for p in "$@"; do [ -d "/proc/$p" ] && pids+="$p "; done
+        [ -n "$pids" ] || break
+        sleep 0.1
+    done
+}
+
+lwe_stop() {
+    pkill -f '^\./linux-wallpaperengine' 2>/dev/null || true
+    pkill -x linux-wallpaper 2>/dev/null || true
+    for _ in $(seq 1 20); do
+        lwe_running || break
+        sleep 0.1
+    done
+    rm -f "$SCENES"
+}
+
+sync_scenes() {
+    local o pic line spec have="" next="" pids
+    local -a args
+    local -A want=() cmd_for=()
+    for o in $(outputs); do
+        pic=$(map_get "$o")
+        [ -n "$pic" ] && [ -f "$pic" ] && is_scene "$pic" || continue
+        mapfile -d '' -t args < <(lwe_args "$pic")
+        args+=(--screen-root "$o" --bg "$(scene_dir "$pic")" --scaling fill)
+        spec=$(printf '%q ' "${args[@]}")
+        want[$o]="$spec"
+    done
+    if [ "${#want[@]}" -eq 0 ]; then
+        { lwe_running || [ -s "$SCENES" ]; } && lwe_stop
+        return 0
+    fi
+    command -v linux-wallpaperengine >/dev/null 2>&1 || return 0
+    [ -r "$SCENES" ] && have=$(cat "$SCENES")
+    # Stop every engine process whose output no longer wants it as it runs:
+    # wrong spec, no scene any more, or an old process drawing several outputs.
+    for pid in $(pgrep -f '^\./linux-wallpaperengine' 2>/dev/null); do
+        local -a a=()
+        local n=0 owner="" i
+        mapfile -d '' -t a 2>/dev/null < "/proc/$pid/cmdline" || continue
+        for ((i = 0; i + 1 < ${#a[@]}; i++)); do
+            [ "${a[i]}" = "--screen-root" ] && { n=$((n + 1)); owner="${a[i+1]}"; }
+        done
+        if [ "$n" -ne 1 ] || [ -z "${want[$owner]+x}" ] \
+            || [ "$(printf '%s\n' "$have" | awk -F'\t' -v o="$owner" '$1 == o { print $2; exit }')" != "${want[$owner]}" ]; then
+            lwe_kill "$pid"
+        fi
+    done
+    mkdir -p "$(dirname "$LWE_LOG")"
+    for o in "${!want[@]}"; do
+        next+="$o"$'\t'"${want[$o]}"$'\n'
+        pids=$(lwe_pids_for "$o")
+        [ -n "$pids" ] && continue
+        eval "args=(${want[$o]})"
+        # Hyprland-launched processes may lack XDG_SESSION_TYPE, which the renderer needs to pick Wayland.
+        XDG_SESSION_TYPE=wayland setsid -f linux-wallpaperengine "${args[@]}" >"${LWE_LOG%.log}-$o.log" 2>&1 7>&-
+    done
+    printf '%s' "$next" > "$SCENES"
+}
+
+# Re-applies sound and engine settings to whatever is showing, nothing else.
+# Serialised so a Settings change and a wallpaper pick never race their spawns.
+sync_live() {
+    mkdir -p "$(dirname "$SCENES")"
+    (
+        flock 7
+        sync_videos
+        sync_scenes
+    ) 7>"$SCENES.lock"
+}
+
+map_has_scene() {
+    local o pic
+    for o in $(outputs); do
+        pic=$(map_get "$o")
+        [ -n "$pic" ] && [ -f "$pic" ] && is_scene "$pic" && return 0
+    done
+    return 1
 }
 
 # The palette follows the focused monitor: whatever hangs there drives matugen,
@@ -203,6 +427,8 @@ palette_update() {
     show="$pic"
     if is_video "$pic"; then
         make_still "$pic" "$STILL" && show="$STILL" || return 0
+    elif is_scene "$pic"; then
+        scene_still "$pic" "$STILL" && show="$STILL" || return 0
     fi
     mkdir -p "$(dirname "$STATE")"
     printf '%s\n' "$pic" > "$STATE"
@@ -242,7 +468,7 @@ restore_all() {
         any=true
     done
     [ "$any" = true ] || exit 0
-    sync_videos
+    sync_live
     palette_update
     exit 0
 }
@@ -263,9 +489,17 @@ if [ "$cmd" = "init" ]; then
         if map_has_video && ! pgrep -x mpvpaper >/dev/null 2>&1; then
             sync_videos
         fi
+        if map_has_scene && ! lwe_running; then
+            rm -f "$SCENES"
+            sync_scenes
+        fi
         exit 0
     fi
     restore_all
+elif [ "$cmd" = "media" ]; then
+    # Settings or the strip changed sound or engine options: respawn only what they touch.
+    sync_live
+    exit 0
 elif [ "$cmd" = "set" ]; then
     pic="${2:-}"
     [ -f "$pic" ] || exit 1
@@ -288,5 +522,5 @@ else
 fi
 
 apply_visual "$pic" "$target"
-sync_videos
+sync_live
 palette_update

@@ -14,6 +14,8 @@ Item {
     property color tint: Theme.iconDim
     property real stroke: 1.7
     property bool shown: true
+    /** Left-click action for toggle icons; null opens `surface` as before. A custom hover action still wins. */
+    property var leftAction: null
     readonly property bool hovered: area.containsMouse
     default property alias content: extra.data
 
@@ -48,7 +50,7 @@ Item {
             if (e.button === Qt.RightButton)
                 root.row.press(root.iconId, "right", root.surface, () => root.rightClicked());
             else
-                root.row.press(root.iconId, "left", root.surface, () => root.row.open(root.surface));
+                root.row.press(root.iconId, "left", root.surface, () => root.leftAction ? root.leftAction() : root.row.open(root.surface));
         }
         onDoubleClicked: (e) => {
             if (e.button === Qt.LeftButton && root.row.actions)

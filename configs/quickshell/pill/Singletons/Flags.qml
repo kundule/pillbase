@@ -16,9 +16,16 @@ Singleton {
     property alias showGlyphs: adapter.showGlyphs
     property alias paletteMode: adapter.paletteMode
     property alias appTheme: adapter.appTheme
+    property alias rgbTheme: adapter.rgbTheme
     property alias wallpaperDir: adapter.wallpaperDir
     property alias randomScope: adapter.randomScope
     property alias uiScale: adapter.uiScale
+    property alias uiScale2: adapter.uiScale2
+    property alias pillHeight2: adapter.pillHeight2
+    property alias idleWidth2: adapter.idleWidth2
+    property alias pillRounding2: adapter.pillRounding2
+    property alias topGap2: adapter.topGap2
+    property alias appGap2: adapter.appGap2
     property alias reduceMotion: adapter.reduceMotion
     property alias manualHue: adapter.manualHue
     property alias manualDark: adapter.manualDark
@@ -42,6 +49,15 @@ Singleton {
     property alias weatherCity: adapter.weatherCity
     property alias musicViz: adapter.musicViz
     property alias gameMode: adapter.gameMode
+    property alias pillAutoHide: adapter.pillAutoHide
+    property alias pillHideDelay: adapter.pillHideDelay
+    property alias pillHideLine: adapter.pillHideLine
+    property alias pillPixelShift: adapter.pillPixelShift
+    property alias pillHideToasts: adapter.pillHideToasts
+    property alias wallCycle: adapter.wallCycle
+    property alias wallCycleMinutes: adapter.wallCycleMinutes
+    property alias wallCyclePool: adapter.wallCyclePool
+    property alias wallCycleMode: adapter.wallCycleMode
     property alias gamePrevDnd: adapter.gamePrevDnd
     property alias gamePrevViz: adapter.gamePrevViz
     property alias gamePrevAwake: adapter.gamePrevAwake
@@ -61,6 +77,7 @@ Singleton {
     property alias wsStyle: adapter.wsStyle
     property alias wsShow: adapter.wsShow
     property alias wsScroll: adapter.wsScroll
+    property alias updatesOn: adapter.updatesOn
     property alias pillHeight: adapter.pillHeight
     property alias pillRounding: adapter.pillRounding
     property alias idleWidth: adapter.idleWidth
@@ -84,6 +101,8 @@ Singleton {
     property alias osdTime: adapter.osdTime
     property alias notifSecs: adapter.notifSecs
     property alias notifMuted: adapter.notifMuted
+    property alias wsGenresOnly: adapter.wsGenresOnly
+    property alias wsGenresHide: adapter.wsGenresHide
 
     /** One write per event-loop turn, however many flags changed in it. */
     function flush() {
@@ -119,11 +138,19 @@ Singleton {
             property string paletteMode: "static"
             /** GTK apps follow the pill palette. Off by default so an update never restyles apps unasked; the installer turns it on for fresh boxes. */
             property bool appTheme: false
+            /** OpenRGB devices (not the mouse) fade to the palette accent; off hands them back to the OpenRGB "main" profile. */
+            property bool rgbTheme: true
             /** Explicit wallpaper folder override. Empty means autodetect: the dir wallpaper.sh last resolved (ricelin-wallpaper-dir state file), then ~/Ricelin/wallpapers. Lives in user state so an in-app update never clobbers a custom folder. */
             property string wallpaperDir: ""
             /** Super+B random target: "all" repaints every monitor, "cursor" only the one under the pointer. */
             property string randomScope: "all"
             property real uiScale: 1.0
+            property real uiScale2: 0
+            property real pillHeight2: -1
+            property real idleWidth2: -1
+            property real pillRounding2: -1
+            property real topGap2: -1
+            property real appGap2: -1
             property bool reduceMotion: false
             property int manualHue: 30
             property bool manualDark: true
@@ -149,6 +176,19 @@ Singleton {
             property string weatherCity: ""
             property bool musicViz: true
             property bool gameMode: false
+            /** Auto-hide: after pillHideDelay seconds at rest the pill collapses to a thin line (or nothing) and windows grow into its band; hover the line to bring it back. Burn-in care for OLED. */
+            property bool pillAutoHide: false
+            property real pillHideDelay: 4
+            property bool pillHideLine: true
+            /** Nudges the pill a few pixels every few minutes so the same pixels are not lit all day. */
+            property bool pillPixelShift: true
+            /** While auto-hidden, a notification brings the pill back to show it. Off keeps it collapsed (notifications still land in the inbox). */
+            property bool pillHideToasts: false
+            /** Wallpaper cycling: every wallCycleMinutes, a random pick from wallCyclePool (paths as in the strip: images, videos, Wallpaper Engine project.json). wallCycleMode "each" gives every monitor its own pick, "same" one for all. */
+            property bool wallCycle: false
+            property real wallCycleMinutes: 30
+            property var wallCyclePool: []
+            property string wallCycleMode: "each"
             property bool gamePrevDnd: false
             property bool gamePrevViz: true
             property bool gamePrevAwake: false
@@ -173,6 +213,8 @@ Singleton {
             property string wsStyle: "dots"
             property string wsShow: "occupied"
             property bool wsScroll: false
+            /** Settings > Updates checks for and installs Pillbase updates. Off stops both, so the install stays exactly as it is. */
+            property bool updatesOn: true
             property real pillHeight: 38
             property real pillRounding: 18
             property real idleWidth: 160
@@ -202,6 +244,9 @@ Singleton {
             property real notifSecs: 4
             /** App names whose notifications skip the pill and only land in the inbox. */
             property var notifMuted: []
+            /** Workshop genre filter (Wallpaper Engine's genre tags): results must carry every Only tag and none of the Hide tags. */
+            property var wsGenresOnly: []
+            property var wsGenresHide: []
         }
     }
 }

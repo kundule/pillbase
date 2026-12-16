@@ -20,8 +20,8 @@ FloatingWindow {
     readonly property real monW: mon && mon.width > 0 ? mon.width / Math.max(0.1, mon.scale) : 1920
     readonly property real monH: mon && mon.height > 0 ? mon.height / Math.max(0.1, mon.scale) : 1080
     readonly property real zoom: Flags.appZoom > 0 ? Flags.appZoom : 0.85
-    readonly property real s: Flags.uiScale * zoom * Math.max(720, screen ? screen.height : monH) / 1080
-    property real openS: Flags.uiScale * zoom * Math.max(720, monH) / 1080
+    readonly property real s: Flags.uiScale * zoom * Math.max(720, screen ? Math.min(screen.width, screen.height) : Math.min(monW, monH)) / 1080
+    property real openS: Flags.uiScale * zoom * Math.max(720, Math.min(monW, monH)) / 1080
     readonly property var zoomSteps: [0.6, 0.67, 0.75, 0.8, 0.85, 0.9, 1, 1.1, 1.25, 1.5]
 
     implicitWidth: Math.round(Math.min(1100 * openS, monW * 0.92))
@@ -56,6 +56,14 @@ FloatingWindow {
     onClosed: dismissed()
 
     function present(page) {
+        // a route may name a tab: "wallpaper:Live"
+        const colon = String(page).indexOf(":");
+        if (colon > 0) {
+            openPage(page.substring(0, colon), "", page.substring(colon + 1));
+            if (backingWindowVisible)
+                raise();
+            return;
+        }
         const id = Pages.pages[page] ? page : "";
         if (id.length > 0 && id !== current)
             go(id);

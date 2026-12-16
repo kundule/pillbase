@@ -58,3 +58,12 @@ wallpapers/
 /configs/grub/10_ricelin
 __pycache__/
 configs/hypr/hyprsunset.conf
+
+# Pillbase: per-machine and generated files. In a symlinked install (~/.config/* -> this checkout) they
+# live here untracked; personal copies belong in a private pillbase-personal repo.
+configs/hypr/modules/monitors.lua
+configs/hypr/hypridle.conf
+configs/fish/fish_variables
+configs/fish/conf.d/
+configs/fastfetch/config.jsonc
+configs/ghostty/themes/

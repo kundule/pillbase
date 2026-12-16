@@ -30,7 +30,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-DEFAULT_REMOTE = "https://github.com/Gakuseei/Ricelin.git"
+# Pillbase's repo (a fork of Gakuseei/Ricelin). PILLBASE_REMOTE points it at your own fork.
+DEFAULT_REMOTE = os.environ.get("PILLBASE_REMOTE") or "https://github.com/kundule/pillbase.git"
 
 PROTECTED = [
     "hypr/modules/decoration.lua",
@@ -172,6 +173,8 @@ def ensure_clone(remote, do_fetch):
     """Clone the pristine mirror if missing, otherwise fetch. Returns the clone path."""
     clone = data_dir()
     if (clone / ".git").exists():
+        # a mirror cloned from another remote (upstream, before this fork) follows this one from now on
+        git(clone, "remote", "set-url", "origin", remote)
         if do_fetch:
             git(clone, "fetch", "origin", "main")
         return clone

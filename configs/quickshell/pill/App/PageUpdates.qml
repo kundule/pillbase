@@ -91,7 +91,8 @@ AppPage {
         return friendlyName[rel] !== undefined ? friendlyName[rel] : rel;
     }
 
-    readonly property string statusKind: applying ? "applying"
+    readonly property string statusKind: !Flags.updatesOn ? "off"
+        : applying ? "applying"
         : checking ? "checking"
         : restartNeeded ? "applied"
         : status === "devmode" ? "devmode"
@@ -107,6 +108,7 @@ AppPage {
     readonly property string badgeIcon: statusKind === "behind" ? "arrow-up"
         : statusKind === "error" || statusKind === "offline" ? "close"
         : statusKind === "devmode" ? "bolt"
+        : statusKind === "off" ? "close"
         : statusKind === "noclone" || statusKind === "idle" ? "download"
         : "check"
 
@@ -118,6 +120,7 @@ AppPage {
         : statusKind === "checking" ? "Checking…"
         : statusKind === "applied" ? "Updated"
         : statusKind === "devmode" ? "Developer install"
+        : statusKind === "off" ? "Updates are off"
         : statusKind === "offline" ? "Couldn't reach the server"
         : statusKind === "noclone" ? "Ready to set up"
         : statusKind === "error" ? "Check failed"
@@ -126,7 +129,8 @@ AppPage {
         : "Updates"
 
     /** A line beneath the headline that orients each state, dropped when empty. */
-    readonly property string subline: statusKind === "devmode" ? "This is a clone or symlinked work-tree, so updates run through plain git. In-app updating is off here."
+    readonly property string subline: statusKind === "off" ? "Nothing is checked or installed. This install stays as it is until you turn updates back on."
+        : statusKind === "devmode" ? "This is a clone or symlinked work-tree, so updates run through plain git. In-app updating is off here."
         : statusKind === "noclone" ? "The rice copy didn't land yet. Check for updates to fetch it, then updates show up here."
         : statusKind === "error" ? errorText
         : statusKind === "applied" && depFailures.length === 0 ? "Restarting the shell"
@@ -208,7 +212,7 @@ AppPage {
     }
 
     function startCheck() {
-        if (page.busy)
+        if (page.busy || !Flags.updatesOn)
             return;
         page.checking = true;
         page.restartNeeded = false;
@@ -217,7 +221,7 @@ AppPage {
     }
 
     function startApply() {
-        if (page.busy)
+        if (page.busy || !Flags.updatesOn)
             return;
         page.applying = true;
         const take = [];
@@ -320,6 +324,27 @@ AppPage {
     }
 
     AppGroup {
+        title: "Updates"
+
+        AppRow {
+            label: "Get updates"
+            sub: Flags.updatesOn ? "Checks the Pillbase repo when this page opens, installs only when you say so"
+                : "Off: nothing is checked or installed"
+            key: "updates.enabled"
+
+            AppToggle {
+                s: page.s
+                checked: Flags.updatesOn
+                onToggled: (on) => {
+                    Flags.updatesOn = on;
+                    if (on)
+                        page.startCheck();
+                }
+            }
+        }
+    }
+
+    AppGroup {
         title: "Installed version"
 
         AppRow {
@@ -413,7 +438,7 @@ AppPage {
                     id: checkBtn
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: page.statusKind !== "devmode"
+                    visible: page.statusKind !== "devmode" && page.statusKind !== "off"
                     enabled: !page.busy
                     text: page.checking ? "Checking…" : page.statusKind === "offline" ? "Retry" : "Check for updates"
                     onClicked: page.startCheck()

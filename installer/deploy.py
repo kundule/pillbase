@@ -67,7 +67,7 @@ PRESERVED = [
     "fish/config.fish",
 ]
 
-# The shipped monitors.lua: one auto monitor. A machine's own layout lives in hypr/local.lua.
+# The shipped monitors-default.lua: one auto monitor. A machine's own layout is its untracked monitors.lua.
 MON_AUTO = """hl.monitor({
     output   = "",
     mode     = "preferred",
@@ -562,8 +562,8 @@ def _selftest():
         # 6. neutralize for real: each config is made portable
         nvidia = _has_nvidia()
         neutralize(config_root=root, apply=True)
-        mon = root / "hypr" / "modules" / "monitors.lua"
-        check(mon.read_text() == MON_AUTO, "monitors.lua ships as the single auto monitor")
+        mon = root / "hypr" / "modules" / "monitors-default.lua"
+        check(mon.read_text() == MON_AUTO, "monitors-default.lua ships as the single auto monitor")
         check(f'kb_layout          = "{_system_layout()}"' in
               (root / "hypr" / "modules" / "input.lua").read_text(),
               "input.lua takes the system keyboard layout")

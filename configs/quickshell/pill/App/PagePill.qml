@@ -9,7 +9,7 @@ import "app.js" as App
 AppPage {
     id: page
     pageId: "pill"
-    tabs: ["Layout", "Behaviour", "Shape", "Live activity"]
+    tabs: ["Layout", "Behaviour", "Shape", "Live activity", "Second monitor"]
 
     /** Which module list the Layout tab edits. */
     property string listMode: "idle"
@@ -329,6 +329,79 @@ AppPage {
     }
 
     AppGroup {
+        tab: "Behaviour"
+        title: "Auto-hide"
+
+        AppRow {
+            label: "Auto-hide"
+            sub: "Collapse the resting pill to a line; windows grow into the space. Hover the line to bring it back"
+            key: "pill.autoHide"
+
+            AppToggle {
+                s: page.s
+                checked: Flags.pillAutoHide
+                onToggled: (on) => Flags.pillAutoHide = on
+            }
+        }
+
+        AppRow {
+            label: "Hide after"
+            sub: "Seconds at rest before the pill collapses"
+            key: "pill.hideDelay"
+            visible: Flags.pillAutoHide
+
+            AppSlider {
+                s: page.s
+                from: 1
+                to: 30
+                step: 1
+                unit: "s"
+                value: Flags.pillHideDelay
+                onMoved: (v) => Flags.pillHideDelay = v
+                onCommitted: (v) => Flags.pillHideDelay = v
+            }
+        }
+
+        AppRow {
+            label: "Show line"
+            sub: "Keep a thin line where the pill was; off hides it completely"
+            key: "pill.hideLine"
+            visible: Flags.pillAutoHide
+
+            AppToggle {
+                s: page.s
+                checked: Flags.pillHideLine
+                onToggled: (on) => Flags.pillHideLine = on
+            }
+        }
+
+        AppRow {
+            label: "Notifications reveal the pill"
+            sub: "Off keeps the pill collapsed for notifications and automatic popups (track changes, battery); notifications still land in the inbox"
+            key: "pill.hideToasts"
+            visible: Flags.pillAutoHide
+
+            AppToggle {
+                s: page.s
+                checked: Flags.pillHideToasts
+                onToggled: (on) => Flags.pillHideToasts = on
+            }
+        }
+
+        AppRow {
+            label: "Pixel shift"
+            sub: "Nudge the pill a few pixels every few minutes against burn-in"
+            key: "pill.pixelShift"
+
+            AppToggle {
+                s: page.s
+                checked: Flags.pillPixelShift
+                onToggled: (on) => Flags.pillPixelShift = on
+            }
+        }
+    }
+
+    AppGroup {
         tab: "Shape"
         title: "Size"
 
@@ -434,6 +507,108 @@ AppPage {
         ]
     }
 
+
+    AppGroup {
+        tab: "Second monitor"
+        title: "HDMI-A-2"
+
+        AppRow {
+            label: "UI scale"
+            sub: "Size of the pill and its panels on this monitor"
+            key: "pill2.scale"
+
+            AppSlider {
+                s: page.s
+                from: 80
+                to: 150
+                step: 5
+                unit: "%"
+                value: Math.round((Flags.uiScale2 > 0 ? Flags.uiScale2 : Flags.uiScale) * 100)
+                onCommitted: (v) => page.set("uiScale2", v / 100)
+            }
+        }
+
+        AppRow {
+            label: "Height"
+            sub: "Height at rest; the open pill grows with it"
+            key: "pill2.height"
+
+            AppSlider {
+                s: page.s
+                from: 24
+                to: 64
+                step: 1
+                unit: "px"
+                value: Flags.pillHeight2 >= 0 ? Flags.pillHeight2 : Flags.pillHeight
+                onCommitted: (v) => page.set("pillHeight2", v)
+            }
+        }
+
+        AppRow {
+            label: "Idle width"
+            sub: "Make the resting pill longer"
+            key: "pill2.idleWidth"
+
+            AppSlider {
+                s: page.s
+                from: 120
+                to: 480
+                step: 5
+                unit: "px"
+                value: Flags.idleWidth2 >= 0 ? Flags.idleWidth2 : Flags.idleWidth
+                onCommitted: (v) => page.set("idleWidth2", v)
+            }
+        }
+
+        AppRow {
+            label: "Rounding"
+            sub: "How round the corners are; half the height is fully round"
+            key: "pill2.rounding"
+
+            AppSlider {
+                readonly property int most: Math.floor(Math.max(24, Math.min(64, Flags.pillHeight2 >= 0 ? Flags.pillHeight2 : Flags.pillHeight)) / 2)
+                s: page.s
+                from: 0
+                to: most
+                step: 1
+                unit: "px"
+                value: Math.min(Flags.pillRounding2 >= 0 ? Flags.pillRounding2 : Flags.pillRounding, most)
+                onCommitted: (v) => page.set("pillRounding2", v)
+            }
+        }
+
+        AppRow {
+            label: "Top gap"
+            sub: "Space above the pill; 100% is 8 px"
+            key: "pill2.topGap"
+
+            AppSlider {
+                s: page.s
+                from: 0
+                to: 200
+                step: 5
+                unit: "%"
+                value: Math.round((Flags.topGap2 >= 0 ? Flags.topGap2 : Flags.topGap) * 100)
+                onCommitted: (v) => page.set("topGap2", v / 100)
+            }
+        }
+
+        AppRow {
+            label: "Window gap"
+            sub: "Space between the pill and the windows below; 100% is 12 px"
+            key: "pill2.winGap"
+
+            AppSlider {
+                s: page.s
+                from: 0
+                to: 200
+                step: 5
+                unit: "%"
+                value: Math.round((Flags.appGap2 >= 0 ? Flags.appGap2 : Flags.appGap) * 100)
+                onCommitted: (v) => page.set("appGap2", v / 100)
+            }
+        }
+    }
     AppGroup {
         tab: "Shape"
         title: "Surface"

@@ -143,6 +143,8 @@ Item {
             Flags.dnd = !Flags.dnd;
         else if (a === "toggle-game")
             Flags.gameMode = !Flags.gameMode;
+        else if (a === "toggle-autohide")
+            Flags.pillAutoHide = !Flags.pillAutoHide;
         else if (a === "stop-recording") {
             if (ScreenRec.recording)
                 ScreenRec.stop();

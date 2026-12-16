@@ -32,11 +32,13 @@ var entries = [
     { page: "recorder", tab: "", group: "Start and save", label: "Folder", sub: "Where recordings are saved", keywords: "save location directory path videos clips output screen recording", key: "rec.folder", advanced: false },
     { page: "recorder", tab: "", group: "Start and save", label: "Open the folder", sub: "Shows your recordings in the file manager", keywords: "recordings clips videos file manager browse", key: "rec.open", advanced: true },
 
-    { page: "weather", tab: "", group: "Location and units", label: "Town", sub: "Where the forecast is for, empty finds it automatically", keywords: "city location place weather forecast", key: "weather.city", advanced: false },
+    { page: "weather", tab: "", group: "Location and units", label: "Town", sub: "Where the forecast is for: a town, coordinates or a Google Maps link", keywords: "city location place weather forecast coordinates latitude longitude gps google maps link", key: "weather.city", advanced: false },
+    { page: "weather", tab: "", group: "Location and units", label: "Pick on a map", sub: "Open Google Maps to copy your spot's coordinates", keywords: "map google maps location pick coordinates pin", key: "weather.map", advanced: false },
     { page: "weather", tab: "", group: "Location and units", label: "Unit", sub: "Temperature in the pill and calendar", keywords: "celsius fahrenheit temperature degrees °c °f", key: "weather.unit", advanced: false },
     { page: "weather", tab: "", group: "Forecast", label: "Refresh weather", sub: "Fetches the forecast again right now", keywords: "reload update forecast open-meteo now", key: "weather.refresh", advanced: false },
 
-    { page: "updates", tab: "", group: "Installed version", label: "Check for updates", sub: "See if a newer Ricelin is out", keywords: "version upgrade new release latest", key: "updates.check", advanced: false },
+    { page: "updates", tab: "", group: "Updates", label: "Get updates", sub: "Turn Pillbase updates on or off", keywords: "stop disable pause turn off freeze updates automatic", key: "updates.enabled", advanced: false },
+    { page: "updates", tab: "", group: "Installed version", label: "Check for updates", sub: "See if a newer Pillbase is out", keywords: "version upgrade new release latest", key: "updates.check", advanced: false },
     { page: "updates", tab: "", group: "Installed version", label: "Update now", sub: "Installs the update and restarts the shell", keywords: "upgrade install latest version", key: "updates.check", advanced: false },
     { page: "updates", tab: "", group: "Installed version", label: "What's new", sub: "The changelog of a waiting update", keywords: "changelog release notes changes news", key: "updates.check", advanced: false }
 ];

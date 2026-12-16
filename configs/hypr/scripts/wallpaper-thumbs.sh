@@ -12,6 +12,8 @@ mkdir -p "$cache"
 for f in "$cache"/*.png; do
     [ -e "$f" ] || continue
     base="$(basename "$f" .png)"
+    # Wallpaper Engine thumbs belong to wallpaper-we.sh, not to the folder.
+    case "$base" in we-*) continue ;; esac
     [ -n "$(find "$wpdir" -type f -name "$base" -print -quit)" ] || rm -f "$f"
 done
 

@@ -20,6 +20,10 @@ Singleton {
     readonly property string thumbDir: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/ricelin-wp-thumbs/"
     readonly property string thumbScript: Quickshell.env("HOME") + "/.config/hypr/scripts/wallpaper-thumbs.sh"
     readonly property string setScript: Quickshell.env("HOME") + "/.config/hypr/scripts/wallpaper.sh"
+    readonly property string weScript: Quickshell.env("HOME") + "/.config/hypr/scripts/wallpaper-we.sh"
+
+    /** Folder files land here first; the Wallpaper Engine scan appends to them before entries is published. */
+    property var localEntries: []
     readonly property string stateFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin-wallpaper"
     readonly property string dirStateFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin-wallpaper-dir"
 
@@ -37,7 +41,7 @@ Singleton {
     }
 
     function refresh() {
-        if (resolveProc.running || thumbProc.running || listProc.running || stateProc.running) {
+        if (resolveProc.running || thumbProc.running || listProc.running || weProc.running || stateProc.running) {
             pending = true;
             return;
         }
@@ -77,6 +81,9 @@ Singleton {
     }
 
     function trash(path) {
+        for (var j = 0; j < entries.length; j++)
+            if (entries[j].path === path && entries[j].we)
+                return;
         trashProc.command = ["gio", "trash", path];
         trashProc.running = true;
         var kept = [];
@@ -86,11 +93,24 @@ Singleton {
         entries = kept;
     }
 
+    /**
+     * Moves a Workshop item's folder to the trash (files left after unsubscribing elsewhere, or a removed item).
+     * Only folders straight under a workshop/content/431960 directory: never anything else.
+     */
+    function trashWorkshop(path) {
+        const dir = path.replace(/\/[^\/]*$/, "");
+        if (!/\/steamapps\/workshop\/content\/431960\/[0-9]+$/.test(dir))
+            return false;
+        trashProc.command = ["gio", "trash", dir];
+        trashProc.running = true;
+        entries = entries.filter(e => e.path.indexOf(dir + "/") !== 0);
+        return true;
+    }
+
     Process {
         id: trashProc
         onExited: function(exitCode) {
-            if (exitCode !== 0)
-                root.refresh();
+            root.refresh();
         }
     }
 
@@ -120,7 +140,39 @@ Singleton {
                         thumb: root.thumbDir + name + ".png"
                     });
                 }
-                root.entries = out;
+                root.localEntries = out;
+                weProc.running = true;
+            }
+        }
+    }
+
+    /**
+     * Wallpaper Engine items (Workshop subscriptions and bundled projects): scenes and web pages by their project.json, videos by their file.
+     * They carry we: true so the strip never trashes Steam's files, plus kind ("scene", "web", "video") and an optional animated preview.
+     */
+    Process {
+        id: weProc
+        command: ["bash", root.weScript, "list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var lines = this.text.split("\n");
+                var we = [];
+                for (var i = 0; i < lines.length; i++) {
+                    var f = lines[i].split("\t");
+                    if (f.length < 6 || f[1].length === 0)
+                        continue;
+                    we.push({
+                        path: f[1],
+                        name: f[2],
+                        mtime: parseFloat(f[0]),
+                        thumb: f[3],
+                        kind: f[4],
+                        anim: f[5],
+                        we: true
+                    });
+                }
+                we.sort(function (a, b) { return b.mtime - a.mtime; });
+                root.entries = root.localEntries.concat(we);
                 stateProc.running = true;
             }
         }

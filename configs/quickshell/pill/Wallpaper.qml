@@ -76,7 +76,7 @@ PillSurface {
         var wantMotion = kindFilter === "motion";
         var out = [];
         for (var i = 0; i < Walls.entries.length; i++)
-            if (isMotion(Walls.entries[i].path) === wantMotion)
+            if ((Walls.entries[i].we === true || isMotion(Walls.entries[i].path)) === wantMotion)
                 out.push(Walls.entries[i]);
         return out;
     }
@@ -452,6 +452,47 @@ PillSurface {
         onPicked: (v) => root.kindFilter = v
     }
 
+    /**
+     * Wallpaper sound for live wallpapers on screen: click turns it on or off, right-click opens Settings > Live wallpaper.
+     * Only there while a scene or video is showing, since stills have nothing to play.
+     */
+    Rectangle {
+        id: soundBtn
+        anchors.verticalCenter: filterRow.verticalCenter
+        anchors.right: filterRow.left
+        anchors.rightMargin: Theme.sp.m * root.s
+        width: 26 * root.s
+        height: 26 * root.s
+        radius: 8 * root.s
+        visible: WallEngine.anyLive && !root.searching
+        z: 40
+        color: soundArea.containsMouse ? Theme.frameBg : "transparent"
+        Behavior on color { ColorAnimation { duration: Motion.fast; easing.type: Easing.OutCubic } }
+
+        GlyphIcon {
+            anchors.centerIn: parent
+            width: 15 * root.s
+            height: width
+            name: WallEngine.sound ? "speaker" : "speaker-off"
+            stroke: 1.8
+            color: WallEngine.sound ? Theme.cream : (soundArea.containsMouse ? Theme.subtle : Theme.textFaint)
+        }
+
+        MouseArea {
+            id: soundArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: (e) => {
+                if (e.button === Qt.RightButton)
+                    Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/open-surface.sh", "liveWall"]);
+                else
+                    WallEngine.toggleSound();
+            }
+        }
+    }
+
     SurfaceHeader {
         id: header
         anchors.top: parent.top
@@ -472,7 +513,7 @@ PillSurface {
         anchors.verticalCenter: header.verticalCenter
         anchors.left: header.left
         anchors.leftMargin: header.childrenRect.width + Theme.sp.m * root.s
-        anchors.right: filterRow.left
+        anchors.right: soundBtn.visible ? soundBtn.left : filterRow.left
         anchors.rightMargin: Theme.sp.m * root.s
         height: 22 * root.s
         visible: !root.searching
@@ -573,20 +614,25 @@ PillSurface {
 
             readonly property string thumb: modelData.thumb !== undefined ? modelData.thumb : ""
             readonly property bool remote: modelData.image !== undefined
+            /** A Wallpaper Engine item: Steam owns its files, so it never trashes, and its badge names the kind. */
+            readonly property bool we: modelData.we === true
             readonly property string thumbSource: remote ? thumb : ("file://" + thumb)
 
             /**
              * Only the focused, settled tile plays (gifs in place, videos muted via ffmpeg), while the static thumb stays underneath as the loading frame.
              */
-            readonly property bool isGif: /\.gif(\?|$)/i.test(remote ? (modelData.image || "") : modelData.path)
+            readonly property bool isGif: we ? (modelData.anim || "").length > 0
+                : /\.gif(\?|$)/i.test(remote ? (modelData.image || "") : modelData.path)
             readonly property string videoSource: remote
                 ? (focused && root.previewFile !== "" ? "file://" + root.previewFile : "")
                 : (/\.(mp4|webm|mkv|mov)$/i.test(modelData.path) ? "file://" + modelData.path : "")
             readonly property bool showPreview: focused && root.previewArmed && ao < 0.5
-            readonly property string resLabel: remote
+            readonly property string resLabel: we
+                ? ({ scene: "Scene", web: "Web" }[modelData.kind] || "Workshop")
+                : remote
                 ? (modelData.w > 0 ? modelData.w + "x" + modelData.h : "")
                 : (root.dimsCache[modelData.path] !== undefined ? root.dimsCache[modelData.path] : "")
-            readonly property bool motion: remote
+            readonly property bool motion: we ? true : remote
                 ? (modelData.preview !== undefined || isGif)
                 : /\.(gif|mp4|webm|mkv|mov)$/i.test(modelData.path)
 
@@ -654,7 +700,7 @@ PillSurface {
 
                 AnimatedImage {
                     anchors.fill: parent
-                    source: tile.showPreview && tile.isGif ? (tile.remote ? tile.modelData.image : "file://" + tile.modelData.path) : ""
+                    source: tile.showPreview && tile.isGif ? (tile.remote ? tile.modelData.image : "file://" + (tile.we ? tile.modelData.anim : tile.modelData.path)) : ""
                     playing: source != ""
                     visible: status === AnimatedImage.Ready
                     fillMode: Image.PreserveAspectCrop
@@ -783,8 +829,8 @@ PillSurface {
             HeatHold {
                 id: trashHeat
                 tapThreshold: 0.25
-                enabled: !tile.remote
-                onConfirmed: if (!tile.remote) Walls.trash(tile.modelData.path)
+                enabled: !tile.remote && !tile.we
+                onConfirmed: if (!tile.remote && !tile.we) Walls.trash(tile.modelData.path)
                 onTapped: root.activate()
             }
 
@@ -795,12 +841,12 @@ PillSurface {
                 onPressed: {
                     if (!tile.focused)
                         return;
-                    if (tile.remote)
+                    if (tile.remote || tile.we)
                         root.activate();
                     else
                         trashHeat.press();
                 }
-                onReleased: if (tile.focused && !tile.remote) trashHeat.release()
+                onReleased: if (tile.focused && !tile.remote && !tile.we) trashHeat.release()
                 onExited: trashHeat.cancel()
                 onClicked: if (!tile.focused) root.focusIndex = tile.index
             }
@@ -940,17 +986,26 @@ PillSurface {
         width: hintLegend.width
         height: hintLegend.height
         visible: root.itemCount > 0 && !root.searching
-        opacity: (root.hintShown || root.monHover.length > 0) ? 1 : 0
+        opacity: (root.hintShown || root.monHover.length > 0 || soundArea.containsMouse) ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Motion.standard; easing.type: Easing.OutCubic } }
 
         Row {
             id: hintLegend
             spacing: Theme.sp.l * root.s
-            visible: root.monHover.length === 0
+            visible: root.monHover.length === 0 && !soundArea.containsMouse
 
             HintKey { key: "Click"; caption: root.monMap.tiles.length > 0 ? "Set on all" : "Set" }
             HintKey { visible: root.monMap.tiles.length > 0; key: "Corner"; caption: "One screen" }
             HintKey { key: "Hold"; caption: "Delete" }
+        }
+
+        Row {
+            anchors.centerIn: parent
+            spacing: Theme.sp.l * root.s
+            visible: soundArea.containsMouse && root.monHover.length === 0
+
+            HintKey { key: "Click"; caption: WallEngine.sound ? "Mute wallpapers" : "Wallpaper sound" }
+            HintKey { key: "Right-click"; caption: "Sound and options" }
         }
 
         Text {

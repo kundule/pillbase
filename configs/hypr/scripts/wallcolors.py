@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Wallpaper or Manual hue to OKLCH rice colours for the pill, lock, fastfetch, GTK, ghostty and Hyprland."""
+"""Wallpaper or Manual hue to OKLCH rice colours for the pill, lock, fastfetch, GTK, ghostty, Hyprland, OpenRGB and Spotify."""
+import base64
 import colorsys
 import fcntl
 import json
@@ -7,6 +8,8 @@ import math
 import os
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import time
@@ -572,6 +575,366 @@ def vibrancy():
         return 0.5
 
 
+RGB_ADDR = ("127.0.0.1", 6742)
+RGB_SKIP_TYPES = {6}  # DEVICE_TYPE_MOUSE: the wireless G305 sleeps and keeps its own profile
+
+
+def rgb_colour(pill):
+    """The palette accent pushed to LEDs: they show muted colours as grey, so take the hue at full chroma."""
+    L, C, h = oklch(rgb(pill.get("primary", STATIC["primary"])))
+    if C < 0.03:
+        return lch(0.85, 0.0, 0)
+    return lch(0.70, 0.40, h)
+
+
+class OpenRGB:
+    """Minimal OpenRGB SDK client on protocol 0, the oldest controller layout every server still speaks."""
+
+    def __init__(self, timeout=0.5):
+        self.sock = socket.create_connection(RGB_ADDR, timeout=timeout)
+        self.send(0, 50, b"ricelin\0")
+
+    def close(self):
+        self.sock.close()
+
+    def send(self, dev, pkt, payload=b""):
+        self.sock.sendall(b"ORGB" + struct.pack("<III", dev, pkt, len(payload)) + payload)
+
+    def recv(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise OSError("openrgb closed the connection")
+            buf += chunk
+        return buf
+
+    def request(self, dev, pkt, payload=b""):
+        self.send(dev, pkt, payload)
+        while True:
+            magic, rdev, rpkt, size = struct.unpack("<4sIII", self.recv(16))
+            body = self.recv(size)
+            if magic == b"ORGB" and rpkt == pkt and rdev == dev:
+                return body
+
+    def controllers(self):
+        count = struct.unpack("<I", self.request(0, 0))[0]
+        return [parse_controller(self.request(i, 1)) for i in range(count)]
+
+
+class _Reader:
+    def __init__(self, data, pos=0):
+        self.data, self.pos = data, pos
+
+    def take(self, fmt):
+        v = struct.unpack_from("<" + fmt, self.data, self.pos)
+        self.pos += struct.calcsize("<" + fmt)
+        return v[0] if len(v) == 1 else v
+
+    def text(self):
+        n = self.take("H")
+        v = self.data[self.pos:self.pos + n].rstrip(b"\0").decode(errors="replace")
+        self.pos += n
+        return v
+
+
+MODE_PER_LED, MODE_SPECIFIC = 1, 2
+
+
+def parse_controller(data):
+    """Protocol-0 controller block: name, type, modes (with their raw bytes for UPDATEMODE) and LED count."""
+    r = _Reader(data, 4)
+    dev = {"type": r.take("i"), "name": r.text(), "modes": []}
+    for _ in range(4):  # description, version, serial, location
+        r.text()
+    n_modes = r.take("H")
+    dev["active"] = r.take("i")
+    for _ in range(n_modes):
+        start = r.pos
+        name = r.text()
+        r.take("iIIIIIIII")  # value, flags, speed min/max, colors min/max, speed, direction, color_mode
+        color_mode = struct.unpack_from("<I", data, r.pos - 4)[0]
+        colors_min = struct.unpack_from("<I", data, r.pos - 20)[0]
+        n_colors = r.take("H")
+        r.pos += 4 * n_colors
+        dev["modes"].append({"name": name, "color_mode": color_mode, "colors_min": colors_min,
+                             "n_colors": n_colors, "raw": data[start:r.pos]})
+    for _ in range(r.take("H")):  # zones
+        r.text()
+        r.take("iIII")
+        matrix = r.take("H")
+        r.pos += matrix
+    for _ in range(r.take("H")):  # leds
+        r.text()
+        r.take("I")
+    dev["leds"] = r.take("H")
+    dev["colours"] = [data[r.pos + 4 * i:r.pos + 4 * i + 3] for i in range(dev["leds"])]
+    return dev
+
+
+def mode_with_colour(mode, colour):
+    """Re-encode a mode block with every mode-specific colour slot set to colour."""
+    raw = mode["raw"]
+    n = max(mode["n_colors"], mode["colors_min"], 1)
+    head = raw[:len(raw) - 2 - 4 * mode["n_colors"]]
+    return head + struct.pack("<H", n) + colour * n
+
+
+RGB_PROFILE = "main"  # what the switch restores when RGB theming is turned off
+RGB_FADE = 0.8
+RGB_FPS = 30
+RGB_TOKEN = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "ricelin-rgb.token"
+
+
+def rgb_server_up():
+    try:
+        socket.create_connection(RGB_ADDR, timeout=0.3).close()
+        return True
+    except OSError:
+        return False
+
+
+def rgb_claim():
+    """Newest run wins: a fade stops as soon as a later run has written its own token."""
+    token = "%d.%d" % (os.getpid(), time.monotonic_ns())
+    try:
+        RGB_TOKEN.write_text(token)
+    except OSError:
+        pass
+    return token
+
+
+def rgb_current(token):
+    try:
+        return RGB_TOKEN.read_text() == token
+    except OSError:
+        return True
+
+
+def rgb_sync(pill):
+    """Called from publish(): hand the fade to a detached run so palette changes never wait on the LEDs."""
+    if flags().get("rgbTheme") is False or not rgb_server_up():
+        return
+    try:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--rgb"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def _lerp_colour(a, b, t):
+    """Blend two RGB byte triples in linear light, so the midpoint does not dip dark."""
+    return bytes(round(clamp(to_gamma(to_linear(x / 255) + (to_linear(y / 255) - to_linear(x / 255)) * t)) * 255)
+                 for x, y in zip(a, b))
+
+
+def rgb_apply(pill, timeout=3, fade=None):
+    """Fade every non-mouse OpenRGB device from what it shows now to the palette accent."""
+    token = rgb_claim()
+    if fade is None:
+        fade = 0 if flags().get("reduceMotion") else RGB_FADE
+    hexc = rgb_colour(pill)
+    target = bytes(int(hexc[i:i + 2], 16) for i in (1, 3, 5))
+    try:
+        client = OpenRGB(timeout)
+    except OSError:
+        return
+    try:
+        per_led, specific = [], []
+        for idx, dev in enumerate(client.controllers()):
+            if dev["type"] in RGB_SKIP_TYPES:
+                continue
+            modes = dev["modes"]
+            pick = lambda name, cm: next((i for i, m in enumerate(modes)
+                                          if m["name"].lower() == name and m["color_mode"] == cm), None)
+            direct = pick("direct", MODE_PER_LED)
+            if direct is None:
+                direct = pick("static", MODE_PER_LED)
+            if direct is not None:
+                start = dev["colours"]
+                if dev["active"] != direct:
+                    body = struct.pack("<i", direct) + modes[direct]["raw"]
+                    client.send(idx, 1100, struct.pack("<I", len(body) + 4) + body)
+                per_led.append((idx, start))
+            elif (static := pick("static", MODE_SPECIFIC)) is not None:
+                specific.append((idx, static, modes[static]))
+
+        def paint(t):
+            for idx, start in per_led:
+                cols = [_lerp_colour(c, target, t) for c in start]
+                leds = struct.pack("<H", len(cols)) + b"".join(c + b"\0" for c in cols)
+                client.send(idx, 1050, struct.pack("<I", len(leds) + 4) + leds)
+
+        frames = max(1, round(fade * RGB_FPS))
+        for f in range(1, frames + 1):
+            if not rgb_current(token):
+                return
+            t = f / frames
+            paint(t * t * (3 - 2 * t))
+            if f < frames:
+                time.sleep(fade / frames)
+        for idx, i, mode in specific:  # mode colours are slow to rewrite, so these just switch at the end
+            body = struct.pack("<i", i) + mode_with_colour(mode, target + b"\0")
+            client.send(idx, 1100, struct.pack("<I", len(body) + 4) + body)
+        client.request(0, 0)  # round trip so every update is through before the socket closes
+    except (OSError, struct.error):
+        pass
+    finally:
+        client.close()
+
+
+def rgb_restore(timeout=3):
+    """Switch off: stop any fade and hand the LEDs back to the OpenRGB startup profile."""
+    rgb_claim()
+    try:
+        client = OpenRGB(timeout)
+    except OSError:
+        return
+    try:
+        client.send(0, 152, RGB_PROFILE.encode() + b"\0")
+        client.request(0, 0)
+    except OSError:
+        pass
+    finally:
+        client.close()
+
+
+def rgb_wait_sync(seconds=60):
+    """Boot path: OpenRGB's server listens at once, but device detection takes ~6s and its
+    open_profile loads right after it. Wait until the controller list is non-empty and has
+    stopped growing, then give the profile time to land so the sync goes on top of it."""
+    end = time.monotonic() + seconds
+    last, stable = -1, 0
+    while stable < 3:
+        if time.monotonic() > end:
+            return
+        time.sleep(0.5)
+        try:
+            client = OpenRGB(1)
+            try:
+                count = struct.unpack("<I", client.request(0, 0))[0]
+            finally:
+                client.close()
+        except (OSError, struct.error):
+            count = 0
+        stable = stable + 1 if count and count == last else 0
+        last = count
+    time.sleep(1.5)
+    if flags().get("rgbTheme") is not False:
+        rgb_apply(cached_pill())
+
+
+COMFY_INI = Path.home() / ".config" / "spicetify" / "Themes" / "Comfy" / "color.ini"
+SPOTIFY_DEBUG = ("127.0.0.1", 9222)  # set by ~/.config/spotify-flags.conf and spicetify's spotify_launch_flags
+
+
+def spotify_scheme(pill):
+    """Pill roles mapped onto Comfy's colour keys (mapping from Lumen's render_comfy, MIT)."""
+    return {
+        "text": pill["bright"], "subtext": pill["subtle"],
+        "main": pill["surface"], "main-elevated": pill["surface_container_high"],
+        "main-transition": pill["surface_container_low"], "highlight": pill["surface_container"],
+        "highlight-elevated": pill["surface_container_highest"], "sidebar": pill["surface"],
+        "player": pill["surface_container_high"], "card": pill["surface_container"], "shadow": pill["surface"],
+        "selected-row": pill["cream"], "button": pill["primary"], "button-active": pill["primary_container"],
+        "button-disabled": pill["outline"], "tab-active": pill["surface_container_high"],
+        "notification": pill["primary"], "notification-error": "#d25050", "misc": pill["dim"],
+        "play-button": pill["primary"], "play-button-active": pill["primary"], "progress-fg": pill["primary"],
+        "progress-bg": pill["outline_variant"], "heart": pill["primary"],
+        "pagelink-active": pill["primary"], "radio-btn-active": pill["primary"],
+    }
+
+
+def render_comfy(scheme):
+    """Rewrite only the [Ricelin] section of Comfy's color.ini, then refresh Spicetify in the background so the next launch starts in it."""
+    if not COMFY_INI.is_file():
+        return False
+    lines = COMFY_INI.read_text().splitlines()
+    block = ["[Ricelin]"] + ["%-18s = %s" % (k, v.lstrip("#").upper()) for k, v in scheme.items()]
+    start = next((i for i, l in enumerate(lines) if l.strip() == "[Ricelin]"), None)
+    if start is None:
+        lines += [""] + block
+    else:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("[")), len(lines))
+        lines[start:end] = block + ([""] if end < len(lines) else [])
+    if write_if_changed(COMFY_INI, "\n".join(lines) + "\n") is False:
+        return True
+    if shutil.which("spicetify"):
+        lock = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "ricelin-spicetify.lock"
+        try:
+            subprocess.Popen(["flock", str(lock), "spicetify", "refresh", "-n", "-q"], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+    return True
+
+
+def _ws_frame(text):
+    data = text.encode()
+    mask = os.urandom(4)
+    n = len(data)
+    head = b"\x81" + (bytes([0x80 | n]) if n < 126 else
+                      b"\xfe" + struct.pack(">H", n) if n < 65536 else b"\xff" + struct.pack(">Q", n))
+    return head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+
+
+def spotify_live(scheme, timeout=0.5):
+    """Restyle a running Spotify at once: set Comfy's --spice-* variables through the Chrome debugging port."""
+    try:
+        with socket.create_connection(SPOTIFY_DEBUG, timeout=timeout) as s:
+            # Chrome's devtools server ignores HTTP/1.0, so ask in 1.1 and read up to Content-Length
+            s.sendall(b"GET /json/list HTTP/1.1\r\nHost: 127.0.0.1:9222\r\nConnection: close\r\n\r\n")
+            raw = b""
+            while b"\r\n\r\n" not in raw or len(raw.split(b"\r\n\r\n", 1)[1]) < int(
+                    re.search(rb"(?i)content-length:\s*(\d+)", raw).group(1)):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                raw += chunk
+        targets = json.loads(raw.split(b"\r\n\r\n", 1)[1])
+        page = next(t for t in targets if t.get("type") == "page" and "xpui" in t.get("url", ""))
+        path = page["webSocketDebuggerUrl"].split("9222", 1)[1]
+    except (OSError, ValueError, StopIteration, KeyError, IndexError):
+        return
+    css = ":root{" + "".join("--spice-%s:%s;--spice-rgb-%s:%s;" % (
+        k, v, k, ",".join(str(int(v[i:i + 2], 16)) for i in (1, 3, 5))) for k, v in scheme.items()) + "}"
+    js = ("(()=>{let s=document.getElementById('ricelin-live');if(!s){s=document.createElement('style');"
+          "s.id='ricelin-live'}s.textContent=%s;document.body.appendChild(s);return 1})()" % json.dumps(css))
+    try:
+        with socket.create_connection(SPOTIFY_DEBUG, timeout=timeout) as s:
+            key = base64.b64encode(os.urandom(16)).decode()
+            s.sendall(("GET %s HTTP/1.1\r\nHost: 127.0.0.1:9222\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                       "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (path, key)).encode())
+            resp = b""
+            while b"\r\n\r\n" not in resp:
+                chunk = s.recv(4096)
+                if not chunk:
+                    return
+                resp += chunk
+            if b" 101 " not in resp.split(b"\r\n", 1)[0]:
+                return
+            s.sendall(_ws_frame(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": js}})))
+            s.recv(4096)  # wait for the reply so the evaluate lands before the socket closes
+    except OSError:
+        pass
+
+
+def sync_spotify(pill):
+    try:
+        scheme = spotify_scheme(pill)
+    except KeyError:
+        return
+    if render_comfy(scheme):
+        spotify_live(scheme)
+
+
+def cached_pill():
+    try:
+        return json.loads((CACHE / "colors.json").read_text())
+    except (OSError, ValueError):
+        return STATIC
+
+
 def publish(pill, source_hex):
     """Write the pill set and fan it out to fastfetch, GTK apps, Hyprland borders and ghostty."""
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -579,6 +942,8 @@ def publish(pill, source_hex):
     render_fastfetch(pill)
     if flags().get("appTheme"):
         sync_apps(pill, need_flag=True)
+    rgb_sync(pill)
+    sync_spotify(pill)
 
     try:
         b = {k: v["dark"]["color"] for k, v in matugen(source_hex)["base16"].items()}
@@ -622,6 +987,18 @@ def main():
         except (OSError, ValueError):
             pill = STATIC
         sync_apps(pill)
+        return 0
+    if sys.argv[1] == "--spotify":
+        sync_spotify(cached_pill())
+        return 0
+    if sys.argv[1] == "--rgb":
+        arg = sys.argv[2] if len(sys.argv) > 2 else ""
+        if arg == "wait":
+            rgb_wait_sync()
+        elif arg == "off":
+            rgb_restore()
+        elif arg == "on" or flags().get("rgbTheme") is not False:
+            rgb_apply(cached_pill())
         return 0
     if sys.argv[1] == "--hue":
         light = (sys.argv[3] if len(sys.argv) > 3 else "dark") == "light"

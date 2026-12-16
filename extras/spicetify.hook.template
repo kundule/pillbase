@@ -1,0 +1,11 @@
+# Ricelin: Spotify updates wipe the Spicetify patch; give the files back to the user and re-apply it.
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = spotify
+
+[Action]
+Description = Re-applying Spicetify to Spotify...
+When = PostTransaction
+Depends = spicetify-cli
+Exec = /bin/sh -c 'chmod a+wr /opt/spotify && chmod -R a+wr /opt/spotify/Apps && runuser -l @USER@ -c "spicetify backup apply" || true'

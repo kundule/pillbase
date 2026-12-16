@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import "../Singletons"
 import "app.js" as App
 
@@ -14,8 +15,12 @@ AppPage {
 
     readonly property string placeLine: looking.length > 0 ? "Looking up “" + looking + "”…"
         : missed.length > 0 ? "Couldn't look up “" + missed + "” yet" + (Weather.city.length > 0 ? ", still showing " + Weather.city : ", trying again")
-        : Weather.city.length > 0 ? (Flags.weatherCity.trim().length > 0 ? "Showing " + Weather.city : "Showing " + Weather.city + ", found from your connection")
-        : "Leave empty to find your town automatically"
+        : Weather.city.length > 0 ? (Flags.weatherCity.trim().length > 0 ? "Showing " + Weather.city + page.pointText : "Showing " + Weather.city + ", found from your connection")
+        : "A town, coordinates or a Google Maps link. Empty finds it from your connection"
+
+    /** The point itself after a place name, for an override given as coordinates or a link. */
+    readonly property string pointText: Weather.located && Weather.coordsIn(Flags.weatherCity) && Weather.city !== Weather.formatCoords(Weather.lat, Weather.lon)
+        ? " (" + Weather.lat.toFixed(3) + ", " + Weather.lon.toFixed(3) + ")" : ""
 
     readonly property string statusLine: refreshing ? "Refreshing…"
         : Weather.updatedAt > 0 ? "Updated at " + lastText
@@ -27,9 +32,18 @@ AppPage {
         if (t === Flags.weatherCity)
             return;
         missed = "";
-        looking = t.length > 0 ? t : "your location";
+        looking = t.length === 0 ? "your location" : Weather.isMapLink(t) ? "the map link" : t;
         lookGuard.restart();
         Flags.weatherCity = t;
+    }
+
+    /** Google Maps at the forecast's point: right-click a spot there, click its coordinates to copy them, paste here. */
+    function openMap() {
+        const url = Weather.located
+            ? "https://www.google.com/maps/@" + Weather.lat + "," + Weather.lon + ",12z"
+            : "https://www.google.com/maps";
+        Quickshell.execDetached(["xdg-open", url]);
+        App.toast("Right-click your spot, click its coordinates, then paste them here");
     }
 
     function refresh() {
@@ -54,6 +68,15 @@ AppPage {
         looking = "";
         missed = "";
         lookGuard.stop();
+    }
+
+    /** A link resolves to coordinates by rewriting the override; the field shows that, not the pasted link. */
+    Connections {
+        target: Flags
+        function onWeatherCityChanged() {
+            if (!townField.input.activeFocus)
+                townField.text = Flags.weatherCity;
+        }
     }
 
     Connections {
@@ -113,10 +136,20 @@ AppPage {
             sub: page.placeLine
             key: "weather.city"
             AppField {
-                fieldWidth: 230
+                id: townField
+                fieldWidth: 260
                 text: Flags.weatherCity
-                placeholder: "Automatic from your location"
+                placeholder: "Town, 51.5, -0.12 or a map link"
                 onAccepted: (t) => page.setCity(t)
+            }
+        }
+        AppRow {
+            label: "Pick on a map"
+            sub: "Opens Google Maps. Right-click your spot, click the coordinates to copy them, then paste them above. A shared Maps link works too."
+            key: "weather.map"
+            AppButton {
+                text: "Open Google Maps"
+                onClicked: page.openMap()
             }
         }
         AppRow {
