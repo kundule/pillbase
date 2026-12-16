@@ -38,6 +38,7 @@ var entries = [
     { page: "weather", tab: "", group: "Forecast", label: "Refresh weather", sub: "Fetches the forecast again right now", keywords: "reload update forecast open-meteo now", key: "weather.refresh", advanced: false },
 
     { page: "updates", tab: "", group: "Updates", label: "Get updates", sub: "Turn Pillbase updates on or off", keywords: "stop disable pause turn off freeze updates automatic", key: "updates.enabled", advanced: false },
+    { page: "updates", tab: "", group: "Wallpaper engine and Workshop helper", label: "Update the wallpaper engine", sub: "Rebuilds the engine or Workshop helper when a newer one is out", keywords: "linux-wallpaperengine engine workshop steam helper rebuild package pkgbuild", key: "updates.pkg.engine", advanced: false },
     { page: "updates", tab: "", group: "Installed version", label: "Check for updates", sub: "See if a newer Pillbase is out", keywords: "version upgrade new release latest", key: "updates.check", advanced: false },
     { page: "updates", tab: "", group: "Installed version", label: "Update now", sub: "Installs the update and restarts the shell", keywords: "upgrade install latest version", key: "updates.check", advanced: false },
     { page: "updates", tab: "", group: "Installed version", label: "What's new", sub: "The changelog of a waiting update", keywords: "changelog release notes changes news", key: "updates.check", advanced: false }

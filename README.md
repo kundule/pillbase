@@ -47,6 +47,8 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 **Your fork, your updates**
 - The in-app updater pulls from this repo, not upstream, and Settings > Updates has a **Get updates**
   switch to freeze an install exactly as it is.
+- The same page updates the wallpaper engine and Workshop helper: it compares your version with the
+  one on GitHub, rebuilds in the background (Settings can close) and asks for your password once to install.
 - Personal settings (monitor layout, pill settings, OpenRGB profiles) stay out of the public repo. Keep
   them in your own private `pillbase-personal` repo and the installer restores them for you.
 

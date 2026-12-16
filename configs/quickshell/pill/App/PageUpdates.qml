@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import ".."
 import "../Singletons"
+import "app.js" as App
 
 /** A thin reader of ricelin-update.py's JSON: `check` is a dry run, `apply` updates and only overwrites the conflicts the user opted into. */
 AppPage {
@@ -13,6 +14,55 @@ AppPage {
     resettable: false
 
     readonly property string engine: Quickshell.env("HOME") + "/.config/hypr/scripts/ricelin-update.py"
+
+    /**
+     * The packages Pillbase builds itself (wallpaper engine, Workshop helper): pillbase-pkgs.py compares the
+     * installed version with the PKGBUILD on GitHub and runs an update as a detached job whose progress lands
+     * in pkg-update.json, so it keeps going after Settings closes.
+     */
+    readonly property string pkgScript: Quickshell.env("HOME") + "/.config/hypr/scripts/pillbase-pkgs.py"
+    property var pkgRows: []
+    property var pkgJob: ({})
+    property bool pkgChecking: false
+    readonly property bool pkgBusy: ["pulling", "building", "installing", "restarting"].indexOf(pkgJob.phase || "") >= 0
+
+    function pkgPhaseText(phase) {
+        return phase === "pulling" ? "Downloading the recipe…"
+            : phase === "building" ? "Building, this takes a while. You can close Settings."
+            : phase === "installing" ? "Installing, answer the password prompt"
+            : phase === "restarting" ? "Restarting the live wallpapers…"
+            : "";
+    }
+
+    function pkgSub(row) {
+        if (page.pkgJob.key === row.key) {
+            if (page.pkgBusy)
+                return page.pkgPhaseText(page.pkgJob.phase);
+            if (page.pkgJob.phase === "failed")
+                return "Update failed: " + (page.pkgJob.error || "see the log");
+        }
+        if (!row.installed)
+            return "Not installed";
+        if (row.error.length > 0)
+            return "Installed " + row.installed + ", " + row.error;
+        if (row.update)
+            return row.installed + " → " + row.latest + " available";
+        return "Up to date, " + row.installed;
+    }
+
+    function startPkgCheck() {
+        if (!Flags.updatesOn || pkgCheckProc.running)
+            return;
+        page.pkgChecking = true;
+        pkgCheckProc.running = true;
+    }
+
+    function startPkgUpdate(key) {
+        if (!Flags.updatesOn || page.pkgBusy || pkgStartProc.running)
+            return;
+        pkgStartProc.key = key;
+        pkgStartProc.running = true;
+    }
 
     property string status: ""
     property string version: ""
@@ -239,7 +289,66 @@ AppPage {
         applyProc.running = true;
     }
 
-    Component.onCompleted: startCheck()
+    Component.onCompleted: {
+        startCheck();
+        startPkgCheck();
+    }
+
+    Process {
+        id: pkgCheckProc
+        command: ["python3", page.pkgScript, "check"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                page.pkgChecking = false;
+                try {
+                    const d = JSON.parse(this.text);
+                    page.pkgRows = d.packages || [];
+                } catch (e) {
+                    page.pkgRows = [];
+                }
+            }
+        }
+    }
+
+    Process {
+        id: pkgStartProc
+        property string key: ""
+        command: ["python3", page.pkgScript, "start", key]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const r = JSON.parse(this.text);
+                    if (!r.ok)
+                        App.toast(r.error || "Couldn't start the update", "error");
+                } catch (e) {}
+            }
+        }
+    }
+
+    /** The detached job's progress; a finished job re-checks the versions. */
+    FileView {
+        id: pkgStatusFile
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/pkg-update.json"
+        watchChanges: true
+        printErrors: false
+        onLoaded: {
+            const was = page.pkgJob.phase || "";
+            try {
+                page.pkgJob = JSON.parse(text());
+            } catch (e) {
+                return;
+            }
+            const now = page.pkgJob.phase || "";
+            if (now !== was && (now === "done" || now === "failed") && was.length > 0) {
+                if (now === "done")
+                    App.toast((page.pkgJob.label || "Package") + " updated");
+                else
+                    App.toast((page.pkgJob.label || "Package") + " update failed", "error");
+                page.startPkgCheck();
+            }
+        }
+        onFileChanged: reload()
+    }
 
     FileView {
         id: manifestFile
@@ -337,8 +446,10 @@ AppPage {
                 checked: Flags.updatesOn
                 onToggled: (on) => {
                     Flags.updatesOn = on;
-                    if (on)
+                    if (on) {
                         page.startCheck();
+                        page.startPkgCheck();
+                    }
                 }
             }
         }
@@ -441,7 +552,10 @@ AppPage {
                     visible: page.statusKind !== "devmode" && page.statusKind !== "off"
                     enabled: !page.busy
                     text: page.checking ? "Checking…" : page.statusKind === "offline" ? "Retry" : "Check for updates"
-                    onClicked: page.startCheck()
+                    onClicked: {
+                        page.startCheck();
+                        page.startPkgCheck();
+                    }
                 }
             }
         }
@@ -460,6 +574,43 @@ AppPage {
                 enabled: !page.applying
                 text: page.applying ? "Updating…" : "Update now"
                 onClicked: page.startApply()
+            }
+        }
+    }
+
+    AppGroup {
+        visible: Flags.updatesOn && page.pkgRows.some(r => r.installed.length > 0)
+        title: "Wallpaper engine and Workshop helper"
+        hint: "Built on this computer from their own repos, so they update here, not with the rest"
+
+        Repeater {
+            model: page.pkgRows.filter(r => r.installed.length > 0)
+
+            delegate: AppRow {
+                required property var modelData
+                label: modelData.label
+                sub: page.pkgSub(modelData)
+                key: "updates.pkg." + modelData.key
+
+                Row {
+                    spacing: 8 * page.s
+
+                    AppButton {
+                        small: true
+                        visible: page.pkgJob.key === modelData.key && (page.pkgJob.phase === "failed" || page.pkgBusy)
+                        text: "Log"
+                        onClicked: Quickshell.execDetached(["xdg-open", page.pkgJob.log || ""])
+                    }
+                    AppButton {
+                        kind: "primary"
+                        visible: modelData.update || (page.pkgJob.key === modelData.key && page.pkgJob.phase === "failed")
+                        enabled: !page.pkgBusy
+                        text: page.pkgBusy && page.pkgJob.key === modelData.key ? "Updating…"
+                            : page.pkgJob.key === modelData.key && page.pkgJob.phase === "failed" ? "Try again"
+                            : "Update"
+                        onClicked: page.startPkgUpdate(modelData.key)
+                    }
+                }
             }
         }
     }
