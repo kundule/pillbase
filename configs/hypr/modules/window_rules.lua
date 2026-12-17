@@ -95,6 +95,15 @@ if ok and type(stashApps) == "table" then
     end
 end
 
+-- Spotify maps its window before setting a class, so the class rule above misses
+-- it on launch. Its first title is already "Spotify" (or "Spotify Free"), which is
+-- how Caelestia routes it into its music special too.
+hl.window_rule({
+    name      = "stash-spotify-title",
+    match     = { initial_title = "^Spotify( Free| Premium)?$" },
+    workspace = "special:stash",
+})
+
 -- Steam games get their own workspace (10, on the 240Hz DP-1, SUPER+0) and open
 -- fullscreen. Proton/Wine games carry class steam_app_<id>; native games and
 -- gamescope are caught by the "game" content type or the gamescope class.
