@@ -309,7 +309,7 @@ function setWorkspaceLoops(luaText, mainName, otherName) {
 }
 
 /** Lua field names the Display page manages; anything else in a block (icc, reserved...) rides along untouched. */
-var MANAGED = ["mode", "position", "scale", "transform", "bitdepth", "vrr", "cm", "sdrbrightness", "sdrsaturation", "sdr_eotf",
+var MANAGED = ["mode", "position", "scale", "transform", "bitdepth", "vrr", "cm", "sdrbrightness", "sdrsaturation",
     "sdr_min_luminance", "sdr_max_luminance", "min_luminance", "max_luminance", "max_avg_luminance", "mirror", "disabled"];
 
 /** The reported rate string for w×h at the rounded `hz`, so a written mode matches what the screen offers. */
@@ -345,7 +345,6 @@ function draftFrom(mon, lua) {
         cm: pick(lua, "cm"),
         sdrbrightness: pick(lua, "sdrbrightness"),
         sdrsaturation: pick(lua, "sdrsaturation"),
-        sdr_eotf: pick(lua, "sdr_eotf"),
         sdr_min_luminance: pick(lua, "sdr_min_luminance"),
         sdr_max_luminance: pick(lua, "sdr_max_luminance"),
         min_luminance: pick(lua, "min_luminance"),
@@ -368,7 +367,6 @@ function luaFields(d) {
         cm: d.cm,
         sdrbrightness: d.sdrbrightness,
         sdrsaturation: d.sdrsaturation,
-        sdr_eotf: d.sdr_eotf,
         sdr_min_luminance: d.sdr_min_luminance,
         sdr_max_luminance: d.sdr_max_luminance,
         min_luminance: d.min_luminance,

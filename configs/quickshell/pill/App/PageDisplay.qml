@@ -53,7 +53,7 @@ AppPage {
 
     readonly property var changeLabels: ({
         mode: "mode", position: "position", scale: "scale", transform: "rotation", bitdepth: "bit depth",
-        vrr: "adaptive sync", cm: "colour mode", sdrbrightness: "SDR brightness", sdrsaturation: "SDR saturation", sdr_eotf: "SDR curve",
+        vrr: "adaptive sync", cm: "colour mode", sdrbrightness: "SDR brightness", sdrsaturation: "SDR saturation",
         sdr_min_luminance: "luminance", sdr_max_luminance: "luminance", min_luminance: "luminance",
         max_luminance: "luminance", max_avg_luminance: "luminance", mirror: "mirroring", disabled: "on / off"
     })
@@ -790,17 +790,6 @@ AppPage {
                 from: 0; to: 2; step: 0.05
                 value: page.draft && page.draft.sdrbrightness !== null ? page.draft.sdrbrightness : (page.selMon ? page.selMon.sdrBrightness : 1)
                 onMoved: (v) => page.setDraft({ sdrbrightness: Math.round(v * 100) / 100 })
-            }
-        }
-        AppRow {
-            label: "SDR curve"
-            sub: "Gamma 2.2 gives deeper shadows and matches most SDR content"
-            key: "display.sdrCurve"
-            AppSeg {
-                small: true
-                options: [{ label: "Default", value: null }, { label: "sRGB", value: "srgb" }, { label: "Gamma 2.2", value: "gamma22" }]
-                value: page.draft ? page.draft.sdr_eotf : null
-                onPicked: (v) => page.setDraft({ sdr_eotf: v })
             }
         }
         AppRow {
