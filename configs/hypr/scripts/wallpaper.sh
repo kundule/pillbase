@@ -383,6 +383,7 @@ sync_scenes() {
         fi
     done
     mkdir -p "$(dirname "$LWE_LOG")"
+    local -a spawned=()
     for o in "${!want[@]}"; do
         next+="$o"$'\t'"${want[$o]}"$'\n'
         pids=$(lwe_pids_for "$o")
@@ -390,8 +391,24 @@ sync_scenes() {
         eval "args=(${want[$o]})"
         # Hyprland-launched processes may lack XDG_SESSION_TYPE, which the renderer needs to pick Wayland.
         XDG_SESSION_TYPE=wayland setsid -f linux-wallpaperengine "${args[@]}" >"${LWE_LOG%.log}-$o.log" 2>&1 7>&-
+        spawned+=("${LWE_LOG%.log}-$o.log")
     done
     printf '%s' "$next" > "$SCENES"
+    [ "${#spawned[@]}" -gt 0 ] && lwe_check_assets "${spawned[@]}"
+}
+
+# Scenes need the Wallpaper Engine app's own assets folder (shared shaders and materials), which only
+# comes with the app installed in Steam; Workshop items alone aren't enough. Without it the engine
+# quits at once and the picked scene never shows, so watch the fresh logs and say why, once per pick.
+lwe_check_assets() {
+    (
+        sleep 4
+        grep -l -s 'Cannot find a valid assets folder' "$@" >/dev/null || exit 0
+        notify-send -u critical -a Pillbase -i preferences-desktop-wallpaper \
+            "Live wallpaper can't start" \
+            "Scenes need the Wallpaper Engine app installed in Steam, not just Workshop items. In Steam: Library > Wallpaper Engine > Install, then pick the wallpaper again."
+    ) </dev/null >/dev/null 2>&1 7>&- &
+    disown 2>/dev/null || true
 }
 
 # Re-applies sound and engine settings to whatever is showing, nothing else.
