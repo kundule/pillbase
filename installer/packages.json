@@ -179,6 +179,20 @@
     { "id": "slurp", "group": "core", "required": true, "desc": "Region selector for screen recording", "aur": false,
       "names": { "arch": "slurp", "debian": "slurp", "fedora": "slurp", "suse": "slurp", "gentoo": "gui-apps/slurp" }, "fallback": null },
 
+    { "id": "satty", "group": "core", "required": false, "desc": "Annotates a screenshot from the Print toast", "aur": false,
+      "names": { "arch": "satty", "debian": null, "fedora": null, "suse": "satty", "gentoo": null },
+      "note": "without it the Annotate button just says satty is missing",
+      "fallback": "cargo" },
+
+    { "id": "tesseract", "group": "core", "required": false, "desc": "Reads text out of a screenshot for Copy text on the Print toast", "aur": false,
+      "names": { "arch": "tesseract", "debian": "tesseract-ocr", "fedora": "tesseract", "suse": "tesseract-ocr", "gentoo": "app-text/tesseract" },
+      "fallback": null },
+
+    { "id": "tesseract-data-eng", "group": "core", "required": false, "desc": "English language data for screenshot OCR", "aur": false,
+      "names": { "arch": "tesseract-data-eng", "debian": "tesseract-ocr-eng", "fedora": "tesseract-langpack-eng", "suse": "tesseract-ocr-traineddata-english", "gentoo": null },
+      "note": "gentoo pulls English data in with tesseract itself",
+      "fallback": null },
+
     { "id": "gpu-screen-recorder", "group": "core", "required": true, "desc": "Screen recorder backend for the recorder surface", "aur": true,
       "names": { "arch": "gpu-screen-recorder", "debian": null, "fedora": null, "suse": null, "gentoo": "media-video/gpu-screen-recorder" },
       "note": "off Arch there is no native package; the Flathub build com.dec05eba.gpu_screen_recorder is the fallback",

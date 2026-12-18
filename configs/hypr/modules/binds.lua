@@ -58,6 +58,11 @@ hl.bind(mod .. " + L",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/h
 hl.bind(mod .. " + B",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/wallpaper.sh"))
 hl.bind(mod .. " + C",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/open-surface.sh wallpaper"))
 hl.bind(mod .. " + D",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/record.sh"))
+
+-- Screenshots: copy + save, then a toast offers Annotate, Copy text (OCR) and Pin
+hl.bind("Print",           hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/shot.sh region")) -- Screenshot a region
+hl.bind("SHIFT + Print",   hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/shot.sh screen")) -- Screenshot the screen
+hl.bind("ALT + Print",     hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/shot.sh window")) -- Screenshot the window
 hl.bind(mod .. " + G",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/open-surface.sh gameMode"))
 
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/volume.sh"), { locked = true, repeating = true })

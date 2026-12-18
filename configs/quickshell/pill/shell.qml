@@ -238,6 +238,14 @@ ShellRoot {
         function timer(minutes: int): void { minutes > 0 ? Countdown.start(minutes * 60) : Countdown.cancel(); }
         function hide(): void { root.close(); }
 
+        /**
+         * Print > Pin: floats a screenshot above every window. geom is slurp's "x,y wxh" in global logical
+         * pixels so the pin lands exactly where the shot was taken; empty centers it at the image's own size.
+         */
+        function pin(path: string, geom: string): void { root.addPin(path, geom); }
+        /** Drops every pinned screenshot. */
+        function unpinAll(): void { root.pins = []; }
+
         /** Opens any surface by name, settings sub-pages included; dev and scripting door. */
         function page(mon: string, name: string): void { root.toggleSurface(mon, name); }
 
@@ -252,6 +260,27 @@ ShellRoot {
             if (p.length < 2 || p[0].length === 0)
                 return;
             Hyprland.dispatch('hl.dsp.window.move({ workspace = ' + p[1] + ', window = "address:' + p[0] + '" })');
+        }
+    }
+
+    /**
+     * Pinned screenshots, one top-layer window each (PinShot.qml).
+     */
+    property var pins: []
+    property int nextPinId: 1
+    function addPin(path, geom) {
+        if (!path || !path.length)
+            return;
+        const m = /^(-?\d+),(-?\d+) (\d+)x(\d+)$/.exec((geom || "").trim());
+        const p = { id: root.nextPinId++, path: path,
+            x: m ? Number(m[1]) : 0, y: m ? Number(m[2]) : 0,
+            w: m ? Number(m[3]) : 0, h: m ? Number(m[4]) : 0 };
+        root.pins = root.pins.concat([p]);
+    }
+    Variants {
+        model: root.pins
+        PinShot {
+            onClosed: pinId => root.pins = root.pins.filter(p => p.id !== pinId)
         }
     }
 
