@@ -102,6 +102,10 @@
     { "id": "brightnessctl", "group": "core", "required": true, "desc": "Backlight control", "aur": false,
       "names": { "arch": "brightnessctl", "debian": "brightnessctl", "fedora": "brightnessctl", "suse": "brightnessctl", "gentoo": "app-misc/brightnessctl" }, "repo": { "gentoo": "overlay:guru" }, "fallback": null },
 
+    { "id": "power-profiles-daemon", "group": "core", "required": false, "desc": "Saver, balanced and performance modes for the battery surface", "aur": false,
+      "names": { "arch": "power-profiles-daemon", "debian": "power-profiles-daemon", "fedora": "tuned-ppd", "suse": "power-profiles-daemon", "gentoo": "sys-power/power-profiles-daemon" },
+      "note": "D-Bus activated, so nothing to enable. Conflicts with TLP and auto-cpufreq: a box running either keeps it, and the battery surface hides its mode switch. Fedora 41+ replaced it with tuned-ppd, which serves the same D-Bus API", "fallback": null },
+
     { "id": "playerctl", "group": "core", "required": true, "desc": "Media key and now-playing control", "aur": false,
       "names": { "arch": "playerctl", "debian": "playerctl", "fedora": "playerctl", "suse": "playerctl", "gentoo": "media-sound/playerctl" }, "fallback": null },
 

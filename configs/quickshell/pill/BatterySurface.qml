@@ -4,7 +4,7 @@ import QtQuick
 import "Singletons"
 
 /**
- * 蓄 BATTERY surface: the percentage as hero, a time line, a charge meter and the stats UPower can report.
+ * 蓄 BATTERY surface: the percentage as hero, a time line, a charge meter, the stats UPower can report and the power profile switch.
  */
 PillSurface {
     id: root
@@ -157,6 +157,74 @@ PillSurface {
                 visible: Battery.capacityWh >= 1
                 label: "Capacity"
                 value: Battery.capacityWh.toFixed(1) + " Wh"
+            }
+        }
+
+        /** Power profile: hidden when power-profiles-daemon is not there, Performance left out where the hardware has none. */
+        Column {
+            visible: PowerMode.available
+            width: parent.width
+            topPadding: Theme.sp.l * root.s
+            spacing: Theme.sp.s * root.s
+
+            Item {
+                width: parent.width
+                height: modeSeg.height
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Mode"
+                    color: Theme.textFaint
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fs.meta * root.s
+                    font.weight: Font.DemiBold
+                }
+
+                SettingsSeg {
+                    id: modeSeg
+                    anchors.right: parent.right
+                    s: root.s
+                    options: [{ label: "Saver", value: "saver" }, { label: "Balanced", value: "balanced" }]
+                        .concat(PowerMode.hasPerformance ? [{ label: "Performance", value: "performance" }] : [])
+                    value: PowerMode.current
+                    onPicked: (v) => PowerMode.set(v)
+                }
+            }
+
+            Text {
+                visible: PowerMode.current === "performance" && PowerMode.degraded.length > 0
+                width: parent.width
+                horizontalAlignment: Text.AlignRight
+                text: PowerMode.degraded === "heat" ? "Held back: running hot" : "Held back: on your lap"
+                color: Theme.flameGlow
+                font.family: Theme.font
+                font.pixelSize: Theme.fs.meta * root.s
+                font.weight: Font.DemiBold
+            }
+
+            Item {
+                width: parent.width
+                height: autoToggle.height
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Saver when unplugged"
+                    color: Theme.textFaint
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fs.meta * root.s
+                    font.weight: Font.DemiBold
+                }
+
+                LinkToggle {
+                    id: autoToggle
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    s: root.s
+                    on: Flags.powerAutoSaver
+                    onToggled: Flags.powerAutoSaver = !Flags.powerAutoSaver
+                }
             }
         }
     }

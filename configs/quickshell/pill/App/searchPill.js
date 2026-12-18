@@ -32,6 +32,7 @@ var entries = [
     { page: "pill", tab: "Shape", group: "Surface", label: "Spring feel", sub: "Soft or snappy when the pill opens", keywords: "animation bounce spring speed snappy soft", key: "pill.spring", advanced: true },
     { page: "pill", tab: "Live activity", group: "Sources", label: "Live activity sources", sub: "Claude agent, timer, recording, new message, music", keywords: "priority order live activity claude agent timer countdown recording message notification music song", key: "pill.live", advanced: false },
     { page: "pill", tab: "Behaviour", group: "Battery", label: "Battery warning", sub: "The battery turns red below this", keywords: "low battery percent warning red", key: "pill.battWarn", advanced: false },
+    { page: "pill", tab: "Behaviour", group: "Battery", label: "Power saver on battery", sub: "Unplugging switches to power saver; plugging back in puts back the mode you had", keywords: "power profile saver balanced performance unplug laptop auto", key: "pill.powerAuto", advanced: false },
     { page: "appearance", tab: "", group: "Glyphs and music", label: "Rest glyph", sub: "The character the Glyph module shows", keywords: "kanji character glyph symbol 時", key: "app.glyphText", advanced: false },
     { page: "appearance", tab: "", group: "Glyphs and music", label: "Music bars", sub: "How many bars the visualizer draws", keywords: "visualizer cava bars count", key: "app.bars", advanced: true },
 

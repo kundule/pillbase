@@ -107,6 +107,8 @@ ShellRoot {
     readonly property bool wallCycleRunning: Flags.wallCycle && WallCycle.canCycle
     /** Same for the covered-wallpaper pause, which must watch windows from login on. */
     readonly property bool wallCoverRunning: WallCover.enabled
+    /** Same for the power profile, whose saver-on-unplug watcher has to run without the battery surface open. */
+    readonly property bool powerModeRunning: PowerMode.available
 
     /**
      * Settings surfaces open as pages of the settings window; an empty page keeps the window where it is, or starts on Pill.

@@ -32,6 +32,7 @@ var flags = {
     liveOrder: ["agent", "timer", "recording", "message", "music"],
     liveOff: ["recording", "message", "music"],
     batteryWarn: 20,
+    powerAutoSaver: false,
     restGlyph: "時",
     musicBars: 5,
     paletteMode: "static",
