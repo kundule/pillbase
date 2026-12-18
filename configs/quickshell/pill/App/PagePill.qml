@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import ".."
 import "../Singletons"
 import "PillDefaults.js" as Defaults
@@ -9,7 +10,10 @@ import "app.js" as App
 AppPage {
     id: page
     pageId: "pill"
-    tabs: ["Layout", "Behaviour", "Shape", "Live activity", "Second monitor"]
+    /** The second-monitor tab only shows while more than one screen is connected (see Screens). */
+    readonly property bool hasSecond: Screens.hasSecond
+    tabs: ["Layout", "Behaviour", "Shape", "Live activity"].concat(hasSecond ? ["Second monitor"] : [])
+    onHasSecondChanged: if (!hasSecond && currentTab === "Second monitor") currentTab = tabs[0]
 
     /** Which module list the Layout tab edits. */
     property string listMode: "idle"
@@ -510,7 +514,20 @@ AppPage {
 
     AppGroup {
         tab: "Second monitor"
-        title: "HDMI-A-2"
+        title: Screens.others.join(", ")
+
+        AppRow {
+            label: "Main monitor"
+            sub: "Every other screen uses the settings below"
+            key: "pill2.main"
+
+            AppSeg {
+                s: page.s
+                options: Screens.names.map(n => ({ label: n, value: n }))
+                value: Screens.main
+                onPicked: (v) => page.set("mainScreen", v)
+            }
+        }
 
         AppRow {
             label: "UI scale"

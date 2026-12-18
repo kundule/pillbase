@@ -21,6 +21,7 @@ Singleton {
     property alias randomScope: adapter.randomScope
     property alias uiScale: adapter.uiScale
     property alias uiScale2: adapter.uiScale2
+    property alias mainScreen: adapter.mainScreen
     property alias pillHeight2: adapter.pillHeight2
     property alias idleWidth2: adapter.idleWidth2
     property alias pillRounding2: adapter.pillRounding2
@@ -149,6 +150,8 @@ Singleton {
             property string randomScope: "all"
             property real uiScale: 1.0
             property real uiScale2: 0
+            /** Output name of the main screen; every other screen uses the *2 pill settings. Empty: Hyprland's first monitor. */
+            property string mainScreen: ""
             property real pillHeight2: -1
             property real idleWidth2: -1
             property real pillRounding2: -1

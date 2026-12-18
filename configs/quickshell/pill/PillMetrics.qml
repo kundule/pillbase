@@ -7,7 +7,7 @@ import "Singletons"
 QtObject {
     property real s: 1
     property string monName: ""
-    readonly property bool alt: monName === "HDMI-A-2"
+    readonly property bool alt: Screens.isAlt(monName)
 
     readonly property real baseH: Math.max(24, Math.min(64, alt && Flags.pillHeight2 >= 0 ? Flags.pillHeight2 : Flags.pillHeight))
     readonly property real restH: baseH * s

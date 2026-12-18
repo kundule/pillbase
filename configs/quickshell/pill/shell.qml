@@ -259,8 +259,8 @@ ShellRoot {
         PanelWindow {
             id: overlay
             required property var modelData
-            readonly property real s: modelData ? (Math.min(modelData.width, modelData.height) / 1080) * (modelData.name === "HDMI-A-2" && Flags.uiScale2 > 0 ? Flags.uiScale2 : Flags.uiScale) : 1
-            readonly property bool alt: modelData ? modelData.name === "HDMI-A-2" : false
+            readonly property real s: modelData ? (Math.min(modelData.width, modelData.height) / 1080) * (Screens.isAlt(modelData.name) && Flags.uiScale2 > 0 ? Flags.uiScale2 : Flags.uiScale) : 1
+            readonly property bool alt: modelData ? Screens.isAlt(modelData.name) : false
             readonly property real topGap: 8 * (alt && Flags.topGap2 >= 0 ? Flags.topGap2 : Flags.topGap) * s
             readonly property string surface: root.openMon === modelData.name ? root.openSurface : ""
             readonly property bool surfaceOpen: surface.length > 0
