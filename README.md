@@ -32,6 +32,7 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
   ([pillbase-steam](https://github.com/kundule/pillbase-steam)). Needs Steam and a copy of Wallpaper Engine.
 
 <img src="assets/features/live.png" alt="Settings > Wallpaper > Live: wallpaper sound, volume, frame rate and per-wallpaper options" width="720">
+<img src="assets/features/workshop.png" alt="Settings > Wallpaper > Workshop: search, sort, type and genre filters, and results from the Steam Workshop" width="720">
 
 **OLED care**
 - The pill can auto-hide into a thin line (windows grow into the space), shift by a few pixels over time,
