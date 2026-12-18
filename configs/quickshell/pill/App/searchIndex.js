@@ -25,7 +25,8 @@ var entries = [
     { page: "idlelock", tab: "", group: "", label: "Idle & lock", sub: "When the screen locks, blanks and sleeps", keywords: "idle lock screen off suspend sleep timeout", key: "", advanced: false },
     { page: "recorder", tab: "", group: "", label: "Recorder", sub: "Frame rate, quality, audio and where clips go", keywords: "screen recording record fps quality audio microphone folder", key: "", advanced: false },
     { page: "weather", tab: "", group: "", label: "Weather", sub: "Town and units", keywords: "town city units celsius fahrenheit forecast", key: "", advanced: false },
-    { page: "updates", tab: "", group: "", label: "Updates", sub: "Version, changelog and updates", keywords: "version changelog update upgrade", key: "", advanced: false }
+    { page: "updates", tab: "", group: "", label: "Updates", sub: "Version, changelog and updates", keywords: "version changelog update upgrade", key: "", advanced: false },
+    { page: "updates", tab: "", group: "Your settings", label: "Save to pillbase-personal", sub: "Back up flags, presets and monitor layout to your private repo", keywords: "save backup sync personal settings push github commit monitors presets flags", key: "updates.personal", advanced: false }
 ];
 
 function all() {
