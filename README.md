@@ -31,14 +31,21 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 - **Steam Workshop tab**: browse, subscribe to and remove Wallpaper Engine items without the Windows app
   ([pillbase-steam](https://github.com/kundule/pillbase-steam)). Needs Steam and a copy of Wallpaper Engine.
 
+<img src="assets/features/live.png" alt="Settings > Wallpaper > Live: wallpaper sound, volume, frame rate and per-wallpaper options" width="720">
+
 **OLED care**
 - The pill can auto-hide into a thin line (windows grow into the space), shift by a few pixels over time,
   and cycle wallpapers from a pool you pick.
+
+<img src="assets/features/oled.png" alt="Settings > Pill > Behaviour: auto-hide, hide delay, show line and pixel shift" width="720">
+<img src="assets/features/cycling.png" alt="Settings > Wallpaper > Cycling: timer, per-monitor picks and the wallpaper pool" width="720">
 
 **Weather that knows where you are**
 - Set your town, paste coordinates, or paste a Google Maps / OpenStreetMap link (an "Open Google Maps"
   button helps you find the spot).
 - Wallpapers with their own weather (Persona 5) can follow the live forecast.
+
+<img src="assets/features/weather.png" alt="Settings > Weather: town, pick on a map, unit and forecast" width="720">
 
 **Colours everywhere**
 - OpenRGB lighting follows the wallpaper palette, with a fade.
@@ -51,6 +58,8 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
   lists, quotes and brackets, a word count and history in Settings > Dictation, and a tray icon.
 - Settings > Dictation > Set up downloads the models (about 2 GB, or 760 MB processor-only).
 
+<img src="assets/features/dictation.png" alt="Settings > Dictation: engine, microphone, key and word count" width="720">
+
 **Your fork, your updates**
 - The in-app updater pulls from this repo, not upstream, and Settings > Updates has a **Get updates**
   switch to freeze an install exactly as it is.
@@ -58,6 +67,8 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
   one on GitHub, rebuilds in the background (Settings can close) and asks for your password once to install.
 - Personal settings (monitor layout, pill settings, OpenRGB profiles) stay out of the public repo. Keep
   them in your own private `pillbase-personal` repo and the installer restores them for you.
+
+<img src="assets/features/updates.png" alt="Settings > Updates: Get updates switch, available update, engine and Workshop helper versions, and what's new" width="720">
 
 ## Install
 
