@@ -217,19 +217,24 @@ Singleton {
     property string engine: ""
     property string engineNote: ""
 
+    /** Restarts a running service so it picks up the engine its command now names. */
+    function restartService() {
+        if (!svc.running)
+            return;
+        root.cancel();
+        root.ready = false;
+        root.engine = "";
+        svc.running = false;
+        engineRestart.restart();
+    }
+
     /** Picking another engine restarts the service with it. */
     Connections {
         target: Flags
-        function onDictateEngineChanged() {
-            if (!svc.running)
-                return;
-            root.cancel();
-            root.ready = false;
-            root.engine = "";
-            svc.running = false;
-            engineRestart.restart();
-        }
+        function onDictateEngineChanged() { root.restartService(); }
     }
+    /** Whisper finishing its build (setup run while the service was up) switches a Whisper pick over to it. */
+    onWhisperBuiltChanged: if (Flags.dictateEngine === "whisper") root.restartService()
     Timer {
         id: engineRestart
         interval: 400
@@ -251,8 +256,9 @@ Singleton {
         command: ["sh", "-c", "test -x \"$1/venv/bin/python\" && \"$1/venv/bin/python\" -c 'import sherpa_onnx' 2>/dev/null || exit 1; "
             + "test -x \"$1/whisper/whisper-server\" && test -e \"$1/models/Whisper Large.bin\" && exit 0; exit 2", "_", root.svcDir]
         onExited: code => {
-            root.installed = code === 0 || code === 2;
+            // whisperBuilt first: installed going true starts the service, whose command reads whisperBuilt
             root.whisperBuilt = code === 0;
+            root.installed = code === 0 || code === 2;
         }
     }
 
