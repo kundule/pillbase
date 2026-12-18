@@ -20,6 +20,7 @@ var entries = [
     { page: "wallpaper", tab: "Cycling", group: "", label: "Wallpaper cycling", sub: "Swap wallpapers from a pool you pick, on a timer", keywords: "wallpaper cycle rotate slideshow shuffle timer pool burn-in", key: "", advanced: false },
     { page: "display", tab: "", group: "", label: "Display", sub: "Arrange monitors, modes, rotation and HDR", keywords: "monitors screens resolution refresh rate hz scale arrange main primary rotate hdr vrr 10-bit mirror", key: "", advanced: false },
     { page: "input", tab: "", group: "", label: "Input", sub: "Pointer, keyboard and cursor", keywords: "mouse pointer keyboard cursor layout sensitivity touchpad", key: "", advanced: false },
+    { page: "users", tab: "", group: "", label: "Users", sub: "Your picture, name and password, and other accounts", keywords: "account accounts user people profile avatar login", key: "", advanced: false },
     { page: "keybinds", tab: "", group: "", label: "Keybinds", sub: "Every shortcut, searchable and editable", keywords: "shortcuts hotkeys keys binds", key: "", advanced: false },
     { page: "idlelock", tab: "", group: "", label: "Idle & lock", sub: "When the screen locks, blanks and sleeps", keywords: "idle lock screen off suspend sleep timeout", key: "", advanced: false },
     { page: "recorder", tab: "", group: "", label: "Recorder", sub: "Frame rate, quality, audio and where clips go", keywords: "screen recording record fps quality audio microphone folder", key: "", advanced: false },

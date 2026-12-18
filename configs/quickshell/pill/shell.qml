@@ -113,7 +113,7 @@ ShellRoot {
         settings: "", appearance: "appearance", fontpicker: "appearance", look: "windows",
         display: "display", input: "input", animation: "animation", keybinds: "keybinds",
         workspaces: "workspaces", stash: "workspaces", spaceapps: "workspaces",
-        idlelock: "idlelock", updates: "updates", weather: "weather", dictation: "dictation", vocab: "dictation:Vocabulary", livewall: "wallpaper:Live", wallcycle: "wallpaper:Cycling", wallpick: "wallpaper:Pick", workshop: "wallpaper:Workshop"
+        idlelock: "idlelock", users: "users", updates: "updates", weather: "weather", dictation: "dictation", vocab: "dictation:Vocabulary", livewall: "wallpaper:Live", wallcycle: "wallpaper:Cycling", wallpick: "wallpaper:Pick", workshop: "wallpaper:Workshop"
     })
     property string appPage: ""
 

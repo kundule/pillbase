@@ -1,7 +1,11 @@
 .pragma library
 
-/** Search rows for notifications, windows, workspaces, animation, display, input, keybinds, idlelock, recorder, weather and updates, shaped like searchIndex.js entries. */
+/** Search rows for users, notifications, windows, workspaces, animation, display, input, keybinds, idlelock, recorder, weather and updates, shaped like searchIndex.js entries. */
 var entries = [
+    { page: "users", tab: "", group: "Your account", label: "Picture", sub: "Shown on the login screen", keywords: "avatar photo face icon profile image", key: "users.picture", advanced: false },
+    { page: "users", tab: "", group: "Your account", label: "Name", sub: "Your full name on the login screen", keywords: "full name real name display name rename", key: "users.name", advanced: false },
+    { page: "users", tab: "", group: "Your account", label: "Password", sub: "Change your sign-in password", keywords: "password passwd change sign in login sudo", key: "users.password", advanced: false },
+    { page: "users", tab: "", group: "Add a user", label: "Add a user", sub: "Create another account", keywords: "new user create account add person", key: "users.add.username", advanced: false },
     { page: "notifications", tab: "", group: "Media", label: "Play and pause", sub: "When music starts or stops", keywords: "media music osd flash play pause resume song card", key: "notif.play", advanced: false },
     { page: "notifications", tab: "", group: "Media", label: "New song", sub: "When the track changes", keywords: "media music osd flash track song next skip card", key: "notif.song", advanced: false },
     { page: "notifications", tab: "", group: "Pill flashes", label: "Volume flash", sub: "When you change the volume or mute", keywords: "osd flash sound volume mute popup", key: "notif.volume", advanced: false },

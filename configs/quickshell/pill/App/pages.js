@@ -4,7 +4,7 @@ var sections = [
     { title: "Pill", pages: ["pill", "appearance", "clock", "notifications", "presets"] },
     { title: "Desktop", pages: ["windows", "workspaces", "animation", "wallpaper"] },
     { title: "Devices", pages: ["display", "input"] },
-    { title: "System", pages: ["keybinds", "dictation", "idlelock", "recorder", "weather", "updates"] }
+    { title: "System", pages: ["users", "keybinds", "dictation", "idlelock", "recorder", "weather", "updates"] }
 ];
 
 var pages = {
@@ -19,6 +19,7 @@ var pages = {
     wallpaper:  { name: "Wallpaper",    kanji: "映", icon: "play",       file: "PageWallpaper.qml",  preview: false, desc: "Pick, cycle, and live wallpaper sound and options" },
     display:    { name: "Display",      kanji: "画", icon: "monitor",    file: "PageDisplay.qml",    preview: false, desc: "Arrange monitors, modes, rotation and HDR" },
     input:      { name: "Input",        kanji: "操", icon: "mouse",      file: "PageInput.qml",      preview: false, desc: "Pointer, keyboard and cursor" },
+    users:      { name: "Users",        kanji: "人", icon: "users",      file: "PageUsers.qml",      preview: false, desc: "Your picture, name and password, and other accounts" },
     keybinds:   { name: "Keybinds",     kanji: "鍵", icon: "keyboard",   file: "PageKeybinds.qml",   preview: false, desc: "Every shortcut, searchable and editable" },
     dictation:  { name: "Dictation",    kanji: "声", icon: "mic",        file: "PageDictation.qml",  preview: false, desc: "Hold a key, talk, and the words land where you type" },
     idlelock:   { name: "Idle & lock",  kanji: "錠", icon: "lock",       file: "PageIdleLock.qml",   preview: false, desc: "When the screen locks, blanks and sleeps" },
