@@ -657,10 +657,21 @@ AppPage {
             sub: "Lower saves power and GPU time"
             key: "livewall.fps"
             AppSeg {
-                options: [15, 30, 60, 120, 144].concat([15, 30, 60, 120, 144].indexOf(WallEngine.fps) < 0 ? [WallEngine.fps] : [])
+                options: [15, 20, 30, 60, 120, 144].concat([15, 20, 30, 60, 120, 144].indexOf(WallEngine.fps) < 0 ? [WallEngine.fps] : [])
                     .sort((a, b) => a - b).map(v => ({ label: String(v), value: v }))
                 value: WallEngine.fps
                 onPicked: (v) => WallEngine.setGlobal("fps", v)
+            }
+        }
+        AppRow {
+            label: "Pause when covered"
+            sub: "Stops a scene while windows fill its screen; saves power"
+            key: "livewall.pausecovered"
+            clickable: true
+            onClicked: WallEngine.setGlobal("pauseCovered", !WallEngine.pauseCovered)
+            AppToggle {
+                checked: WallEngine.pauseCovered
+                onToggled: (on) => WallEngine.setGlobal("pauseCovered", on)
             }
         }
 
@@ -845,6 +856,32 @@ AppPage {
                         from: 0; to: 100; step: 1; unit: "%"
                         value: WallEngine.itemVolume(wall.path)
                         onCommitted: (v) => WallEngine.setItemVolume(wall.path, v)
+                    }
+                }
+            }
+
+            AppRow {
+                visible: wall.scene
+                label: "Frame rate"
+                sub: WallEngine.hasOwnFps(wall.path) ? "Its own rate" : "Follows the main frame rate"
+                Row {
+                    spacing: 8 * page.s
+
+                    AppButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: WallEngine.hasOwnFps(wall.path)
+                        small: true
+                        text: "Use main"
+                        onClicked: WallEngine.setItemFps(wall.path, null)
+                    }
+                    AppSeg {
+                        anchors.verticalCenter: parent.verticalCenter
+                        small: true
+                        readonly property var rates: [15, 20, 30, 60, 120, 144]
+                        options: rates.concat(rates.indexOf(WallEngine.itemFps(wall.path)) < 0 ? [WallEngine.itemFps(wall.path)] : [])
+                            .sort((a, b) => a - b).map(v => ({ label: String(v), value: v }))
+                        value: WallEngine.itemFps(wall.path)
+                        onPicked: (v) => WallEngine.setItemFps(wall.path, v)
                     }
                 }
             }

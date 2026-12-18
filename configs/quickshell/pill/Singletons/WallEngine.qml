@@ -24,7 +24,8 @@ Singleton {
         fps: 30,
         particles: true,
         mouse: true,
-        parallax: true
+        parallax: true,
+        pauseCovered: true
     })
 
     property var conf: ({})
@@ -36,6 +37,8 @@ Singleton {
     readonly property bool particles: val("particles")
     readonly property bool mouse: val("mouse")
     readonly property bool parallax: val("parallax")
+    /** Pause a scene while windows cover its monitor (WallCover). */
+    readonly property bool pauseCovered: val("pauseCovered")
 
     function val(key) {
         return conf[key] !== undefined ? conf[key] : defaults[key];
@@ -80,6 +83,26 @@ Singleton {
 
     function hasOwnVolume(path) {
         return item(path).volume !== undefined;
+    }
+
+    /** A wallpaper's own frame rate, else the main one (Performance). */
+    function itemFps(path) {
+        const v = item(path).fps;
+        return v !== undefined ? v : fps;
+    }
+
+    function hasOwnFps(path) {
+        return item(path).fps !== undefined;
+    }
+
+    /** null clears the override. A different rate gives the wallpaper its own engine process (wallpaper.sh). */
+    function setItemFps(path, v) {
+        editItem(path, it => {
+            if (v === null)
+                delete it.fps;
+            else
+                it.fps = Math.round(v);
+        });
     }
 
     function prop(path, name, fallback) {

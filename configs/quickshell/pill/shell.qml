@@ -105,6 +105,8 @@ ShellRoot {
 
     /** Creates the wallpaper-cycling singleton at startup (singletons are lazy), so its timer runs without opening its page. */
     readonly property bool wallCycleRunning: Flags.wallCycle && WallCycle.canCycle
+    /** Same for the covered-wallpaper pause, which must watch windows from login on. */
+    readonly property bool wallCoverRunning: WallCover.enabled
 
     /**
      * Settings surfaces open as pages of the settings window; an empty page keeps the window where it is, or starts on Pill.

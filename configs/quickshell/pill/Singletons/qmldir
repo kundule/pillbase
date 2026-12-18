@@ -30,5 +30,6 @@ singleton Lyrics Lyrics.qml
 singleton Tailscale Tailscale.qml
 singleton WallEngine WallEngine.qml
 singleton WallCycle WallCycle.qml
+singleton WallCover WallCover.qml
 singleton Workshop Workshop.qml
 singleton Dictate Dictate.qml
