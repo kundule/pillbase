@@ -239,8 +239,8 @@ ShellRoot {
         function hide(): void { root.close(); }
 
         /**
-         * Print > Pin: floats a screenshot above every window. geom is slurp's "x,y wxh" in global logical
-         * pixels so the pin lands exactly where the shot was taken; empty centers it at the image's own size.
+         * Quick screenshot > Pin: floats a screenshot above every window. geom is "x,y wxh" in global logical
+         * pixels: with a size the pin lands exactly there; "x,y 0x0" or empty centres it, at the image's own size, on the screen holding x,y.
          */
         function pin(path: string, geom: string): void { root.addPin(path, geom); }
         /** Drops every pinned screenshot. */

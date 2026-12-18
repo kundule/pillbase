@@ -170,7 +170,7 @@
       "note": "debian has no reliable bibata package, so debian is left null and routes through the bibata fallback (the Bibata release tarball) like fedora and suse",
       "fallback": "bibata" },
 
-    { "id": "rishot", "group": "core", "required": true, "desc": "Screenshot and annotate, bound to the Print key", "aur": false,
+    { "id": "rishot", "group": "core", "required": true, "desc": "Screenshot and annotate, bound to Super+Home", "aur": false,
       "names": { "arch": null, "debian": null, "fedora": null, "suse": null, "gentoo": null }, "fallback": "curl" },
 
     { "id": "grim", "group": "core", "required": true, "desc": "Screenshot tool for the lock background", "aur": false,
@@ -179,12 +179,7 @@
     { "id": "slurp", "group": "core", "required": true, "desc": "Region selector for screen recording", "aur": false,
       "names": { "arch": "slurp", "debian": "slurp", "fedora": "slurp", "suse": "slurp", "gentoo": "gui-apps/slurp" }, "fallback": null },
 
-    { "id": "satty", "group": "core", "required": false, "desc": "Annotates a screenshot from the Print toast", "aur": false,
-      "names": { "arch": "satty", "debian": null, "fedora": null, "suse": "satty", "gentoo": null },
-      "note": "without it the Annotate button just says satty is missing",
-      "fallback": "cargo" },
-
-    { "id": "tesseract", "group": "core", "required": false, "desc": "Reads text out of a screenshot for Copy text on the Print toast", "aur": false,
+    { "id": "tesseract", "group": "core", "required": false, "desc": "Reads text out of a screenshot for Copy text on the quick-screenshot toast", "aur": false,
       "names": { "arch": "tesseract", "debian": "tesseract-ocr", "fedora": "tesseract", "suse": "tesseract-ocr", "gentoo": "app-text/tesseract" },
       "fallback": null },
 

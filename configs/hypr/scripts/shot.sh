@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 #
-# Print key screenshot. Grabs a region (default), the focused screen or the
-# active window, saves it to ~/Pictures/Screenshots, copies it to the clipboard
-# and raises a toast with three follow-ups:
+# Quick screenshot through rishot. rishot's own picker takes the shot (drag a
+# region, click a window or the desktop; or click a monitor), skipping its
+# editor. The shot is saved to ~/Pictures/Screenshots, copied to the clipboard,
+# and a toast offers two follow-ups:
 #
-#   Annotate   opens the shot in satty; saving there overwrites the file and copies it again
 #   Copy text  runs tesseract over the shot and puts the text on the clipboard
-#   Pin        floats the shot on screen, where it was taken, above every window
+#   Pin        floats the shot on screen above every window
 #
-# Usage: shot.sh [region|screen|window]
-#        shot.sh act <annotate|ocr|pin> <file> [geometry]   (run one follow-up directly)
+# To annotate, use rishot itself (Super+Home): its editor does that.
+#
+# Usage: shot.sh [region|monitor]
+#        shot.sh act <ocr|pin> <file> [geometry]   (run one follow-up directly)
 #
 # notify-send -A blocks until the toast is answered or dismissed, so this script
 # lives as long as the toast does. That is what lets the toast buttons work.
@@ -17,32 +19,27 @@
 set -u
 
 dir="${PILLBASE_SHOT_DIR:-${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots}"
-ocr_lang="${PILLBASE_OCR_LANG:-eng}"
 
 note() { notify-send -a Screenshot -t 2500 "$@"; }
 
 act() {
 	local what="$1" file="$2" geom="${3:-}"
 	case "$what" in
-	annotate)
-		if ! command -v satty >/dev/null; then
-			note "Annotate needs satty" "Install the satty package"
-			return 1
-		fi
-		satty --filename "$file" --output-filename "$file" --copy-command wl-copy
-		;;
 	ocr)
 		if ! command -v tesseract >/dev/null; then
-			note "Copy text needs tesseract" "Install tesseract and its English data"
+			note "Copy text needs tesseract" "Install tesseract and its language data"
 			return 1
 		fi
+		# Every installed language, as rishot --text does, unless PILLBASE_OCR_LANG picks some.
+		local langs="${PILLBASE_OCR_LANG:-}"
+		[ -n "$langs" ] || langs="$(tesseract --list-langs 2>/dev/null | tail -n +2 | grep -vx osd | paste -s -d+ -)"
 		local text
-		text="$(tesseract "$file" - -l "$ocr_lang" 2>/dev/null | sed -e 's/[[:space:]]*$//')"
+		text="$(tesseract "$file" - ${langs:+-l "$langs"} 2>/dev/null | tr -d '\f' | sed -e 's/[[:space:]]*$//')"
 		if [ -z "${text//[[:space:]]/}" ]; then
 			note "No text found" "Nothing readable in that screenshot"
 			return 1
 		fi
-		printf '%s' "$text" | wl-copy
+		printf '%s' "$text" | wl-copy --type 'text/plain;charset=utf-8'
 		local lines
 		lines="$(printf '%s\n' "$text" | grep -c .)"
 		note "Text copied" "$lines line$([ "$lines" = 1 ] || echo s) on the clipboard"
@@ -65,40 +62,39 @@ if [ "${1:-}" = act ]; then
 fi
 
 mode="${1:-region}"
+case "$mode" in
+region | monitor) ;;
+*)
+	echo "usage: shot.sh [region|monitor]" >&2
+	exit 2
+	;;
+esac
+
+if ! command -v rishot >/dev/null; then
+	note "Screenshots need rishot" "Install it from Settings or the Pillbase installer"
+	exit 1
+fi
+
 mkdir -p "$dir"
 stamp="$(date +%Y-%m-%d_%H-%M-%S)"
 file="$dir/$stamp.png"
 n=2
 while [ -e "$file" ]; do file="$dir/${stamp}_$n.png"; n=$((n + 1)); done
 
-geom=""
-case "$mode" in
-region)
-	geom="$(slurp -d 2>/dev/null)" || exit 0 # Escape cancels quietly
-	;;
-window)
-	geom="$(hyprctl activewindow -j | jq -r 'if .at then "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])" else empty end')"
-	[ -n "$geom" ] || { note "No window to capture"; exit 1; }
-	;;
-screen)
-	geom="$(hyprctl monitors -j | jq -r '.[] | select(.focused) | "\(.x),\(.y) \((.width / .scale) | floor)x\((.height / .scale) | floor)"' \
-		| head -n1)"
-	;;
-*)
-	echo "usage: shot.sh [region|screen|window]" >&2
-	exit 2
-	;;
-esac
-
-if [ -n "$geom" ]; then
-	grim -g "$geom" "$file" || { note "Screenshot failed"; exit 1; }
-else
-	grim "$file" || { note "Screenshot failed"; exit 1; }
+# Escape, right-click or a second press while rishot is up: no shot, no toast.
+if ! rishot "$mode" --raw >"$file" 2>/dev/null || [ ! -s "$file" ]; then
+	rm -f "$file"
+	exit 0
 fi
 wl-copy --type image/png <"$file"
 
+# rishot doesn't say where the shot came from, so the pin opens centred on the
+# focused monitor ("x,y 0x0": a point to place it by, the image's own size).
+geom="$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused)
+	| "\((.x + .width / .scale / 2) | floor),\((.y + .height / .scale / 2) | floor) 0x0"' | head -n1)"
+
 picked="$(notify-send -a Screenshot -i "$file" \
-	-A annotate=Annotate -A ocr="Copy text" -A pin=Pin \
+	-A ocr="Copy text" -A pin=Pin \
 	"Screenshot copied" "Saved to ${file/#$HOME/\~}")"
 
 [ -n "$picked" ] && act "$picked" "$file" "$geom"

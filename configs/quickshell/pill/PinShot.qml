@@ -6,7 +6,7 @@ import Quickshell.Wayland
 import "Singletons"
 
 /**
- * A screenshot pinned above every window (Print, then Pin). Opens where the shot was taken at its real size.
+ * A screenshot pinned above every window (Super+Ctrl+Home, then Pin). Opens at its real size where it was asked to.
  * Drag to move, scroll to resize, double-click or the close button to unpin, right-click to copy it again.
  */
 PanelWindow {
