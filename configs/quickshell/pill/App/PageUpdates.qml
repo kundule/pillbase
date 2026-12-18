@@ -64,6 +64,40 @@ AppPage {
         pkgStartProc.running = true;
     }
 
+    /**
+     * Save back to the private pillbase-personal repo: personal-save.py copies pill flags, presets and this
+     * machine's monitors.lua into its clone, commits and pushes. `status` is local only, `save` does the network.
+     */
+    readonly property string personalScript: Quickshell.env("HOME") + "/.config/hypr/scripts/personal-save.py"
+    property var personal: ({})
+    property bool personalSaving: false
+
+    readonly property var personalChanged: (personal.files || []).filter(f => f.state === "changed" || f.state === "new")
+
+    readonly property string personalSub: {
+        if (page.personalSaving)
+            return "Pulling, committing and pushing…";
+        if (page.personal.status === undefined)
+            return "Checking…";
+        if (page.personal.status === "error" || page.personal.status === "unpushed")
+            return page.personal.error || "Couldn't save";
+        if (page.personalChanged.length > 0)
+            return page.personalChanged.map(f => f.label).join(", ") + " not saved yet";
+        if ((page.personal.unpushed || 0) > 0)
+            return "Saved here, not pushed yet";
+        if ((page.personal.lastSaved || 0) > 0)
+            return "Everything is saved · last on " + Qt.formatDateTime(new Date(page.personal.lastSaved * 1000),
+                "d MMM " + (Flags.time12h ? "h:mm AP" : "HH:mm"));
+        return "Everything is saved";
+    }
+
+    function startPersonalSave() {
+        if (page.personalSaving || personalSaveProc.running)
+            return;
+        page.personalSaving = true;
+        personalSaveProc.running = true;
+    }
+
     property string status: ""
     property string version: ""
     property int behindCount: 0
@@ -292,6 +326,43 @@ AppPage {
     Component.onCompleted: {
         startCheck();
         startPkgCheck();
+        personalStatusProc.running = true;
+    }
+
+    Process {
+        id: personalStatusProc
+        command: ["python3", page.personalScript, "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    page.personal = JSON.parse(this.text);
+                } catch (e) {
+                    page.personal = ({ status: "error", error: "The save helper returned something unexpected." });
+                }
+            }
+        }
+    }
+
+    Process {
+        id: personalSaveProc
+        command: ["python3", page.personalScript, "save"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                page.personalSaving = false;
+                try {
+                    page.personal = JSON.parse(this.text);
+                } catch (e) {
+                    page.personal = ({ status: "error", error: "The save helper returned something unexpected." });
+                }
+                const st = page.personal.status;
+                if (st === "saved")
+                    App.toast("Settings saved to pillbase-personal");
+                else if (st === "same")
+                    App.toast("Already saved, nothing changed");
+                else
+                    App.toast(page.personal.error || "Couldn't save your settings", "error");
+            }
+        }
     }
 
     Process {
@@ -735,6 +806,25 @@ AppPage {
                     color: Theme.danger
                     stroke: 2.2
                 }
+            }
+        }
+    }
+
+    AppGroup {
+        title: "Your settings"
+        hint: "Pill flags, presets and " + (page.personal.host ? page.personal.host + "'s" : "this machine's")
+            + " monitor layout, saved to your private pillbase-personal repo"
+
+        AppRow {
+            label: "Save to pillbase-personal"
+            sub: page.personalSub
+            key: "updates.personal"
+
+            AppButton {
+                kind: page.personalChanged.length > 0 || (page.personal.unpushed || 0) > 0 ? "primary" : "secondary"
+                enabled: !page.personalSaving && page.personal.status !== undefined
+                text: page.personalSaving ? "Saving…" : "Save"
+                onClicked: page.startPersonalSave()
             }
         }
     }
