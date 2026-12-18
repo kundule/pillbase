@@ -751,6 +751,18 @@ AppPage {
                 onCommitted: (v) => page.set("batteryWarn", Math.round(v))
             }
         }
+
+        AppRow {
+            label: "Power saver on battery"
+            sub: "Unplugging switches to power saver; plugging back in puts back the mode you had. Needs power-profiles-daemon"
+            key: "pill.powerAuto"
+
+            AppToggle {
+                s: page.s
+                checked: Flags.powerAutoSaver
+                onToggled: (on) => Flags.powerAutoSaver = on
+            }
+        }
     }
 
     component ModuleList: Column {

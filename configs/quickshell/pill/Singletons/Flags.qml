@@ -92,6 +92,8 @@ Singleton {
     property alias liveOrder: adapter.liveOrder
     property alias liveOff: adapter.liveOff
     property alias batteryWarn: adapter.batteryWarn
+    property alias powerAutoSaver: adapter.powerAutoSaver
+    property alias powerPrevProfile: adapter.powerPrevProfile
     property alias restGlyph: adapter.restGlyph
     property alias musicBars: adapter.musicBars
     property alias dateStyle: adapter.dateStyle
@@ -238,6 +240,10 @@ Singleton {
             /** Live activity sources switched off by default so only the agent and timer show, as before. */
             property var liveOff: ["recording", "message", "music"]
             property int batteryWarn: 20
+            /** Unplugging drops the power profile to saver; plugging back in restores what it was, unless it was changed by hand meanwhile. */
+            property bool powerAutoSaver: false
+            /** The profile to restore on plug-in; empty when the switch was not ours. */
+            property string powerPrevProfile: ""
             property string restGlyph: "時"
             property int musicBars: 5
             property string dateStyle: "ddd d MMM"
