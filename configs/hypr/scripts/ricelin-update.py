@@ -56,6 +56,7 @@ DEPLOY_SET = [
     ("fastfetch", "fastfetch"),
     ("kde/kdeglobals", "kdeglobals"),
     ("systemd/user/hyprland-session.target", "systemd/user/hyprland-session.target"),
+    ("systemd/user/wayland-wm@.service.d", "systemd/user/wayland-wm@.service.d"),
 ]
 COPY_IGNORE = ("test_*.py", "__pycache__", "*.pyc", "hypridle.conf")
 

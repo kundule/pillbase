@@ -30,7 +30,8 @@ CONFIG_ROOT = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"
 
 # The deploy set: (name, source under configs/, dest under ~/.config). The first
 # five land as whole dirs; kdeglobals and the session target are single files
-# that sit at a different path than their source in the clone.
+# that sit at a different path than their source in the clone. The uwsm drop-in
+# dir keeps a uwsm session alive when one app is killed for running out of memory.
 DEPLOY_SET = [
     ("hypr",       "hypr",                                  "hypr"),
     ("quickshell", "quickshell",                            "quickshell"),
@@ -39,6 +40,7 @@ DEPLOY_SET = [
     ("fastfetch",  "fastfetch",                             "fastfetch"),
     ("kdeglobals", "kde/kdeglobals",                        "kdeglobals"),
     ("session",    "systemd/user/hyprland-session.target",  "systemd/user/hyprland-session.target"),
+    ("uwsm-oom",   "systemd/user/wayland-wm@.service.d",    "systemd/user/wayland-wm@.service.d"),
 ]
 
 # Personal bootloader entries that never deploy. A generic grub-theme installer
