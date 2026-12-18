@@ -90,6 +90,8 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
 ```
 --quickstart  defaults, no questions (extras included on Arch)
 --full        also the optional apps (OpenRGB, Steam, Spotify, Tailscale, dolphin, keepassxc, ...)
+--lite        for older or low-memory PCs: no live wallpaper engine, Workshop helper or dictation,
+              window and pill blur and shadows off (Settings turns them back on)
 --sddm        also the torii SDDM login theme
 --no-extras   skip the Pillbase extras
 --no-deps     skip packages, only deploy the configs

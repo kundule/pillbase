@@ -14,12 +14,13 @@ rest), and prints a report at the end.
 --dry-run walks the whole flow and changes nothing: every command prints as
 `would run: ...` and the deploy runs with apply=False. That is the primary test
 path and is meant to work headless. --quickstart skips the wizard and takes the
-Quick-profile defaults, so it pairs with --dry-run for a non-interactive check.
+Quick-profile defaults (Lite with --lite), so it pairs with --dry-run for a non-interactive check.
 """
 import argparse
 import getpass
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -139,7 +140,7 @@ def detect():
 def _default_choices(args, info, manifest):
     """The non-interactive choices for --quickstart and the no-terminal fallback."""
     full_ids = {p["id"] for p in manifest["packages"] if p.get("group") == "full"}
-    profile = "full" if args.full else "quick"
+    profile = "full" if args.full else "lite" if args.lite else "quick"
     return {
         "profile": profile,
         "aur_choice": info["aur_helper"] or "yay",
@@ -151,7 +152,7 @@ def _default_choices(args, info, manifest):
         "root_cmd": info["root_cmd"],
         "overlays": True,
         "services": True,
-        "extras": set() if args.no_extras else extras.default_keys(info["family"], args.full),
+        "extras": set() if args.no_extras else extras.default_keys(info["family"], args.full, profile == "lite"),
     }
 
 
@@ -164,10 +165,11 @@ def _wizard(args, info, manifest):
 
     pidx = tui.select_one("Install profile", [
         ("Quick", "Core rice, sensible defaults, no questions", True),
+        ("Lite", "For older or low-memory PCs: no live wallpapers or dictation, blur and shadows off", False),
         ("Full", "Everything, plus the daily apps", False),
         ("Custom", "Walk every choice yourself", False),
-    ], default=1 if args.full else 0)
-    profile = ("quick", "full", "custom")[pidx]
+    ], default=2 if args.full else 1 if args.lite else 0)
+    profile = ("quick", "lite", "full", "custom")[pidx]
 
     aur_choice = "yay"
     if family == "arch":
@@ -233,7 +235,7 @@ def _wizard(args, info, manifest):
     if not args.no_extras:
         avail = extras.available(family)
         rows = [o for o in extras.OPTIONS if o[0] in avail]
-        default = extras.default_keys(family, profile == "full")
+        default = extras.default_keys(family, profile == "full", profile == "lite")
         chosen = tui.select_many("Pillbase extras", [(label, desc, rec) for _, label, desc, rec in rows],
                                  preselect=[i for i, o in enumerate(rows) if o[0] in default])
         extra_keys = {rows[i][0] for i in chosen}
@@ -257,9 +259,12 @@ def _build_plan(manifest, info, choices):
     family = info["family"]
     by_id = {p["id"]: p for p in manifest["packages"]}
     profile = choices["profile"]
-    groups = ("core",) if profile == "quick" else ("core", "full")
+    # Lite installs the same packages as Quick: the updater checks every core package, so leaving
+    # one out would only have it reported as missing. Lite saves on extras and effects instead.
+    light = profile in ("quick", "lite")
+    groups = ("core",) if light else ("core", "full")
     rows = distro.plan(manifest, family, groups, choices["aur_choice"])
-    if profile != "quick":
+    if not light:
         optional = choices["optional_ids"]
         rows = [r for r in rows if r["group"] == "core" or r["id"] in optional]
 
@@ -379,6 +384,8 @@ def _summary_lines(info, choices, plan, args, do_pkgs):
     if choices["brave"]:
         lines.append("Install Brave and set it to follow your wallpaper colors.")
     lines.extend(extras.summary_lines(choices.get("extras", set())))
+    if choices["profile"] == "lite":
+        lines.append("Lite: turn off window and pill blur and shadows (Settings > Windows and Pill turn them back on).")
     if choices["fish"]:
         lines.append("Set fish as your login shell.")
     if _is_update(info):
@@ -436,6 +443,34 @@ def seed_wallpapers(dry):
         return True, ""
     except OSError as exc:
         return False, f"{exc}: seed wallpapers"
+
+
+def apply_lite(config_root, dry):
+    """
+    The Lite profile's effects: blur and shadows are the GPU's heaviest work on an old or
+    integrated chip. Turns them off in the deployed decoration.lua, the same file and fields
+    Settings > Windows edits, so they can be turned back on there, and turns off the pill's
+    blur and shadow in flags.json (Settings > Pill). Fail-soft like the other seeds.
+    """
+    deco = Path(config_root) / "hypr" / "modules" / "decoration.lua"
+    flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ricelin" / "flags.json"
+    if dry:
+        print(f"  would turn off blur and shadows in {deco} and {flags}")
+        return True, ""
+    try:
+        if deco.is_file():
+            text = deco.read_text()
+            for block in ("shadow", "blur"):
+                text = re.sub(r"(\b" + block + r"\s*=\s*\{[^}]*?\benabled\s*=\s*)true\b", r"\1false", text, count=1)
+            deco.write_text(text)
+        data = json.loads(flags.read_text()) if flags.is_file() else {}
+        data["pillBlur"] = False
+        data["pillShadow"] = False
+        flags.parent.mkdir(parents=True, exist_ok=True)
+        flags.write_text(json.dumps(data, indent=2) + "\n")
+        return True, ""
+    except (OSError, ValueError) as exc:
+        return False, f"{exc}: lite effects"
 
 
 def seed_app_theme(dry):
@@ -949,6 +984,10 @@ def run(args):
             ok, detail = seed_app_theme(dry)
             record(ok, detail, "Turn on the app theme",
                    "Turn on App theme in Settings > Appearance.")
+        if choices["profile"] == "lite":
+            ok, detail = apply_lite(deploy.CONFIG_ROOT, dry)
+            record(ok, detail, "Turn off blur and shadows (Lite)",
+                   "Turn off Blur and Shadow in Settings > Windows and Settings > Pill.")
 
         # m. themes.
         if choices["sddm"]:
@@ -1098,6 +1137,9 @@ def main():
                         help="The repo configs directory to deploy from")
     parser.add_argument("--full", action="store_true",
                         help="Preselect the Full profile")
+    parser.add_argument("--lite", action="store_true",
+                        help="Preselect the Lite profile for older or low-memory PCs (no live wallpapers or "
+                             "dictation, blur and shadows off)")
     parser.add_argument("--sddm", action="store_true",
                         help="Preselect the torii SDDM login theme")
     parser.add_argument("--brave", action="store_true",
@@ -1112,6 +1154,8 @@ def main():
     parser.add_argument("--uninstall", action="store_true",
                         help="Remove the deployed configs and restore the backups")
     args = parser.parse_args()
+    if args.lite and args.full:
+        parser.error("--lite and --full pick different profiles, use one")
     try:
         if args.uninstall:
             return run_uninstall(args)

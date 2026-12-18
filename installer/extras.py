@@ -55,9 +55,12 @@ def available(family):
     return [k for k, *_ in OPTIONS if family == "arch" or k not in ARCH_ONLY]
 
 
-def default_keys(family, full):
-    """Quickstart picks: everything recommended, plus Spotify theming on a Full install."""
-    keys = {k for k, _, _, rec in OPTIONS if rec}
+def default_keys(family, full, lite=False):
+    """
+    Quickstart picks: everything recommended, plus Spotify theming on a Full install. Lite
+    picks none of the builds or downloads, only your own settings when you have them.
+    """
+    keys = set() if lite else {k for k, _, _, rec in OPTIONS if rec}
     if full:
         keys.add("spotify")
     if personal_url():

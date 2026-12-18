@@ -601,6 +601,7 @@ def _selftest():
             "Install profile",
             [
                 ("Quick", "Core defaults, no questions", True),
+                ("Lite", "Older or low-memory PCs, effects off", False),
                 ("Full", "Everything, the daily apps too", False),
                 ("Custom", "Walk every choice yourself", False),
             ],
