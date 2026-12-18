@@ -58,6 +58,11 @@ hl.bind(mod .. " + L",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/h
 hl.bind(mod .. " + B",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/wallpaper.sh"))
 hl.bind(mod .. " + C",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/open-surface.sh wallpaper"))
 hl.bind(mod .. " + D",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/record.sh"))
+
+-- Quick screenshots: rishot takes the shot (no editor), then a toast offers Copy text (OCR) and Pin.
+-- rishot's own editor stays on Super+Home / Super+Shift+Home (rishot.lua).
+hl.bind(mod .. " + CTRL + Home",         hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/shot.sh region"))  -- Screenshot a region or window
+hl.bind(mod .. " + CTRL + SHIFT + Home", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/shot.sh monitor")) -- Screenshot a monitor
 hl.bind(mod .. " + G",          hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/open-surface.sh gameMode"))
 
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/volume.sh"), { locked = true, repeating = true })

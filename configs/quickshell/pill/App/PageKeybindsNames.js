@@ -21,7 +21,7 @@ var SURFACES = {
 
 var SCRIPTS = {
     "minimize-toggle": "Minimize window", "lock": "Lock screen", "wallpaper": "Random wallpaper",
-    "record": "Record screen", "volume": "Volume up"
+    "record": "Record screen", "volume": "Volume up", "shot": "Screenshot"
 };
 
 var APPS = {

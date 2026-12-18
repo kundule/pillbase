@@ -140,7 +140,8 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
 | `Super` + `J` | flip the split |
 | `Super` + `T` | toggle floating |
 | `Super` + `L` | lock |
-| `Print` | rishot |
+| `Super` + `Home` / `Super` + `Shift` + `Home` | rishot: screenshot a region or window / a monitor and annotate it |
+| `Super` + `Ctrl` + `Home` / `Super` + `Ctrl` + `Shift` + `Home` | quick screenshot of a region or window / a monitor, then Copy text (OCR) or Pin it |
 | `Right Alt` (hold) | dictation; tap twice to lock it on |
 
 ## Credits
