@@ -8,13 +8,15 @@ touches: the patched wallpaper engine and the Steam Workshop helper. Settings > 
   pillbase-pkgs.py run <key>      the update itself (what start detaches): pull, build, install
 
 An update pulls the package repo into ~/.local/share/pillbase-pkgs/<repo>, builds it as the user
-with makepkg, installs it through pkexec (one password prompt), and for the engine restarts the
-live wallpapers so they run the new build. Its progress is written to
+with makepkg, installs it through pkexec (one password prompt, plus one if build tools are missing),
+and for the engine restarts the live wallpapers so they run the new build. Its progress is written to
 ~/.local/state/ricelin/pkg-update.json, which the page watches, so closing Settings never stops it.
 """
 
 import json
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -172,6 +174,22 @@ def fail(msg):
     return 1
 
 
+def missing_deps(d):
+    """
+    Repo packages the PKGBUILD in d needs that are not installed, build tools included. They can
+    vanish after the installer pulled them: an orphan cleanup removes cmake, since only builds use it.
+    A dependency whose command is already on PATH (cargo from rustup) counts as installed.
+    """
+    r = subprocess.run(["makepkg", "--printsrcinfo"], cwd=d, capture_output=True, text=True, check=False)
+    deps = [l.split(" = ", 1)[1].strip() for l in r.stdout.splitlines()
+            if l.strip().startswith(("depends = ", "makedepends = "))]
+    if not deps:
+        return []
+    r = subprocess.run(["pacman", "-T", *deps], capture_output=True, text=True, check=False)
+    names = [re.split(r"[<>=]", x, maxsplit=1)[0] for x in r.stdout.split()]
+    return [n for n in names if not shutil.which(n)]
+
+
 def restart_wallpapers():
     """Stop the running engines by pid, then let wallpaper.sh start them again with the new binary."""
     pids = subprocess.run(["pgrep", "-f", r"^\./linux-wallpaperengine"], capture_output=True, text=True,
@@ -202,9 +220,16 @@ def run(key):
         return fail("couldn't download the package repo: " + last_log_line())
 
     write_status(phase="building")
-    # --nodeps: installing dependencies needs sudo, which a background job has no terminal for, and
-    # pacman cannot see tools from outside it (cargo from rustup). The installer pulled the
-    # dependencies already; a tool that is really missing fails the build with its own message.
+    missing = missing_deps(d)
+    if missing:
+        # installed as explicit packages, so the next orphan cleanup leaves them alone
+        rc = step(["pkexec", "pacman", "-S", "--needed", "--noconfirm", *missing])
+        if rc in (126, 127):
+            return fail("the password prompt was cancelled; the build needs " + ", ".join(missing))
+        if rc != 0:
+            return fail(f"couldn't install {', '.join(missing)}, which the build needs: " + last_log_line())
+    # --nodeps: makepkg would install dependencies with sudo, which a background job has no terminal
+    # for, and pacman cannot see tools from outside it (cargo from rustup). Handled just above.
     jobs = str(build_jobs())
     env = dict(os.environ, MAKEFLAGS=f"-j{jobs}", CMAKE_BUILD_PARALLEL_LEVEL=jobs)
     rc = step(["makepkg", "-f", "--noconfirm", "--nodeps"], cwd=d, env=env)
