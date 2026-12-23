@@ -343,8 +343,31 @@ AppPage {
 
             AppToggle {
                 s: page.s
-                checked: Flags.pillAutoHide
-                onToggled: (on) => Flags.pillAutoHide = on
+                checked: Screens.anyHide
+                onToggled: (on) => Screens.setAllHide(on)
+            }
+        }
+
+        Column {
+            width: parent.width
+            visible: Flags.pillAutoHide && Screens.hasSecond
+
+            Repeater {
+                model: Screens.names
+
+                AppRow {
+                    id: hideRow
+                    required property string modelData
+                    label: modelData === Screens.main ? modelData + " (main)" : modelData
+                    sub: "Auto-hide the pill on this monitor"
+                    key: "pill.hideOn." + modelData
+
+                    AppToggle {
+                        s: page.s
+                        checked: Flags.pillAutoHide && Flags.pillHideSkip.indexOf(hideRow.modelData) < 0
+                        onToggled: (on) => Screens.setHide(hideRow.modelData, on)
+                    }
+                }
             }
         }
 

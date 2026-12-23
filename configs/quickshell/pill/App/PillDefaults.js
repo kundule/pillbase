@@ -108,7 +108,7 @@ var modules = [
     { id: "wifi", label: "Wi-Fi", icon: "wifi", note: "" },
     { id: "bt", label: "Bluetooth", icon: "bluetooth", note: "" },
     { id: "tailscale", label: "Tailscale", icon: "mesh", note: "Click for exit nodes; right-click toggles the exit node" },
-    { id: "autohide", label: "Auto-hide", icon: "minimize", note: "Click to turn pill auto-hide on or off" },
+    { id: "autohide", label: "Auto-hide", icon: "minimize", note: "Click to pick which pills hide (one screen: turns it on or off); right-click turns them all on or off" },
     { id: "inbox", label: "Notifications", icon: "inbox", note: "" },
     { id: "mixer", label: "Mixer", icon: "mixer", note: "" },
     { id: "sound", label: "Sound", icon: "music", note: "" },

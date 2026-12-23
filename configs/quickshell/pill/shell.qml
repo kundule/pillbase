@@ -215,8 +215,10 @@ ShellRoot {
             }
         }
         function gameMode(mon: string): void { Flags.gameMode = !Flags.gameMode; }
-        /** Turns pill auto-hide on or off. */
-        function autoHide(): void { Flags.pillAutoHide = !Flags.pillAutoHide; }
+        /** Turns pill auto-hide on or off, keeping which pills hide. */
+        function autoHide(): void { Screens.toggleHide(); }
+        /** Turns auto-hide on or off for one output's pill. */
+        function autoHideOn(mon: string): void { Screens.setHide(mon, !Screens.hidesOn(mon)); }
         function keepAwake(mon: string): void {
             Flags.keepAwake = !Flags.keepAwake;
             awakeNote.command = ["notify-send", "-a", "Ricelin", "-t", "2500",
@@ -225,6 +227,7 @@ ShellRoot {
             awakeNote.running = true;
         }
         function sysmon(mon: string): void { root.toggleSurface(mon, "sysmon"); }
+        function autoHideMenu(mon: string): void { root.toggleSurface(mon, "autohide"); }
         function clipboard(mon: string): void { root.toggleSurface(mon, "clipboard"); }
         function wallpaper(mon: string): void { root.toggleSurface(mon, "wallpaper"); }
         function liveWall(mon: string): void { root.toggleSurface(mon, "livewall"); }
@@ -326,18 +329,17 @@ ShellRoot {
                 || (pill.mode !== "rest" && !((pill.mode === "toast"
                         || (pill.mode === "osd" && (pill.osdKind === "track" || pill.osdKind === "battery")))
                     && idleCollapsed && !Flags.pillHideToasts))
+            /** Auto-hide applies here: the master is on and this screen is not in Flags.pillHideSkip. */
+            readonly property bool hideHere: Screens.hidesOn(modelData.name)
+            onHideHereChanged: if (!hideHere) idleCollapsed = false
             property bool idleCollapsed: false
             onPillBusyChanged: if (pillBusy) Qt.callLater(() => { if (overlay.pillBusy) overlay.idleCollapsed = false; })
             Timer {
                 interval: Math.max(1, Flags.pillHideDelay) * 1000
-                running: Flags.pillAutoHide && !overlay.pillBusy && !overlay.idleCollapsed
+                running: overlay.hideHere && !overlay.pillBusy && !overlay.idleCollapsed
                 onTriggered: overlay.idleCollapsed = true
             }
-            Connections {
-                target: Flags
-                function onPillAutoHideChanged() { if (!Flags.pillAutoHide) overlay.idleCollapsed = false; }
-            }
-            readonly property bool autoHidden: Flags.pillAutoHide && idleCollapsed && !summoned && !monFullscreen
+            readonly property bool autoHidden: hideHere && idleCollapsed && !summoned && !monFullscreen
             readonly property bool pillHidden: (monFullscreen && !summoned) || autoHidden
 
             /** The collapsed line: what stays lit while hidden, and the strip to hover to bring the pill back. */
@@ -399,9 +401,9 @@ ShellRoot {
                 readonly property real baseW: Math.max(pill.width, pill.targetW)
                 x: slot.x + pill.x + (pill.width - baseW) / 2
                 readonly property real top: slot.y + pill.y
-                y: Flags.pillAutoHide ? 0 : top
+                y: overlay.hideHere ? 0 : top
                 width: baseW + pill.inputPadRight
-                height: Math.max(pill.height, pill.targetH) + (Flags.pillAutoHide ? top : 0)
+                height: Math.max(pill.height, pill.targetH) + (overlay.hideHere ? top : 0)
             }
             Region {
                 id: fullRegion

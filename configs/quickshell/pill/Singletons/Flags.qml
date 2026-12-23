@@ -58,6 +58,8 @@ Singleton {
     property alias pillHideLine: adapter.pillHideLine
     property alias pillPixelShift: adapter.pillPixelShift
     property alias pillHideToasts: adapter.pillHideToasts
+    property alias pillHideOn: adapter.pillHideOn
+    property alias pillHideSkip: adapter.pillHideSkip
     property alias wallCycle: adapter.wallCycle
     property alias wallCycleMinutes: adapter.wallCycleMinutes
     property alias wallCyclePool: adapter.wallCyclePool
@@ -198,6 +200,10 @@ Singleton {
             property bool pillPixelShift: true
             /** While auto-hidden, a notification brings the pill back to show it. Off keeps it collapsed (notifications still land in the inbox). */
             property bool pillHideToasts: false
+            /** Legacy single-screen pick; Screens migrates it into pillHideSkip once and clears it. */
+            property string pillHideOn: ""
+            /** Output names that keep the pill showing while auto-hide is on; every other screen hides. See Screens.setHide. */
+            property var pillHideSkip: []
             /** Wallpaper cycling: every wallCycleMinutes, a random pick from wallCyclePool (paths as in the strip: images, videos, Wallpaper Engine project.json). wallCycleMode "each" gives every monitor its own pick, "same" one for all. */
             property bool wallCycle: false
             property real wallCycleMinutes: 30

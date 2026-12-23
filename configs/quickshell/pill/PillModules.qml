@@ -305,17 +305,18 @@ QtObject {
         }
     }
 
-    /** Pill auto-hide on/off: lit while on. */
+    /** Pill auto-hide: lit while any pill hides. With two screens a click opens the per-pill switches; right-click flips them all. */
     readonly property Component autohide: Component {
         HoverIcon {
             row: mods.row
             iconId: "autohide"
+            surface: "autohide"
             glyph: "minimize"
-            tint: Flags.pillAutoHide ? Theme.onGlow : Theme.iconDim
+            tint: Screens.anyHide ? Theme.onGlow : Theme.iconDim
             implicitWidth: 15 * mods.s
             implicitHeight: 15 * mods.s
-            leftAction: () => Flags.pillAutoHide = !Flags.pillAutoHide
-            onRightClicked: Flags.pillAutoHide = !Flags.pillAutoHide
+            leftAction: Screens.hasSecond ? null : () => Screens.toggleHide()
+            onRightClicked: Screens.toggleHide()
         }
     }
 
