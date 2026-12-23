@@ -4,7 +4,7 @@ import QtQuick
 import "Singletons"
 
 /**
- * Clipboard: filterable cliphist history; Enter copies, hover or Ctrl+X deletes a row, holding 掃 wipes everything.
+ * Clipboard: filterable cliphist history, images by the words in them, and saved screenshots when searching; Enter copies, hover or Ctrl+X deletes a row, holding 掃 wipes everything.
  */
 PillSurface {
     id: root
@@ -42,10 +42,31 @@ PillSurface {
         var out = [];
         for (var i = 0; i < all.length; i++) {
             var hay = (all[i].isImage ? all[i].label + " " + all[i].sizeLabel : all[i].preview).toLowerCase();
-            if (hay.indexOf(q) !== -1)
+            if (hay.indexOf(q) !== -1 || (all[i].isImage && hasWords(Cliphist.imageText[all[i].id], q)))
                 out.push(all[i]);
         }
-        return out;
+        return out.concat(Cliphist.shots.filter(f => f.label.toLowerCase().indexOf(q) !== -1 || hasWords(f.text, q)));
+    }
+
+    /** Every typed word somewhere in the image: OCR breaks lines and drops characters, so a phrase rarely matches whole. */
+    function hasWords(text, q) {
+        if (!text)
+            return false;
+        const t = text.toLowerCase();
+        return q.split(/\s+/).every(w => t.indexOf(w) !== -1);
+    }
+
+    /** What an image row says: the words around the match while searching, else its type and size. */
+    function imageLabel(entry) {
+        const text = entry.path ? entry.text : Cliphist.imageText[entry.id];
+        const q = root.query.trim().toLowerCase();
+        if (!q.length || !hasWords(text, q))
+            return entry.label;
+        const t = text.toLowerCase();
+        const whole = t.indexOf(q);
+        const at = whole !== -1 ? whole : t.indexOf(q.split(/\s+/)[0]);
+        const from = at > 12 ? text.lastIndexOf(" ", at - 8) + 1 : 0;
+        return (from > 0 ? "…" : "") + text.slice(from, from + 90);
     }
 
     /** Rows sit on one grid: a text row is one unit, an image row two, so the viewport always ends on a row edge. */
@@ -70,7 +91,7 @@ PillSurface {
     }
 
     function removeAt(index) {
-        if (index < 0 || index >= results.length)
+        if (index < 0 || index >= results.length || results[index].path)
             return;
         Cliphist.remove(results[index]);
     }
@@ -94,7 +115,7 @@ PillSurface {
         anchors.right: parent.right
         s: root.s
         kanji: "控"
-        placeholder: "Search clipboard"
+        placeholder: "Search clipboard and screenshots"
         counterText: root.results.length + " / " + Cliphist.count
         onTextChanged: {
             root.query = text;
@@ -219,6 +240,8 @@ PillSurface {
 
             readonly property var entry: root.results[index]
             readonly property bool selected: index === root.selectedIndex
+            /** A screenshot file rather than a history entry: it can be copied from here, never deleted. */
+            readonly property bool saved: entry !== undefined && entry.path !== undefined
 
             HoverHandler {
                 id: rowHover
@@ -288,7 +311,7 @@ PillSurface {
                     anchors.leftMargin: thumbTile.visible ? Theme.sp.m * root.s : 0
                     anchors.right: sizeTag.left
                     anchors.rightMargin: 8 * root.s
-                    text: row.entry === undefined ? "" : (row.entry.isImage ? row.entry.label : row.entry.preview)
+                    text: row.entry === undefined ? "" : (row.entry.isImage ? root.imageLabel(row.entry) : row.entry.preview)
                     color: row.entry !== undefined && row.entry.isImage
                         ? (row.selected ? Theme.subtle : Theme.textFaint)
                         : (row.selected ? Theme.cream : Theme.subtle)
@@ -324,7 +347,7 @@ PillSurface {
                         id: ret
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        opacity: row.selected && !rowHover.hovered ? 1 : 0
+                        opacity: row.selected && (!rowHover.hovered || row.saved) ? 1 : 0
                         text: "↵"
                         color: Theme.vermLit
                         font.family: Theme.font
@@ -340,7 +363,7 @@ PillSurface {
                         implicitHeight: 11 * root.s
                         width: implicitWidth
                         height: implicitHeight
-                        opacity: rowHover.hovered ? 1 : 0
+                        opacity: rowHover.hovered && !row.saved ? 1 : 0
                         name: "close"
                         stroke: 2
                         color: dismissArea.containsMouse ? Theme.vermLit : Theme.iconDim
@@ -350,7 +373,7 @@ PillSurface {
                             id: dismissArea
                             anchors.fill: parent
                             anchors.margins: -6 * root.s
-                            enabled: rowHover.hovered
+                            enabled: rowHover.hovered && !row.saved
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.removeAt(row.index)

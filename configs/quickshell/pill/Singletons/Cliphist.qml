@@ -29,7 +29,30 @@ Singleton {
         thumbProc.running = true;
     }
 
+    /** Words read out of the images by shot-index.py: by history id, and screenshots that are not in the history. */
+    property var imageText: ({})
+    property var shots: []
+
+    Process {
+        id: indexProc
+        command: ["python3", Quickshell.env("HOME") + "/.config/hypr/scripts/shot-index.py"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse(this.text);
+                    root.imageText = d.clip;
+                    root.shots = d.shots.map(f => ({ id: "", path: f.path, preview: "", isImage: true, label: f.name,
+                        text: f.text, sizeLabel: "saved", thumb: f.path }));
+                } catch (e) {}
+            }
+        }
+    }
+
     function copy(entry) {
+        if (entry.path) {
+            Quickshell.execDetached(["sh", "-c", 'wl-copy --type "$(file -b --mime-type -- "$1")" < "$1"', "_", entry.path]);
+            return;
+        }
         if (!/^\d+$/.test(String(entry.id)))
             return;
         Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | cliphist decode | wl-copy", "_", String(entry.id)]);
@@ -154,6 +177,7 @@ Singleton {
                 return;
             }
             root.retried = false;
+            indexProc.running = true;
             if (!root.loaded || collected.text !== root.lastList) {
                 root.lastList = collected.text;
                 root.applyList(collected.text);
