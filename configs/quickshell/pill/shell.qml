@@ -1,4 +1,6 @@
 //@ pragma UseQApplication
+//@ pragma Env QT_QPA_PLATFORMTHEME=
+//@ pragma IconTheme Papirus-Dark
 
 import QtQuick
 import QtQuick.Effects
