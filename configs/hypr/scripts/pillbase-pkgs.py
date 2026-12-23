@@ -9,7 +9,9 @@ touches: the patched wallpaper engine and the Steam Workshop helper. Settings > 
 
 An update pulls the package repo into ~/.local/share/pillbase-pkgs/<repo>, builds it as the user
 with makepkg, installs it through pkexec (one password prompt, plus one if build tools are missing),
-and for the engine restarts the live wallpapers so they run the new build. Its progress is written to
+and for the engine restarts the live wallpapers so they run the new build. "quickshell" can be started
+too: that rebuilds the distro's own version against the Qt installed now, for update-guard.py, and
+restarts the pill. Progress is written to
 ~/.local/state/ricelin/pkg-update.json, which the page watches, so closing Settings never stops it.
 """
 
@@ -38,6 +40,13 @@ PACKAGES = {
                "label": "Wallpaper engine"},
     "steam": {"repo": "pillbase-steam", "pkg": "ricelin-steam", "label": "Workshop helper"},
 }
+
+# Distro packages that only ever get rebuilt as they are, from Arch's own recipe.
+REBUILDS = {
+    "quickshell": {"pkg": "quickshell", "label": "Quickshell"},
+}
+JOBS = {**PACKAGES, **REBUILDS}
+ARCH_RECIPES = "https://gitlab.archlinux.org/archlinux/packaging/packages"
 
 ACTIVE = ("pulling", "building", "installing", "restarting")
 
@@ -133,13 +142,13 @@ def check():
 
 
 def start(key):
-    if key not in PACKAGES:
+    if key not in JOBS:
         return {"ok": False, "error": f"unknown package {key}"}
     if running():
         return {"ok": False, "error": "an update is already running"}
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     LOG.write_text("")
-    write_status(key=key, label=PACKAGES[key]["label"], phase="pulling", error="", pid=0,
+    write_status(key=key, label=JOBS[key]["label"], phase="pulling", error="", pid=0,
                  started=time.time(), finished=0, log=str(LOG))
     proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", key],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -190,6 +199,38 @@ def missing_deps(d):
     return [n for n in names if not shutil.which(n)]
 
 
+def rebuild_pkgrel(ver, repo_rel, installed):
+    """
+    The pkgrel for a local rebuild of ver: one minor step above both the repo's and the installed build
+    (2 -> 2.1), so a system update doesn't put the broken build back, while the distro's own next
+    rebuild (3) still replaces it.
+    """
+    rel = repo_rel
+    iver, _, irel = installed.rpartition("-")
+    if iver == ver and irel and newer(irel, rel):
+        rel = irel
+    major, _, minor = rel.partition(".")
+    return f"{major}.{int(minor or 0) + 1}"
+
+
+def fetch_recipe(pkg, d):
+    """Arch's PKGBUILD for the version in the repos, saved in d with the pkgrel raised. Raises when it can't."""
+    env = dict(os.environ, LC_ALL="C")
+    r = subprocess.run(["pacman", "-Si", pkg], capture_output=True, text=True, check=False, env=env)
+    m = re.search(r"^Version\s*:\s*(?:\d+:)?(\S+)-([\d.]+)$", r.stdout, re.M)
+    if not m:
+        raise ValueError(f"{pkg} is not in the package repos")
+    ver, rel = m.groups()
+    url = f"{ARCH_RECIPES}/{pkg}/-/raw/{ver}-{rel.split('.')[0]}/PKGBUILD"
+    with urllib.request.urlopen(url, timeout=20) as resp:
+        text = resp.read().decode("utf-8")
+    text, n = re.subn(r"^pkgrel=.*$", "pkgrel=" + rebuild_pkgrel(ver, rel, installed_version(pkg)), text, flags=re.M)
+    if n != 1 or f"pkgver={ver}\n" not in text:
+        raise ValueError(f"Arch's recipe for {pkg} looks different than expected")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "PKGBUILD").write_text(text)
+
+
 def restart_wallpapers():
     """Stop the running engines by pid, then let wallpaper.sh start them again with the new binary."""
     pids = subprocess.run(["pgrep", "-f", r"^\./linux-wallpaperengine"], capture_output=True, text=True,
@@ -208,16 +249,22 @@ def restart_wallpapers():
 
 
 def run(key):
-    p = PACKAGES[key]
+    p = JOBS[key]
     write_status(pid=os.getpid())
-    d = PKG_DIR / p["repo"]
+    d = PKG_DIR / p.get("repo", key)
     PKG_DIR.mkdir(parents=True, exist_ok=True)
-    if (d / ".git").is_dir():
-        rc = step(["git", "-C", str(d), "pull", "--ff-only"])
+    if key in REBUILDS:
+        try:
+            fetch_recipe(p["pkg"], d)
+        except (OSError, ValueError) as exc:
+            return fail(f"couldn't get the build recipe: {exc}")
     else:
-        rc = step(["git", "clone", f"{PKG_BASE}/{p['repo']}.git", str(d)])
-    if rc != 0:
-        return fail("couldn't download the package repo: " + last_log_line())
+        if (d / ".git").is_dir():
+            rc = step(["git", "-C", str(d), "pull", "--ff-only"])
+        else:
+            rc = step(["git", "clone", f"{PKG_BASE}/{p['repo']}.git", str(d)])
+        if rc != 0:
+            return fail("couldn't download the package repo: " + last_log_line())
 
     write_status(phase="building")
     missing = missing_deps(d)
@@ -232,7 +279,9 @@ def run(key):
     # for, and pacman cannot see tools from outside it (cargo from rustup). Handled just above.
     jobs = str(build_jobs())
     env = dict(os.environ, MAKEFLAGS=f"-j{jobs}", CMAKE_BUILD_PARALLEL_LEVEL=jobs)
-    rc = step(["makepkg", "-f", "--noconfirm", "--nodeps"], cwd=d, env=env)
+    # a rebuild must not reuse objects compiled against the old Qt
+    clean = ["--cleanbuild"] if key in REBUILDS else []
+    rc = step(["makepkg", "-f", "--noconfirm", "--nodeps", *clean], cwd=d, env=env)
     if rc != 0:
         return fail("the build failed: " + last_log_line())
     files = subprocess.run(["makepkg", "--packagelist"], cwd=d, capture_output=True, text=True,
@@ -251,6 +300,10 @@ def run(key):
     if key == "engine":
         write_status(phase="restarting")
         restart_wallpapers()
+    elif key == "quickshell":
+        # only the pill: the lock may be holding the screen, and it moves over at the next login
+        write_status(phase="restarting")
+        step(["sh", str(HOME / ".config" / "hypr" / "scripts" / "ricelin"), "restart", "pill"])
     write_status(phase="done", error="", version=installed_version(p["pkg"]), finished=time.time())
     return 0
 
@@ -262,12 +315,12 @@ def main(argv):
     if len(argv) >= 3 and argv[1] == "start":
         print(json.dumps(start(argv[2])))
         return 0
-    if len(argv) >= 3 and argv[1] == "run" and argv[2] in PACKAGES:
+    if len(argv) >= 3 and argv[1] == "run" and argv[2] in JOBS:
         try:
             return run(argv[2])
         except Exception as exc:
             return fail(f"unexpected error: {exc}")
-    print("usage: pillbase-pkgs.py check | start <engine|steam> | run <engine|steam>", file=sys.stderr)
+    print("usage: pillbase-pkgs.py check | start <engine|steam|quickshell> | run <engine|steam|quickshell>", file=sys.stderr)
     return 2
 
 

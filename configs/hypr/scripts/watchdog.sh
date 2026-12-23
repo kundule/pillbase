@@ -6,7 +6,9 @@ ref="$run/ricelin-$name-check"
 exec 9>"$run/${name}-${HYPRLAND_INSTANCE_SIGNATURE}-watchdog.lock"
 flock -n 9 || exit 0
 
+quick=0
 while :; do
+    began=$(date +%s)
     qs -c "$name" 9>&- >/dev/null 2>&1 &
     pid=$!
     # A shell whose heartbeat stops twice in a row is hung (two misses ride out a suspend); kill it so it can never hold the screen.
@@ -27,5 +29,8 @@ while :; do
     done
     wait "$pid"
     [ -S "$run/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ] || exit 0
+    # The pill dying at once over and over can't tell anyone itself; Hyprland's own notification can.
+    if [ $(($(date +%s) - began)) -lt 10 ]; then quick=$((quick + 1)); else quick=0; fi
+    [ "$name" = pill ] && [ "$quick" = 4 ] && python3 "$(dirname "$0")/update-guard.py" rescue 9>&- >/dev/null 2>&1 &
     sleep 1
 done

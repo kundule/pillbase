@@ -35,4 +35,5 @@ singleton WallCover WallCover.qml
 singleton Workshop Workshop.qml
 singleton Dictate Dictate.qml
 singleton GameModels GameModels.qml
+singleton UpdateGuard UpdateGuard.qml
 singleton PowerMode PowerMode.qml

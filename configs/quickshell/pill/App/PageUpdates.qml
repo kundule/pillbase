@@ -30,7 +30,7 @@ AppPage {
         return phase === "pulling" ? "Downloading the recipe…"
             : phase === "building" ? "Building, this takes a while. You can close Settings."
             : phase === "installing" ? "Installing, answer the password prompt"
-            : phase === "restarting" ? "Restarting the live wallpapers…"
+            : phase === "restarting" ? (page.pkgJob.key === "quickshell" ? "Restarting the pill…" : "Restarting the live wallpapers…")
             : "";
     }
 
@@ -48,6 +48,17 @@ AppPage {
         if (row.update)
             return row.installed + " → " + row.latest + " available";
         return "Up to date, " + row.installed;
+    }
+
+    /** Key of a rebuild started from the system check, which sends its own notification, so no toast on top. */
+    property string guardKey: ""
+
+    function guardSub(p) {
+        if (p.fix.length > 0 && page.pkgJob.key === p.fix && page.pkgBusy)
+            return page.pkgPhaseText(page.pkgJob.phase);
+        if (p.fix.length > 0 && page.pkgJob.key === p.fix && page.pkgJob.phase === "failed")
+            return "Rebuild failed: " + (page.pkgJob.error || "see the log");
+        return p.detail;
     }
 
     function startPkgCheck() {
@@ -411,7 +422,9 @@ AppPage {
             }
             const now = page.pkgJob.phase || "";
             if (now !== was && (now === "done" || now === "failed") && was.length > 0) {
-                if (now === "done")
+                if (page.pkgJob.key === page.guardKey)
+                    page.guardKey = "";
+                else if (now === "done")
                     App.toast((page.pkgJob.label || "Package") + " updated");
                 else
                     App.toast((page.pkgJob.label || "Package") + " update failed", "error");
@@ -487,11 +500,10 @@ AppPage {
         onTriggered: restartProc.running = true
     }
 
-    /** setsid lets the relaunch outlive the instance it kills; it only spawns one when no watchdog will. */
+    /** setsid lets the relaunch outlive the instance it ends. */
     Process {
         id: restartProc
-        command: ["setsid", "sh", "-c",
-            "qs -c pill kill; sleep 0.4; pgrep -f 'watchdog[.]sh pill' >/dev/null || qs -c pill -d"]
+        command: ["setsid", "-f", "sh", Quickshell.env("HOME") + "/.config/hypr/scripts/ricelin", "restart", "pill"]
     }
 
     /** One-shot marker the restarted shell toasts; the body rides as a positional arg so the shell never re-parses it. */
@@ -680,6 +692,59 @@ AppPage {
                             : page.pkgJob.key === modelData.key && page.pkgJob.phase === "failed" ? "Try again"
                             : "Update"
                         onClicked: page.startPkgUpdate(modelData.key)
+                    }
+                }
+            }
+        }
+    }
+
+    AppGroup {
+        title: "System check"
+        hint: "Runs after every system update and looks for anything it broke"
+
+        AppRow {
+            label: UpdateGuard.problems.length === 0 ? "No problems found"
+                : UpdateGuard.problems.length + " problem" + (UpdateGuard.problems.length === 1 ? "" : "s") + " found"
+            sub: UpdateGuard.checkedAt > 0 ? "Checked " + Qt.formatDateTime(new Date(UpdateGuard.checkedAt),
+                "d MMM " + (Flags.time12h ? "h:mm AP" : "HH:mm")) : "Not checked yet"
+            key: "updates.guard"
+
+            AppButton {
+                enabled: !UpdateGuard.checking
+                text: UpdateGuard.checking ? "Checking…" : "Check now"
+                onClicked: UpdateGuard.check()
+            }
+        }
+
+        Repeater {
+            model: UpdateGuard.problems
+
+            delegate: AppRow {
+                id: guardRow
+                required property var modelData
+                readonly property bool mine: modelData.fix.length > 0 && page.pkgJob.key === modelData.fix
+                label: modelData.title
+                sub: page.guardSub(modelData)
+
+                Row {
+                    spacing: 8 * page.s
+
+                    AppButton {
+                        small: true
+                        visible: guardRow.mine && (page.pkgJob.phase === "failed" || page.pkgBusy)
+                        text: "Log"
+                        onClicked: Quickshell.execDetached(["xdg-open", page.pkgJob.log || ""])
+                    }
+                    AppButton {
+                        kind: "primary"
+                        visible: guardRow.modelData.fix.length > 0
+                        enabled: !page.pkgBusy
+                        text: guardRow.mine && page.pkgBusy ? "Rebuilding…"
+                            : guardRow.mine && page.pkgJob.phase === "failed" ? "Try again" : "Rebuild"
+                        onClicked: {
+                            page.guardKey = guardRow.modelData.fix;
+                            UpdateGuard.fix(guardRow.modelData.fix);
+                        }
                     }
                 }
             }

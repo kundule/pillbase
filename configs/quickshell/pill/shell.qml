@@ -115,6 +115,8 @@ ShellRoot {
     readonly property bool taildropListening: Taildrop.listening
     /** Same for unloading AI models when a game opens. */
     readonly property bool gameModelsWatching: GameModels.watching
+    /** Same for the check after system updates, which waits for pacman in the background. */
+    readonly property bool updateGuardWatching: UpdateGuard.watching
 
     /**
      * Settings surfaces open as pages of the settings window; an empty page keeps the window where it is, or starts on Pill.

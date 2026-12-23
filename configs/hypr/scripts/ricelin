@@ -14,10 +14,12 @@
 #   ricelin log     [pill|lock] [..]  follow the quickshell log (default: pill)
 #   ricelin update                    check, show changelog, apply, restart
 #   ricelin status                    what's running and the installed version
+#   ricelin doctor                    find what a system update broke, offer a rebuild
 
 SCRIPTS="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/scripts"
 ENGINE="$SCRIPTS/ricelin-update.py"
 WATCHDOG="$SCRIPTS/watchdog.sh"
+GUARD="$SCRIPTS/update-guard.py"
 SURFACES="pill lock"
 
 # The installer's Hanko skin: a vermilion edge marker, a quiet connector gutter
@@ -62,6 +64,7 @@ usage() {
     urow log     "[pill·lock]"     "follow the quickshell log"      "(pill)"
     urow update  ""                "check, then apply an update"     ""
     urow status  ""                "what's running and the version"  ""
+    urow doctor  ""                "find what a system update broke"  ""
     urow uninstall ""              "remove the configs, restore backups" ""
     gap
 }
@@ -78,6 +81,21 @@ targets() {
 
 is_up() { qs -c "$1" ipc show >/dev/null 2>&1; }
 wd_up() { pgrep -f "watchdog.sh $1" >/dev/null 2>&1; }
+
+# End a surface. `qs kill` in the middle of a config reload crashes Quickshell 0.3.2: it frees its Wayland
+# objects after closing the connection. SIGTERM skips that cleanup, so the pill's helper processes, which
+# would outlive it, are ended here. The lock keeps the clean way out, since it may be holding the screen.
+quit_surface() {
+    pid=""
+    [ "$1" = pill ] && pid=$(qs -c pill list 2>/dev/null | sed -n 's/^ *Process ID: \([0-9][0-9]*\)$/\1/p' | head -n 1)
+    if [ -z "$pid" ]; then
+        qs -c "$1" kill >/dev/null 2>&1
+        return
+    fi
+    kids=$(pgrep -P "$pid")
+    kill "$pid" 2>/dev/null
+    for kid in $kids; do kill "$kid" 2>/dev/null; done
+}
 
 # Launch a detached watchdog. A second one for the same surface hits the flock in
 # watchdog.sh and exits at once, so this is safe to call when one already runs.
@@ -114,14 +132,14 @@ cmd_start() {
 cmd_stop() {
     for s in $(targets "$1" all); do
         pkill -f "watchdog.sh $s" 2>/dev/null
-        qs -c "$s" kill >/dev/null 2>&1
+        quit_surface "$s"
         act stopped "$s"
     done
 }
 
 cmd_restart() {
     for s in $(targets "$1" pill); do
-        qs -c "$s" kill >/dev/null 2>&1
+        quit_surface "$s"
         sleep 0.4
         wd_up "$s" || start_wd "$s"
         act restarted "$s"
@@ -224,6 +242,37 @@ cmd_status() {
     gap
 }
 
+cmd_doctor() {
+    command -v python3 >/dev/null 2>&1 || die "python3 not found"
+    command -v jq >/dev/null 2>&1 || die "jq not found"
+    json=$(python3 "$GUARD" check) || die "the check failed"
+    if [ "$(printf '%s' "$json" | jq '.problems | length')" = 0 ]; then
+        act "no problems" "found"
+        return 0
+    fi
+    sec "problems found"
+    gap
+    printf '%s' "$json" | jq -r '.problems[] | .title + "\t" + .detail' | while IFS="$(printf '\t')" read -r title detail; do
+        row "${flame}·${rst} ${cream}${title}${rst}"
+        row "  ${dim}${detail}${rst}"
+    done
+    gap
+    for key in $(printf '%s' "$json" | jq -r '.problems[].fix | select(. != "")'); do
+        printf '  %s▌%s %srebuild %s now?%s %s[Y/n]%s ' "$verm" "$rst" "$cream" "$key" "$rst" "$dim" "$rst"
+        read -r ans || return 1
+        case "$ans" in
+            "" | y | Y | yes | YES) ;;
+            *) note "skipped"; continue ;;
+        esac
+        note "building, this takes a few minutes"
+        if python3 "$GUARD" fix "$key"; then
+            act rebuilt "$key"
+        else
+            note "$key isn't fixed, see ${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/pkg-update.log"
+        fi
+    done
+}
+
 cmd="$1"
 [ $# -gt 0 ] && shift
 case "$cmd" in
@@ -233,6 +282,7 @@ case "$cmd" in
     log) cmd_log "$@" ;;
     update) cmd_update ;;
     status) cmd_status ;;
+    doctor) cmd_doctor ;;
     uninstall) cmd_uninstall ;;
     "" | -h | --help | help) usage ;;
     *) die "unknown command '$cmd' (try: ricelin help)" ;;
