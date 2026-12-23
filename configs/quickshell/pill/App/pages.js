@@ -3,7 +3,7 @@
 var sections = [
     { title: "Pill", pages: ["pill", "appearance", "clock", "notifications", "presets"] },
     { title: "Desktop", pages: ["windows", "workspaces", "animation", "wallpaper"] },
-    { title: "Devices", pages: ["display", "input"] },
+    { title: "Devices", pages: ["connections", "display", "input"] },
     { title: "System", pages: ["users", "keybinds", "dictation", "idlelock", "recorder", "weather", "updates"] }
 ];
 
@@ -17,6 +17,7 @@ var pages = {
     workspaces: { name: "Workspaces",   kanji: "場", icon: "layers",     file: "PageWorkspaces.qml", preview: false, desc: "Special spaces, their keys and apps" },
     animation:  { name: "Animation",    kanji: "動", icon: "waves",      file: "PageAnimation.qml",  preview: false, desc: "Speed and the curve every window moves on" },
     wallpaper:  { name: "Wallpaper",    kanji: "映", icon: "play",       file: "PageWallpaper.qml",  preview: false, desc: "Pick, cycle, and live wallpaper sound and options" },
+    connections: { name: "Connections", kanji: "網", icon: "wifi",       file: "PageConnections.qml", preview: false, desc: "Wired, Wi-Fi, Bluetooth and Tailscale" },
     display:    { name: "Display",      kanji: "画", icon: "monitor",    file: "PageDisplay.qml",    preview: false, desc: "Arrange monitors, modes, rotation and HDR" },
     input:      { name: "Input",        kanji: "操", icon: "mouse",      file: "PageInput.qml",      preview: false, desc: "Pointer, keyboard and cursor" },
     users:      { name: "Users",        kanji: "人", icon: "users",      file: "PageUsers.qml",      preview: false, desc: "Your picture, name and password, and other accounts" },

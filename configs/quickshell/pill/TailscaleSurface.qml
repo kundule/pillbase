@@ -73,6 +73,27 @@ PillSurface {
                 font.letterSpacing: Theme.labelTracking * root.s
             }
 
+            Text {
+                anchors.right: sw.left
+                anchors.rightMargin: 12 * root.s
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Tailscale.up
+                text: "Send files"
+                color: sendArea.containsMouse ? Theme.cream : Theme.subtle
+                font.family: Theme.font
+                font.pixelSize: Theme.fs.meta * root.s
+                font.weight: Font.Medium
+
+                MouseArea {
+                    id: sendArea
+                    anchors.fill: parent
+                    anchors.margins: -5 * root.s
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.requestSurface("sendfile")
+                }
+            }
+
             Rectangle {
                 id: sw
                 anchors.right: parent.right

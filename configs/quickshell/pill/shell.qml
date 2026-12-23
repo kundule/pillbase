@@ -111,13 +111,15 @@ ShellRoot {
     readonly property bool wallCoverRunning: WallCover.enabled
     /** Same for the power profile, whose saver-on-unplug watcher has to run without the battery surface open. */
     readonly property bool powerModeRunning: PowerMode.available
+    /** Same for files sent over Tailscale: the listener has to run with every window closed. */
+    readonly property bool taildropListening: Taildrop.listening
 
     /**
      * Settings surfaces open as pages of the settings window; an empty page keeps the window where it is, or starts on Pill.
      */
     readonly property var appRoutes: ({
         settings: "", appearance: "appearance", fontpicker: "appearance", look: "windows",
-        display: "display", input: "input", animation: "animation", keybinds: "keybinds",
+        connections: "connections", sendfile: "connections:Tailscale", display: "display", input: "input", animation: "animation", keybinds: "keybinds",
         workspaces: "workspaces", stash: "workspaces", spaceapps: "workspaces",
         idlelock: "idlelock", users: "users", updates: "updates", weather: "weather", dictation: "dictation", vocab: "dictation:Vocabulary", livewall: "wallpaper:Live", wallcycle: "wallpaper:Cycling", wallpick: "wallpaper:Pick", workshop: "wallpaper:Workshop"
     })
@@ -195,6 +197,8 @@ ShellRoot {
         function battery(mon: string): void { root.toggleSurface(mon, "battery"); }
         function settings(mon: string): void { root.toggleSurface(mon, "settings"); }
         function keybinds(mon: string): void { root.toggleSurface(mon, "keybinds"); }
+        /** Settings on the Connections page; `tab` is Network, Bluetooth, Tailscale or empty. */
+        function connections(tab: string): void { root.openApp(tab.length > 0 ? "connections:" + tab : "connections"); }
         function recorder(mon: string): void { root.toggleSurface(mon, "recorder"); }
 
         /**

@@ -1,7 +1,23 @@
 .pragma library
 
-/** Search rows for users, notifications, windows, workspaces, animation, display, input, keybinds, idlelock, recorder, weather and updates, shaped like searchIndex.js entries. */
+/** Search rows for connections, users, notifications, windows, workspaces, animation, display, input, keybinds, idlelock, recorder, weather and updates, shaped like searchIndex.js entries. */
 var entries = [
+    { page: "connections", tab: "Network", group: "Wired", label: "Wired connection", sub: "Ethernet on or off", keywords: "ethernet lan cable network internet", key: "conn.wired", advanced: false },
+    { page: "connections", tab: "Network", group: "Wi-Fi", label: "Wi-Fi", sub: "Turn Wi-Fi on or off", keywords: "wifi wireless wlan internet network radio", key: "conn.wifi", advanced: false },
+    { page: "connections", tab: "Network", group: "Saved Wi-Fi networks", label: "Saved Wi-Fi networks", sub: "Forget a network or stop joining it by itself", keywords: "wifi forget remove autoconnect auto connect known", key: "conn.saved", advanced: false },
+    { page: "connections", tab: "Network", group: "Details", label: "IP address", sub: "Address, router, DNS and hardware address", keywords: "ip address mac gateway router dns hardware", key: "conn.details", advanced: false },
+    { page: "connections", tab: "Bluetooth", group: "", label: "Bluetooth", sub: "Turn Bluetooth on or off", keywords: "bt wireless headphones controller", key: "conn.bt", advanced: false },
+    { page: "connections", tab: "Bluetooth", group: "", label: "Visible to other devices", sub: "Lets a phone or another computer find this one", keywords: "bluetooth discoverable pairable visible", key: "conn.bt.visible", advanced: false },
+    { page: "connections", tab: "Bluetooth", group: "Add a device", label: "Pair a Bluetooth device", sub: "Scan for devices in pairing mode", keywords: "bluetooth pair add scan headphones controller mouse keyboard", key: "conn.bt.scan", advanced: false },
+    { page: "connections", tab: "Tailscale", group: "", label: "Tailscale", sub: "Connect or disconnect", keywords: "vpn tailnet mesh remote", key: "conn.ts", advanced: false },
+    { page: "connections", tab: "Tailscale", group: "Exit node", label: "Exit node", sub: "Send all traffic through another place", keywords: "vpn mullvad country location tailscale", key: "conn.ts.exit", advanced: false },
+    { page: "connections", tab: "Tailscale", group: "Exit node", label: "Keep the home network reachable", sub: "Local devices still work while an exit node is on", keywords: "lan access local printer tailscale exit node", key: "conn.ts.lan", advanced: false },
+    { page: "connections", tab: "Tailscale", group: "Send files", label: "Send files", sub: "Send files to your other machines over Tailscale", keywords: "taildrop localsend airdrop share transfer send file phone laptop", key: "conn.ts.send", advanced: false },
+    { page: "connections", tab: "Tailscale", group: "Send files", label: "Receive files", sub: "Save files sent to this computer in Downloads", keywords: "taildrop localsend airdrop receive incoming download file", key: "conn.ts.receive", advanced: false },
+    { page: "connections", tab: "Tailscale", group: "Options", label: "Use Tailscale DNS", sub: "Reach your machines by name", keywords: "magicdns dns names tailscale", key: "conn.ts.dns", advanced: false },
+    { page: "connections", tab: "Tailscale", group: "Options", label: "Use shared networks", sub: "Reach networks your other machines share", keywords: "subnet routes accept tailscale", key: "conn.ts.routes", advanced: false },
+    { page: "connections", tab: "Tailscale", group: "Options", label: "Block incoming connections", sub: "Others can't reach this computer", keywords: "shields up firewall incoming tailscale", key: "conn.ts.shields", advanced: false },
+
     { page: "users", tab: "", group: "Your account", label: "Picture", sub: "Shown on the login screen", keywords: "avatar photo face icon profile image", key: "users.picture", advanced: false },
     { page: "users", tab: "", group: "Your account", label: "Name", sub: "Your full name on the login screen", keywords: "full name real name display name rename", key: "users.name", advanced: false },
     { page: "users", tab: "", group: "Your account", label: "Password", sub: "Change your sign-in password", keywords: "password passwd change sign in login sudo", key: "users.password", advanced: false },
