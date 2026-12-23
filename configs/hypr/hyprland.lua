@@ -14,6 +14,7 @@ require("modules.binds")
 require("rishot")
 require("modules.window_rules")
 require("modules.spaces-apply")
+require("modules.stash-lock")
 require("modules.autostart")
 
 pcall(require, "modules.private")
