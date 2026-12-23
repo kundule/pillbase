@@ -328,6 +328,20 @@ def reconcile_protected(clone, config_root, manifest, head, apply, take):
     return rows, conflicts, sha_updates
 
 
+def write_order(config_root, rels):
+    """
+    Files the live config doesn't have yet first, hyprland.lua last. Hyprland reloads the moment a
+    file it watches changes, so a hyprland.lua written before a module it now requires puts a
+    "module not found" error on screen that stays until the next reload.
+    """
+    def rank(rel):
+        dest = deploy_dest(rel)
+        if dest is not None and Path(dest).as_posix() == "hypr/hyprland.lua":
+            return 2
+        return 0 if dest is not None and not (config_root / dest).exists() else 1
+    return sorted(rels, key=rank)
+
+
 def sync_code(clone, config_root, head, apply, synced=None):
     """
     Overwrite every tracked config file the installer deploys and that isn't
@@ -341,7 +355,7 @@ def sync_code(clone, config_root, head, apply, synced=None):
     """
     protected = set(PROTECTED)
     changed = False
-    for rel in tracked_config_files(clone, head):
+    for rel in write_order(config_root, tracked_config_files(clone, head)):
         dest = deploy_dest(rel)
         if rel in protected or dest is None:
             continue
