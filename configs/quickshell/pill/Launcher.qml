@@ -47,7 +47,9 @@ PillSurface {
             entry.execute();
             return;
         }
-        Quickshell.execDetached(["bash", root.guardScript, entry.name, entry.icon || "", entry.workingDirectory || ""].concat(entry.command));
+        // Terminal=true entries (cachy-update, htop...) need a tty, or sudo and TUIs fail with no window.
+        const cmd = entry.runInTerminal ? [Quickshell.env("TERMINAL") || "ghostty", "-e"].concat(entry.command) : entry.command;
+        Quickshell.execDetached(["bash", root.guardScript, entry.name, entry.icon || "", entry.workingDirectory || ""].concat(cmd));
     }
 
     function appimageSlug(entry) {
