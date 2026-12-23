@@ -15,7 +15,7 @@ var MEDIA_KEYS = {
 };
 
 var SURFACES = {
-    launcher: "Launcher", clipboard: "Clipboard", settings: "Open settings", wallpaper: "Wallpaper picker",
+    launcher: "Launcher", clipboard: "Clipboard", askai: "Ask AI about highlighted text", settings: "Open settings", wallpaper: "Wallpaper picker",
     gameMode: "Game mode", keybinds: "Keybinds", calendar: "Calendar", recorder: "Recorder", mixer: "Mixer"
 };
 

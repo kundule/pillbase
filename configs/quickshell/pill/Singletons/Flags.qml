@@ -110,6 +110,7 @@ Singleton {
     property alias osdTime: adapter.osdTime
     property alias notifSecs: adapter.notifSecs
     property alias notifMuted: adapter.notifMuted
+    property alias aiModel: adapter.aiModel
     property alias wsGenresOnly: adapter.wsGenresOnly
     property alias wsGenresHide: adapter.wsGenresHide
 
@@ -271,6 +272,8 @@ Singleton {
             property real notifSecs: 4
             /** App names whose notifications skip the pill and only land in the inbox. */
             property var notifMuted: []
+            /** Ollama model Ask AI uses; empty or uninstalled falls back to the smallest one. */
+            property string aiModel: ""
             /** Workshop genre filter (Wallpaper Engine's genre tags): results must carry every Only tag and none of the Hide tags. */
             property var wsGenresOnly: []
             property var wsGenresHide: []

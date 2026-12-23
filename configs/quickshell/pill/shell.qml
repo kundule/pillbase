@@ -237,6 +237,8 @@ ShellRoot {
         function sysmon(mon: string): void { root.toggleSurface(mon, "sysmon"); }
         function autoHideMenu(mon: string): void { root.toggleSurface(mon, "autohide"); }
         function clipboard(mon: string): void { root.toggleSurface(mon, "clipboard"); }
+        /** Ask AI about the text highlighted in the focused window. */
+        function askai(mon: string): void { root.toggleSurface(mon, "askai"); }
         function wallpaper(mon: string): void { root.toggleSurface(mon, "wallpaper"); }
         function liveWall(mon: string): void { root.toggleSurface(mon, "livewall"); }
         function wallCycle(mon: string): void { root.toggleSurface(mon, "wallcycle"); }

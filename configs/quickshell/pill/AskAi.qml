@@ -1,0 +1,274 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import "Singletons"
+
+/**
+ * Ask AI: acts on the text highlighted in the window below with a local model. 1 to 6 run an action while the field is
+ * empty, Enter runs a typed instruction or, once there is an answer, puts it in place of the highlighted text.
+ */
+PillSurface {
+    id: root
+
+    mTop: Theme.inset.top
+    mLeft: Theme.inset.side
+    mRight: Theme.inset.side
+    mBottom: Theme.inset.bottom
+
+    implicitHeight: col.implicitHeight
+
+    readonly property var acts: [
+        { key: "fix", label: "Fix" },
+        { key: "rewrite", label: "Rewrite" },
+        { key: "shorten", label: "Shorten" },
+        { key: "summarise", label: "Summarise" },
+        { key: "explain", label: "Explain" },
+        { key: "translate", label: "To English" }
+    ]
+    readonly property bool hasText: TextAi.source.length > 0
+    readonly property bool ready: !TextAi.busy && TextAi.result.length > 0 && TextAi.error.length === 0
+    /** Summaries and explanations are for reading; pasting over the text they came from would lose it. */
+    readonly property bool edits: hasText && TextAi.action !== "summarise" && TextAi.action !== "explain"
+    readonly property string preview: TextAi.source.replace(/\s+/g, " ").trim()
+
+    ameForm: "off"
+
+    function accept() {
+        const t = field.text.trim();
+        if (t.length > 0) {
+            TextAi.start("custom", t);
+            field.text = "";
+        } else if (ready) {
+            edits ? replace() : copy();
+        }
+    }
+
+    function replace() {
+        TextAi.replace();
+        root.requestClose();
+    }
+
+    function copy() {
+        TextAi.copy();
+        root.requestClose();
+    }
+
+    onActiveChanged: {
+        if (active) {
+            field.text = "";
+            TextAi.open();
+            Qt.callLater(() => field.input.forceActiveFocus());
+        } else {
+            TextAi.stop();
+        }
+    }
+
+    Column {
+        id: col
+        width: root.width
+        spacing: Theme.sp.m * root.s
+
+        Item {
+            width: parent.width
+            height: head.height
+
+            SurfaceHeader {
+                id: head
+                s: root.s
+                glyph: "文"
+                title: "Ask AI"
+            }
+
+            Text {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, parent.width * 0.6)
+                elide: Text.ElideRight
+                text: TextAi.model
+                color: modelArea.containsMouse && TextAi.models.length > 1 ? Theme.cream : Theme.textFaint
+                font.family: Theme.font
+                font.pixelSize: Theme.fs.meta * root.s
+
+                Tooltip {
+                    s: root.s
+                    placement: "below"
+                    title: "Switch model"
+                    show: modelArea.containsMouse && TextAi.models.length > 1
+                }
+
+                MouseArea {
+                    id: modelArea
+                    anchors.fill: parent
+                    anchors.margins: -5 * root.s
+                    enabled: !TextAi.busy
+                    hoverEnabled: true
+                    cursorShape: TextAi.models.length > 1 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: TextAi.nextModel()
+                }
+            }
+        }
+
+        Text {
+            width: parent.width - (root.hasText ? 24 * root.s : 0)
+            text: TextAi.loading ? "Reading the highlighted text…"
+                : root.hasText ? root.preview : "Nothing is highlighted. Ask a question, or highlight text and open this again."
+            color: root.hasText ? Theme.subtle : Theme.textFaint
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            font.family: Theme.font
+            font.pixelSize: Theme.fs.meta * root.s
+
+            GlyphIcon {
+                visible: root.hasText
+                x: col.width - width
+                width: 11 * root.s
+                height: width
+                name: "close"
+                stroke: 2
+                color: dropArea.containsMouse ? Theme.vermLit : Theme.iconDim
+
+                Tooltip {
+                    s: root.s
+                    placement: "below"
+                    title: "Ask without this text"
+                    show: dropArea.containsMouse
+                }
+
+                MouseArea {
+                    id: dropArea
+                    anchors.fill: parent
+                    anchors.margins: -6 * root.s
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        TextAi.dropSource();
+                        field.input.forceActiveFocus();
+                    }
+                }
+            }
+        }
+
+        Flow {
+            width: parent.width
+            visible: root.hasText
+            spacing: Theme.sp.xs * root.s
+
+            Repeater {
+                model: root.acts
+
+                Button {
+                    required property var modelData
+                    required property int index
+                    s: root.s
+                    text: (index + 1) + "  " + modelData.label
+                    lit: TextAi.action === modelData.key
+                    enabled: !TextAi.busy && TextAi.model.length > 0
+                    onClicked: TextAi.start(modelData.key)
+                }
+            }
+        }
+
+        SearchField {
+            id: field
+            width: parent.width
+            s: root.s
+            fontSize: Theme.fs.body
+            showCursor: true
+            restOpacity: 0.4
+            catchEscape: false
+            placeholder: root.hasText ? "Or say what to do with it" : "Ask anything"
+            onAccepted: root.accept()
+            onKeyPressed: (e) => {
+                const n = e.key - Qt.Key_1;
+                if (field.text.length === 0 && root.hasText && n >= 0 && n < root.acts.length && !(e.modifiers & ~Qt.KeypadModifier)) {
+                    TextAi.start(root.acts[n].key);
+                    e.accepted = true;
+                } else if (e.key === Qt.Key_C && (e.modifiers & Qt.ControlModifier) && root.ready && field.input.selectedText.length === 0) {
+                    root.copy();
+                    e.accepted = true;
+                }
+            }
+        }
+
+        Text {
+            width: parent.width
+            visible: text.length > 0
+            text: TextAi.error.length > 0 ? TextAi.error
+                : TextAi.busy && TextAi.result.length === 0 ? "Thinking… the first answer takes a few seconds while the model loads" : ""
+            color: TextAi.error.length > 0 ? Theme.danger : Theme.textFaint
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            font.family: Theme.font
+            font.pixelSize: Theme.fs.meta * root.s
+        }
+
+        Item {
+            width: parent.width
+            visible: TextAi.result.length > 0
+            height: Math.min(answer.implicitHeight, 260 * root.s)
+
+            Flickable {
+                id: flick
+                anchors.fill: parent
+                contentHeight: answer.implicitHeight
+                clip: true
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+
+                Text {
+                    id: answer
+                    width: flick.width
+                    text: TextAi.result
+                    color: Theme.cream
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    lineHeight: 1.15
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fs.body * root.s
+                }
+            }
+
+            WheelScroller {
+                anchors.fill: parent
+                s: root.s
+                flick: flick
+            }
+        }
+
+        Row {
+            visible: root.ready || TextAi.busy
+            spacing: Theme.sp.s * root.s
+
+            Button {
+                s: root.s
+                visible: root.ready && root.edits
+                kind: "primary"
+                text: "Replace  ↵"
+                onClicked: root.replace()
+            }
+            Button {
+                s: root.s
+                visible: root.ready
+                kind: root.edits ? "secondary" : "primary"
+                text: root.edits ? "Copy" : "Copy  ↵"
+                onClicked: root.copy()
+            }
+            Button {
+                s: root.s
+                visible: root.ready
+                kind: "ghost"
+                text: "Try again"
+                onClicked: TextAi.again()
+            }
+            Button {
+                s: root.s
+                visible: TextAi.busy
+                kind: "ghost"
+                text: "Stop"
+                onClicked: TextAi.stop()
+            }
+        }
+    }
+}

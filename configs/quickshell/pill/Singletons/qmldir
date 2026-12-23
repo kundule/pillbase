@@ -36,4 +36,5 @@ singleton Workshop Workshop.qml
 singleton Dictate Dictate.qml
 singleton GameModels GameModels.qml
 singleton UpdateGuard UpdateGuard.qml
+singleton TextAi TextAi.qml
 singleton PowerMode PowerMode.qml

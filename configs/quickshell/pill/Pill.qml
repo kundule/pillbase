@@ -102,6 +102,7 @@ Item {
         calendar:   { file: "Calendar.qml", size: it => Qt.size((it.implicitWidth > 0 ? it.implicitWidth : 282 * s) + 36 * s, it.implicitHeight + 32 * s) },
         launcher:   { file: "Launcher.qml", size: () => Qt.size(360 * s, 332 * s) },
         clipboard:  { file: "Clipboard.qml", size: () => Qt.size(360 * s, 332 * s) },
+        askai:      { file: "AskAi.qml", w: 512 },
         wallpaper:  { file: "Wallpaper.qml", size: () => Qt.size(720 * s, 172 * s), noAme: true },
         power:      { file: "Power.qml", size: () => Qt.size(330 * s, 150 * s) },
         media:      { file: "Media.qml", size: () => Qt.size((Players.pickable.length > 1 ? 460 : 390) * s, 150 * s), warm: true },
