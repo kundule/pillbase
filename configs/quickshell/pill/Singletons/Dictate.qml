@@ -245,6 +245,14 @@ Singleton {
     /** Last thing typed, for anything that wants to show it. */
     property string lastText: ""
 
+    /** Gives the graphics memory back now; the next press of the key loads the model again. */
+    function unloadModel() {
+        if (root.ready)
+            root.send({
+                cmd: "unload"
+            });
+    }
+
     function send(obj) {
         if (svc.running)
             svc.write(JSON.stringify(obj) + "\n");

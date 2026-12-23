@@ -113,6 +113,8 @@ ShellRoot {
     readonly property bool powerModeRunning: PowerMode.available
     /** Same for files sent over Tailscale: the listener has to run with every window closed. */
     readonly property bool taildropListening: Taildrop.listening
+    /** Same for unloading AI models when a game opens. */
+    readonly property bool gameModelsWatching: GameModels.watching
 
     /**
      * Settings surfaces open as pages of the settings window; an empty page keeps the window where it is, or starts on Pill.

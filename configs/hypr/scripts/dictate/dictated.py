@@ -1416,6 +1416,9 @@ def main():
                 emit(event="error", msg="mic unavailable: %s" % err)
         elif cmd == "reload":
             load_vocab(force=True)
+        elif cmd == "unload":   # a game started; "Keep model loaded" in the tray wins
+            if hasattr(engine, "unload") and not engine.keep:
+                engine.unload()
         elif cmd == "cancel":
             if stream:
                 stream.cancel()
