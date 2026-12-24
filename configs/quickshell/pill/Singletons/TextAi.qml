@@ -42,6 +42,8 @@ Singleton {
     property string confirm: ""
     property double confirmAt: 0
     property string manual: ""
+    /** Things found that fit equally well, for the user to choose from: {name, by, kind}. */
+    property var picks: []
     property string why: ""
     property bool launched: false
     /** Earlier questions since the surface opened, so "open the second one" works. */
@@ -75,6 +77,7 @@ Singleton {
         instruction = "";
         steps = [];
         confirm = "";
+        picks = [];
         manual = "";
         why = "";
         launched = false;
@@ -139,6 +142,7 @@ Singleton {
 
     function stop() {
         confirm = "";
+        picks = [];
         runProc.running = false;
     }
 
@@ -176,6 +180,20 @@ Singleton {
         confirm = "";
         why = "";
         runProc.write(JSON.stringify({ ok: ok }) + "\n");
+    }
+
+    /** The one chosen from the list on screen; -1 for none of them. */
+    function pick(n) {
+        if (picks.length === 0 || n >= picks.length)
+            return;
+        picks = [];
+        runProc.write(JSON.stringify({ pick: n }) + "\n");
+    }
+
+    /** Words instead of a choice, such as "the live one". */
+    function pickByText(text) {
+        picks = [];
+        runProc.write(JSON.stringify({ text: text }) + "\n");
     }
 
     function copy() {
@@ -228,6 +246,8 @@ Singleton {
             why = d.why || "";
             confirmAt = Date.now();
             confirm = d.confirm;
+        } else if (d.pick) {
+            picks = d.pick;
         } else if (d.manual) {
             why = d.why || "";
             manual = d.manual;
@@ -300,7 +320,10 @@ Singleton {
         command: agent ? ["python3", root.scripts + "askagent.py", "run"] : ["python3", root.script, "run"]
         onStarted: write(JSON.stringify({ action: root.action, instruction: root.instruction, text: root.source, model: root.model,
             image: root.image, history: root.history, urls: root.urls }) + "\n")
-        onExited: root.confirm = ""
+        onExited: {
+            root.confirm = "";
+            root.picks = [];
+        }
         stdout: SplitParser {
             onRead: (line) => {
                 let d = null;

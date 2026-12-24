@@ -7,6 +7,7 @@ Ask AI's agent: a local Ollama model with a short list of things it may do. The 
                          {t} {reset}         a piece of the answer; the pieces so far were not the answer
                          {timer} {launch}    for the pill to do: start a countdown, start a desktop entry
                          {confirm}           a command waiting for a yes: answer with a line {"ok": true} or {"ok": false}
+                         {pick}              things to choose from: answer with {"pick": index}, {"pick": -1} or {"text": "..."}
                          {manual}            a command the user can only run themselves
                          {done, urls} or {error}
   askagent.py claude   one JSON request line on stdin {instruction, text, answer, image}: opens Claude Code on it
@@ -19,6 +20,7 @@ What keeps it safe is this file, never the model or its prompt, since a log or a
 """
 
 import datetime
+import difflib
 import html.parser
 import ipaddress
 import json
@@ -32,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -73,7 +76,7 @@ TOOLS = [
          "and the programs using the most. For any question about usage, load, heat, free space or why it is slow."),
     tool("open_app", "Open an installed program.", ["name"], name="program name"),
     tool("play_music", "Find an album, song, artist or playlist on Spotify and play it. Starts Spotify by itself, so don't open it first.",
-         ["what"], what="name as the user said it, with the artist if they named one", kind="album, song, artist or playlist, only if the user said which"),
+         ["what"], what="name of the music, without the artist; correct an obvious misspelling", artist="only if the user named one", kind="album, song, artist or playlist, only if the user said which"),
     tool("music_control", "Pause or resume the music, skip to the next song, go back a song, or tell what is playing. "
          "Requests like 'skip this one', 'next' or 'stop the music' need this tool.", ["action"], action="pause, resume, next, previous or what"),
     tool("open_path", "Open a file or folder, or a web page in the browser.", ["target"], target="full path or web address"),
@@ -580,22 +583,22 @@ def set_timer(state, seconds, label="Timer"):
 
 SPOTIFY = ("127.0.0.1", 9222)  # the debugging port wallcolors.py themes Spotify through
 FIND = """(async () => {
-  const what = %s, kind = %s, plain = t => t.toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, "");
-  if (kind === "" || kind === "playlist") {
-    const mine = (await Spicetify.Platform.RootlistAPI.getContents()).items.filter(i => i.type === "playlist");
-    const hit = mine.find(i => plain(i.name) === plain(what)) || (kind === "playlist" && mine.find(i => plain(i.name).includes(plain(what))));
-    if (hit) return JSON.stringify({ uri: hit.uri, name: hit.name, by: "", kind: "your playlist" });
-  }
-  const r = await Spicetify.GraphQL.Request(Spicetify.GraphQL.Definitions.searchModalResults, { searchTerm: what, offset: 0, limit: 20,
-    numberOfTopResults: 20, includeAudiobooks: false, includeArtistHasConcertsField: false, includePreReleases: false,
+  const mine = %s ? (await Spicetify.Platform.RootlistAPI.getContents()).items.filter(i => i.type === "playlist") : [];
+  const r = await Spicetify.GraphQL.Request(Spicetify.GraphQL.Definitions.searchModalResults, { searchTerm: %s, offset: 0, limit: 30,
+    numberOfTopResults: 30, includeAudiobooks: false, includeArtistHasConcertsField: false, includePreReleases: false,
     includeAuthors: false, includeEpisodeContentRatingsV2: false });
+  const found = mine.map(i => ({ uri: i.uri, name: i.name, by: "", kind: "your playlist" }));
   for (const i of r.data.searchV2.topResultsV2.itemsV2) {
     const d = i.item.data || {}, type = { Album: "album", Track: "song", Artist: "artist", Playlist: "playlist" }[d.__typename];
-    if (type && (kind === "" || kind === type))
-      return JSON.stringify({ uri: d.uri, name: d.name || d.profile.name, kind: type, by: ((d.artists || {}).items || []).map(a => a.profile.name).join(", ") });
+    const name = d.name || (d.profile || {}).name;
+    if (type && name && d.uri)
+      found.push({ uri: d.uri, name, kind: type, by: ((d.artists || {}).items || []).map(a => a.profile.name).join(", ") });
   }
-  return "";
+  return JSON.stringify(found);
 })()"""
+PICKS = 6
+CLOSE, MAYBE = 0.8, 0.6  # how alike a name must be to count as the one meant, and to be worth offering
+LEVEL = 0.13  # results this near the best one fit about as well
 
 
 def spotify(js, timeout=12):
@@ -639,10 +642,100 @@ def spotify_ready():
         return False
 
 
-def play_music(state, what, kind=""):
+def plain_words(text):
+    text = "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+    return re.findall(r"\w+", re.sub(r"['’]", "", text))
+
+
+def title(name):
+    """A name without what is added to it: '(feat. X)', '- Remaster'."""
+    return re.sub(r"\s*[(\[].*|\s+[-–—]\s.*", "", name) or name
+
+
+def alike(what, artist, hit):
+    """0 to 1: how well a result fits what was asked for, misspelled or not. Looks both ways, so extra words count against it."""
+    ratio = lambda a, b: difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+    asked = [w for w in plain_words(f"{what} {artist}") if w != "by"]
+    name, by = plain_words(title(hit["name"])), plain_words(hit["by"])
+    if not asked or not name:
+        return 0
+    best = lambda words, pool: sum(max(ratio(w, p) for p in pool) for w in words) / len(words)
+    score = 0.6 * best(asked, plain_words(hit["name"]) + by) + 0.4 * best(name, asked)
+    if not artist:  # "star boi" for Starboy
+        score = max(score, ratio("".join(asked), "".join(name)))
+    elif hit["kind"] in ("song", "album"):  # the right title by someone else is not what was asked for
+        score = min(score, 0.4 + 0.6 * best(plain_words(artist) or asked, by or name))
+    return score
+
+
+def rank(what, artist, kind, found):
+    """[(score, result)], best first. Those about as good as the best stay in Spotify's order, which knows what is popular."""
+    out = []
+    for hit in found:
+        mine = hit["kind"] == "your playlist"
+        if kind and not (hit["kind"] == kind or (mine and kind == "playlist")):
+            continue
+        score = alike(what, artist, hit)
+        if hit["kind"] == "playlist" and not kind:
+            score -= 0.25  # a stranger's playlist named after a song is not the song
+        out.append((round(score, 2), hit))
+    top = max((r[0] for r in out), default=0)
+    return sorted(out, key=lambda r: -min(r[0], top - LEVEL))
+
+
+def choices(ranked):
+    """What to offer: one per name, artist and kind."""
+    one = {}
+    for score, h in ranked:
+        if score >= MAYBE:
+            one.setdefault((*plain_words(title(h["name"])), h["by"], h["kind"]), h)
+    return list(one.values())[:PICKS]
+
+
+def leader(hits, key):
+    """(key, share) of what leads a list of results. Spotify puts the likeliest first, so earlier ones weigh more."""
+    weight = {}
+    for n, hit in enumerate(hits):
+        weight[key(hit)] = weight.get(key(hit), 0) + 1 / (n + 1)
+    top = max(weight, key=weight.get)
+    return top, weight[top] / sum(weight.values())
+
+
+def clear_winner(ranked):
+    """The result that is clearly meant, or none when several artists fit about as well."""
+    top = max(score for score, _ in ranked)
+    mine = next((h for score, h in ranked if h["kind"] == "your playlist" and score >= 0.95), None)
+    if top < CLOSE or mine:
+        return mine
+    who = lambda h: (h["by"] or h["name"]).split(",")[0].lower()
+    level = [h for score, h in ranked if score >= top - LEVEL]
+    name, share = leader(level, who)
+    return next(h for h in level if who(h) == name) if share > 0.55 else None
+
+
+def look_up(what, artist, kind):
+    """What Spotify has, ranked. It forgives a typo, but then gives covers and playlists named after the song, so the name
+    most of the results carry is searched for once more."""
+    search = lambda text, mine: json.loads(spotify(FIND % (json.dumps(mine), json.dumps(text[:200]))) or "[]")
+    found = search(f"{what} {artist}".strip(), kind in ("", "playlist"))
+    ranked = rank(what, artist, kind, found)
+    near = [h for h in found if h["kind"] != "your playlist" and alike(what, "", h) >= MAYBE]
+    if near and (not artist or max((r[0] for r in ranked), default=0) < CLOSE):
+        names = {" ".join(plain_words(title(h["name"]))): title(h["name"]) for h in reversed(near)}
+        again, _ = leader(near, lambda h: " ".join(plain_words(title(h["name"]))))
+        if again and again != " ".join(plain_words(what)):
+            found = search(f"{names[again]} {artist}".strip(), False) + found
+            ranked = rank(what, artist, kind, {h["uri"]: h for h in found}.values())
+    return ranked
+
+
+def play_music(state, what, artist="", kind=""):
     kind = {"track": "song", "music": "", "any": ""}.get(kind.lower().strip(), kind.lower().strip())
     if kind not in ("", "album", "song", "artist", "playlist"):
         kind = ""
+    what, artist = " ".join(what.split()), " ".join(artist.split())
+    if plain_words(artist) == plain_words(what):
+        artist = ""
     if not spotify_ready():
         if "spotify" not in desktop_entries():
             return "Spotify isn't installed."
@@ -651,13 +744,30 @@ def play_music(state, what, kind=""):
         until = time.time() + 30
         while not spotify_ready():
             if time.time() > until:
+                state["stop"] = True
                 return "Spotify was opened, but it can't be controlled from here. The user has to pick the music themselves."
             time.sleep(0.5)
         time.sleep(1.5)
-    found = spotify(FIND % (json.dumps(" ".join(what.split())[:200]), json.dumps(kind)))
-    if not found:
-        return "Spotify found nothing by that name. Nothing was started."
-    hit = json.loads(found)
+    ranked = look_up(what, artist, kind)
+    offer = choices(ranked)
+    if not offer:
+        state["misses"] = state.get("misses", 0) + 1
+        if state["misses"] > 1:
+            state["stop"] = True
+            return "Nothing close to that is on Spotify, and nothing was started. Say so, and ask for the artist or another spelling."
+        return ("Nothing on Spotify is close to that, and nothing was started. If you know the real spelling, try once more with it. "
+                "Otherwise ask the user for the artist.")
+    hit = clear_winner(ranked)
+    if not hit:
+        say(pick=[{"name": h["name"], "by": h["by"], "kind": h["kind"]} for h in offer])
+        reply = listen()
+        n = reply.get("pick")
+        if reply.get("text"):
+            return f"Nothing was started. Shown several that fit, the user answered: {str(reply['text'])[:300]}"
+        if type(n) is not int or not 0 <= n < len(offer):
+            state["stop"] = True
+            return "Songs were found, but the user closed the list without choosing, so nothing was started. Answer only: Okay, nothing was started. Tell me the artist if you want me to look again."
+        hit = offer[n]
     spotify(f"(async () => {{ await Spicetify.Player.playUri({json.dumps(hit['uri'])}); return true }})()")
     name = f"{hit['name']}{' by ' + hit['by'] if hit['by'] else ''} ({hit['kind']})"
     for _ in range(12):
@@ -665,6 +775,7 @@ def play_music(state, what, kind=""):
         if spotify("Spicetify.Player.isPlaying()") is True:
             say(step=f"Playing {name}")
             return f"Now playing {name}."
+    state["stop"] = True
     return f"Spotify was told to play {name}, but no music started. Say so."
 
 
@@ -844,7 +955,7 @@ def run(req):
     try:
         msgs = messages(req)
         for n in range(ROUNDS):
-            text, calls = chat(req, msgs, n == ROUNDS - 1)
+            text, calls = chat(req, msgs, n == ROUNDS - 1 or state.get("stop", False))
             if not calls:
                 if not text and not state["manual"]:
                     return say(error="The model gave no answer, try again")

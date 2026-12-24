@@ -31,6 +31,7 @@ PillSurface {
     readonly property bool hasImage: TextAi.image.length > 0
     readonly property bool talked: TextAi.history.length > 0 || TextAi.result.length > 0
     readonly property bool asking: TextAi.confirm.length > 0
+    readonly property bool picking: TextAi.picks.length > 0
     readonly property bool ready: !TextAi.busy && TextAi.result.length > 0 && TextAi.error.length === 0
     /** Summaries and explanations are for reading; pasting over the text they came from would lose it. */
     readonly property bool edits: hasText && TextAi.steps.length === 0 && TextAi.manual.length === 0 && TextAi.action !== "summarise" && TextAi.action !== "explain"
@@ -43,6 +44,13 @@ PillSurface {
         if (asking) {
             if (t.length === 0)
                 TextAi.answer(true);
+        } else if (picking) {
+            if (t.length > 0) {
+                TextAi.pickByText(t);
+                field.text = "";
+            } else {
+                TextAi.pick(0);
+            }
         } else if (t.length > 0) {
             if (TextAi.start("custom", t))
                 field.text = "";
@@ -74,8 +82,12 @@ PillSurface {
         root.requestClose();
     }
 
-    /** Esc says no to a waiting command before it closes anything. */
+    /** Esc says no to a waiting command or list before it closes anything. */
     function back() {
+        if (picking) {
+            TextAi.pick(-1);
+            return true;
+        }
         if (!asking)
             return false;
         TextAi.answer(false);
@@ -260,13 +272,16 @@ PillSurface {
             showCursor: true
             restOpacity: 0.4
             catchEscape: false
-            placeholder: root.hasImage ? "Ask about it, or press Enter to have it explained"
+            placeholder: root.picking ? "Press a number, or say which one" : root.hasImage ? "Ask about it, or press Enter to have it explained"
                 : root.hasText ? "Or say what to do with it" : TextAi.history.length > 0 ? "Ask a follow-up" : "Ask anything"
             onAccepted: root.accept()
             onKeyPressed: (e) => {
                 const n = e.key - Qt.Key_1;
                 if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ControlModifier)) {
                     root.askClaude();
+                    e.accepted = true;
+                } else if (field.text.length === 0 && root.picking && n >= 0 && n < TextAi.picks.length && !(e.modifiers & ~Qt.KeypadModifier)) {
+                    TextAi.pick(n);
                     e.accepted = true;
                 } else if (field.text.length === 0 && root.hasText && n >= 0 && n < root.acts.length && !(e.modifiers & ~Qt.KeypadModifier)) {
                     TextAi.start(root.acts[n].key);
@@ -369,6 +384,7 @@ PillSurface {
             visible: text.length > 0
             text: TextAi.error.length > 0 ? TextAi.error
                 : root.asking ? ""
+                : root.picking ? "Which one?"
                 : TextAi.busy && TextAi.steps.length > 0 && TextAi.result.length === 0 ? "Working…"
                 : TextAi.busy && TextAi.result.length === 0 ? "Thinking… the first answer takes a few seconds while the model loads" : ""
             color: TextAi.error.length > 0 ? Theme.danger : Theme.textFaint
@@ -475,8 +491,74 @@ PillSurface {
             }
         }
 
+        Column {
+            width: parent.width
+            visible: root.picking
+            spacing: Theme.sp.xxs * root.s
+
+            Repeater {
+                model: TextAi.picks
+
+                Rectangle {
+                    id: pickRow
+                    required property var modelData
+                    required property int index
+                    width: col.width
+                    height: 30 * root.s
+                    radius: Theme.r.m * root.s
+                    color: Theme.tileBg
+                    border.width: 1
+                    border.color: pickArea.containsMouse ? Theme.vermDim : Theme.border
+
+                    Text {
+                        id: pickName
+                        x: 12 * root.s
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, parent.width * 0.55)
+                        text: (pickRow.index + 1) + "   " + pickRow.modelData.name
+                        color: Theme.cream
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fs.body * root.s
+                    }
+                    Text {
+                        anchors.left: pickName.right
+                        anchors.leftMargin: 10 * root.s
+                        anchors.right: parent.right
+                        anchors.rightMargin: 12 * root.s
+                        anchors.verticalCenter: parent.verticalCenter
+                        horizontalAlignment: Text.AlignRight
+                        text: (pickRow.modelData.by.length > 0 ? pickRow.modelData.by + "  ·  " : "") + pickRow.modelData.kind
+                        color: Theme.subtle
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fs.meta * root.s
+                    }
+                    MouseArea {
+                        id: pickArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            TextAi.pick(pickRow.index);
+                            field.input.forceActiveFocus();
+                        }
+                    }
+                }
+            }
+
+            Button {
+                s: root.s
+                kind: "ghost"
+                text: "None of these  esc"
+                onClicked: TextAi.pick(-1)
+            }
+        }
+
         Row {
-            visible: (root.ready || TextAi.busy) && !root.asking
+            visible: (root.ready || TextAi.busy) && !root.asking && !root.picking
             spacing: Theme.sp.s * root.s
 
             Button {

@@ -102,10 +102,43 @@ def main():
     assert a.act(st, "nope", {}) == "There is no such tool."
     assert a.act(st, "open_app", {"wrong": 1}).startswith("Wrong")
     assert {f["function"]["name"] for f in a.TOOLS} == set(a.DO), "every tool the model sees exists"
-    asked = []
-    a.spotify_ready, a.spotify = lambda: True, lambda js, t=0: (asked.append(js), json.dumps({"uri": "u", "name": "N", "by": "", "kind": "album"}) if "RootlistAPI" in js else True)[1]
-    assert "Now playing N" in quiet(a.act, st, "play_music", {"what": 'x"); alert(1); ("', "kind": "track"})[0]
-    assert json.dumps('x"); alert(1); ("') + ', kind = "song"' in asked[0], "a name can't become script"
+    asked, listen = [], a.listen
+    song = lambda name, by="", kind="song": {"uri": f"{kind}:{name}:{by}", "name": name, "by": by, "kind": kind}
+
+    def music(args, *searches, reply=None):
+        """What play_music says, prints, plays and leaves in its state, with Spotify answering these results."""
+        left, st, played = list(searches), {}, []
+
+        def spotify(js, t=0):
+            asked.append(js)
+            if "playUri" in js:
+                played.append(js)
+            return json.dumps(left.pop(0) if left else []) if "searchModalResults" in js else True
+        a.spotify_ready, a.spotify, a.listen = lambda: True, spotify, lambda: reply or {}
+        text, out = quiet(a.act, st, "play_music", args)
+        return text, next((e["pick"] for e in out if "pick" in e), None), played, st
+
+    evil = 'x"); alert(1); ("'
+    text, pick, played, st = music({"what": evil, "kind": "track"})
+    assert json.dumps(evil) in asked[0] and not played and st["misses"] == 1, "a name can't become script"
+    queen = [song("Bohemian Rhapsody", "Queen"), song("Bohemian Rhapsody - Live Aid", "Queen"), song("Bohemian Rhapsody", "Pentatonix")]
+    text, pick, played, st = music({"what": "bohemiam rapsodee"}, queen)
+    assert "Now playing Bohemian Rhapsody by Queen" in text and pick is None, "misspelled, but clear"
+    assert "by Pentatonix" in music({"what": "bohemian rapsody", "artist": "pentatonics"}, queen)[0], "the artist decides"
+    hello = [song("Hello", "Cardi B"), song("Hello", "Adele"), song("Hello", "Lionel Richie")]
+    text, pick, played, st = music({"what": "hello"}, hello, reply={"pick": 1})
+    assert [p["by"] for p in pick] == ["Cardi B", "Adele", "Lionel Richie"] and "by Adele" in text, text
+    for reply in ({"pick": -1}, {}, {"pick": 9}, {"pick": "1"}):
+        text, pick, played, st = music({"what": "hello"}, hello, reply=reply)
+        assert pick and not played and st["stop"], reply
+    assert "the adele one" in music({"what": "hello"}, hello, reply={"text": "the adele one"})[0]
+    text, pick, played, st = music({"what": "smels like ten spirt", "kind": "song"}, [song("Smells Like Teen Spirit", kind="playlist")],
+                                   [song("Smells Like Teen Spirit", "Nirvana")])
+    assert "by Nirvana" in text and "Smells Like Teen Spirit" in asked[-3], "searched again by the right name"
+    text, pick, played, st = music({"what": "xqzvkjw blorptt"}, [song("Siaka", "Mejja"), song("Mboka", "Mejja")])
+    assert not played and not pick and "Nothing" in text, "a random song is worse than none"
+    assert a.act(st, "play_music", {"what": "xqzvkjw"}) and st["stop"], "no third search"
+    a.listen = listen
     chat = a.chat
     for reply, tool, warned in (("Safe to remove.", "system_status", True), ("CPU is idle.", "system_status", False), ("Remove the comma.", None, False)):
         turns = [("", [{"function": {"name": tool, "arguments": {}}}])] if tool else []
