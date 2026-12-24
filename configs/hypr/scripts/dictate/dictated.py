@@ -847,10 +847,9 @@ def collapse_repeats(text):
 
 class Whisper:
     """
-    Loaded at service start, shut down after IDLE seconds unused (gives back
-    ~2.8 GB of RAM), and started again the moment Right Alt goes down: it
-    reloads in ~2.8 s while you speak, so only a very short first take after
-    a break waits a little.
+    Not loaded at service start: it loads the moment Right Alt goes down and
+    is shut down after IDLE seconds unused (gives back ~2.8 GB of RAM). Loading
+    takes ~2.8 s while you speak, so only a very short first take waits a little.
     """
     name = "whisper"
     IDLE = 600  # unloaded after 10 min unused (~2.8 GB back); reloads when Right Alt goes down
@@ -889,7 +888,6 @@ class Whisper:
         # tied to the thread that spawned it (PR_SET_PDEATHSIG), so a short-lived
         # loader thread would take it down with it when it ended.
         threading.Thread(target=self._keeper, daemon=True).start()
-        self.want.set()  # load at start so the first take is instant
 
     def _ensure(self):
         """Start the server if it isn't running. Call with self.lock held."""
