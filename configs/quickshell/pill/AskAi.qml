@@ -1,11 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import "Singletons"
 
 /**
- * Ask AI: acts on the text highlighted in the window below with a local model. 1 to 6 run an action while the field is
- * empty, Enter runs a typed instruction or, once there is an answer, puts it in place of the highlighted text.
+ * Ask AI: acts on the text highlighted in the window below with a local model, or does what is typed: open a program, find
+ * a file, read a log, look something up, set a timer. 1 to 6 run an action while the field is empty, Enter runs a typed
+ * instruction, says yes to a command or puts the answer in place of the highlighted text, Ctrl+Enter asks Claude.
  */
 PillSurface {
     id: root
@@ -26,18 +28,26 @@ PillSurface {
         { key: "translate", label: "To English" }
     ]
     readonly property bool hasText: TextAi.source.length > 0
+    readonly property bool hasImage: TextAi.image.length > 0
+    readonly property bool talked: TextAi.history.length > 0 || TextAi.result.length > 0
+    readonly property bool asking: TextAi.confirm.length > 0
     readonly property bool ready: !TextAi.busy && TextAi.result.length > 0 && TextAi.error.length === 0
     /** Summaries and explanations are for reading; pasting over the text they came from would lose it. */
-    readonly property bool edits: hasText && TextAi.action !== "summarise" && TextAi.action !== "explain"
+    readonly property bool edits: hasText && TextAi.steps.length === 0 && TextAi.manual.length === 0 && TextAi.action !== "summarise" && TextAi.action !== "explain"
     readonly property string preview: TextAi.source.replace(/\s+/g, " ").trim()
 
     ameForm: "off"
 
     function accept() {
         const t = field.text.trim();
-        if (t.length > 0) {
-            TextAi.start("custom", t);
-            field.text = "";
+        if (asking) {
+            if (t.length === 0)
+                TextAi.answer(true);
+        } else if (t.length > 0) {
+            if (TextAi.start("custom", t))
+                field.text = "";
+        } else if (hasImage && !TextAi.busy && TextAi.action.length === 0) {
+            TextAi.start("custom", "");
         } else if (ready) {
             edits ? replace() : copy();
         }
@@ -46,6 +56,7 @@ PillSurface {
     function replace() {
         TextAi.replace();
         root.requestClose();
+        TextAi.startOver();
     }
 
     function copy() {
@@ -53,13 +64,43 @@ PillSurface {
         root.requestClose();
     }
 
+    function look() {
+        root.requestClose();
+        TextAi.look("region");
+    }
+
+    function askClaude() {
+        TextAi.askClaude(field.text.trim());
+        root.requestClose();
+    }
+
+    /** Esc says no to a waiting command before it closes anything. */
+    function back() {
+        if (!asking)
+            return false;
+        TextAi.answer(false);
+        return true;
+    }
+
+    Connections {
+        target: TextAi
+        enabled: root.active
+        function onFinished() { closeSoon.restart(); }
+    }
+
+    Timer {
+        id: closeSoon
+        interval: 900
+        onTriggered: if (root.active && field.text.length === 0 && !TextAi.busy) root.requestClose()
+    }
+
     onActiveChanged: {
         if (active) {
-            field.text = "";
             TextAi.open();
+            field.text = TextAi.draft;
             Qt.callLater(() => field.input.forceActiveFocus());
         } else {
-            TextAi.stop();
+            TextAi.close(field.text);
         }
     }
 
@@ -110,8 +151,9 @@ PillSurface {
 
         Text {
             width: parent.width - (root.hasText ? 24 * root.s : 0)
+            visible: !root.hasImage
             text: TextAi.loading ? "Reading the highlighted text…"
-                : root.hasText ? root.preview : "Nothing is highlighted. Ask a question, or highlight text and open this again."
+                : root.hasText ? root.preview : "Ask something, or say what to do: open a program, find a file, check a log, set a timer."
             color: root.hasText ? Theme.subtle : Theme.textFaint
             wrapMode: Text.Wrap
             maximumLineCount: 2
@@ -138,6 +180,46 @@ PillSurface {
 
                 MouseArea {
                     id: dropArea
+                    anchors.fill: parent
+                    anchors.margins: -6 * root.s
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        TextAi.dropSource();
+                        field.input.forceActiveFocus();
+                    }
+                }
+            }
+        }
+
+        Item {
+            width: parent.width
+            height: 110 * root.s
+            visible: root.hasImage
+
+            Image {
+                id: picture
+                anchors.left: parent.left
+                height: parent.height
+                width: Math.min(parent.width - 24 * root.s, implicitHeight > 0 ? height * implicitWidth / implicitHeight : 0)
+                source: root.hasImage ? "file://" + TextAi.image + "?" + TextAi.imageRev : ""
+                sourceSize.height: 400
+                fillMode: Image.PreserveAspectFit
+                horizontalAlignment: Image.AlignLeft
+                asynchronous: true
+                cache: false
+            }
+
+            GlyphIcon {
+                anchors.right: parent.right
+                width: 11 * root.s
+                height: width
+                name: "close"
+                stroke: 2
+                color: dropPicture.containsMouse ? Theme.vermLit : Theme.iconDim
+
+                MouseArea {
+                    id: dropPicture
                     anchors.fill: parent
                     anchors.margins: -6 * root.s
                     hoverEnabled: true
@@ -178,11 +260,15 @@ PillSurface {
             showCursor: true
             restOpacity: 0.4
             catchEscape: false
-            placeholder: root.hasText ? "Or say what to do with it" : "Ask anything"
+            placeholder: root.hasImage ? "Ask about it, or press Enter to have it explained"
+                : root.hasText ? "Or say what to do with it" : TextAi.history.length > 0 ? "Ask a follow-up" : "Ask anything"
             onAccepted: root.accept()
             onKeyPressed: (e) => {
                 const n = e.key - Qt.Key_1;
-                if (field.text.length === 0 && root.hasText && n >= 0 && n < root.acts.length && !(e.modifiers & ~Qt.KeypadModifier)) {
+                if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ControlModifier)) {
+                    root.askClaude();
+                    e.accepted = true;
+                } else if (field.text.length === 0 && root.hasText && n >= 0 && n < root.acts.length && !(e.modifiers & ~Qt.KeypadModifier)) {
                     TextAi.start(root.acts[n].key);
                     e.accepted = true;
                 } else if (e.key === Qt.Key_C && (e.modifiers & Qt.ControlModifier) && root.ready && field.input.selectedText.length === 0) {
@@ -192,10 +278,98 @@ PillSurface {
             }
         }
 
+        Flow {
+            width: parent.width
+            visible: !TextAi.busy
+            spacing: Theme.sp.xs * root.s
+
+            Button {
+                s: root.s
+                visible: root.talked
+                kind: "ghost"
+                text: "Start over"
+                onClicked: {
+                    TextAi.startOver();
+                    field.text = "";
+                    field.input.forceActiveFocus();
+                }
+            }
+
+            Button {
+                s: root.s
+                kind: "ghost"
+                text: "Look at the screen"
+                onClicked: root.look()
+            }
+            Button {
+                s: root.s
+                visible: TextAi.older.length > 0 && !root.hasText && !root.hasImage
+                kind: "ghost"
+                text: "Use last highlighted text"
+                onClicked: {
+                    TextAi.useOlder();
+                    field.input.forceActiveFocus();
+                }
+            }
+            Button {
+                s: root.s
+                visible: TextAi.imageCopied && !root.hasImage
+                kind: "ghost"
+                text: "Use copied image"
+                onClicked: {
+                    TextAi.look("copied");
+                    field.input.forceActiveFocus();
+                }
+            }
+            Button {
+                s: root.s
+                visible: field.text.trim().length > 0 || root.hasText || root.hasImage || TextAi.instruction.length > 0
+                kind: "ghost"
+                text: "Ask Claude online  ctrl ↵"
+                onClicked: root.askClaude()
+            }
+        }
+
+        Text {
+            width: parent.width
+            visible: TextAi.action === "custom" && TextAi.instruction.length > 0
+            text: "›  " + TextAi.instruction
+            color: Theme.subtle
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            font.family: Theme.font
+            font.pixelSize: Theme.fs.meta * root.s
+        }
+
+        Column {
+            width: parent.width
+            visible: TextAi.steps.length > 0
+            spacing: Theme.sp.xxs * root.s
+
+            Repeater {
+                model: TextAi.steps
+
+                Text {
+                    required property string modelData
+                    width: col.width
+                    text: "✓  " + modelData
+                    color: Theme.textFaint
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fs.meta * root.s
+                }
+            }
+        }
+
         Text {
             width: parent.width
             visible: text.length > 0
             text: TextAi.error.length > 0 ? TextAi.error
+                : root.asking ? ""
+                : TextAi.busy && TextAi.steps.length > 0 && TextAi.result.length === 0 ? "Working…"
                 : TextAi.busy && TextAi.result.length === 0 ? "Thinking… the first answer takes a few seconds while the model loads" : ""
             color: TextAi.error.length > 0 ? Theme.danger : Theme.textFaint
             wrapMode: Text.Wrap
@@ -237,8 +411,72 @@ PillSurface {
             }
         }
 
+        Rectangle {
+            readonly property string command: root.asking ? TextAi.confirm : TextAi.manual
+            width: parent.width
+            visible: command.length > 0
+            height: ask.implicitHeight + 20 * root.s
+            radius: Theme.r.m * root.s
+            color: Theme.tileBg
+            border.width: 1
+            border.color: root.asking ? Theme.vermDim : Theme.border
+
+            Column {
+                id: ask
+                x: 12 * root.s
+                y: 10 * root.s
+                width: parent.width - 24 * root.s
+                spacing: Theme.sp.s * root.s
+
+                Text {
+                    width: parent.width
+                    text: (root.asking ? "Run this?" : "Only you can run this one.") + (TextAi.why.length > 0 ? "  " + TextAi.why : "")
+                    color: Theme.subtle
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fs.meta * root.s
+                }
+                Text {
+                    width: parent.width
+                    text: ask.parent.command
+                    color: Theme.cream
+                    wrapMode: Text.WrapAnywhere
+                    textFormat: Text.PlainText
+                    font.family: "monospace"
+                    font.pixelSize: Theme.fs.body * root.s
+                }
+                Row {
+                    spacing: Theme.sp.s * root.s
+
+                    Button {
+                        s: root.s
+                        visible: root.asking
+                        kind: "primary"
+                        text: "Run  ↵"
+                        onClicked: TextAi.answer(true)
+                    }
+                    Button {
+                        s: root.s
+                        visible: root.asking
+                        text: "No  esc"
+                        onClicked: TextAi.answer(false)
+                    }
+                    Button {
+                        s: root.s
+                        visible: !root.asking
+                        text: "Copy command"
+                        onClicked: {
+                            Quickshell.clipboardText = TextAi.manual;
+                            root.requestClose();
+                        }
+                    }
+                }
+            }
+        }
+
         Row {
-            visible: root.ready || TextAi.busy
+            visible: (root.ready || TextAi.busy) && !root.asking
             spacing: Theme.sp.s * root.s
 
             Button {
@@ -268,6 +506,66 @@ PillSurface {
                 kind: "ghost"
                 text: "Stop"
                 onClicked: TextAi.stop()
+            }
+        }
+
+        Column {
+            width: parent.width
+            visible: Countdown.active
+            spacing: Theme.sp.xs * root.s
+
+            Repeater {
+                model: Countdown.timers
+
+                Item {
+                    id: timerRow
+                    required property var modelData
+                    width: col.width
+                    height: 20 * root.s
+
+                    GlyphIcon {
+                        id: timerIcon
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 13 * root.s
+                        height: width
+                        name: "stopwatch"
+                        stroke: 2
+                        color: Theme.vermLit
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: timerIcon.right
+                        anchors.leftMargin: 8 * root.s
+                        anchors.right: timerDrop.left
+                        anchors.rightMargin: 8 * root.s
+                        text: Countdown.remaining(timerRow.modelData) + "   " + (timerRow.modelData.name || "Timer")
+                        color: Theme.subtle
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fs.meta * root.s
+                        font.features: { "tnum": 1 }
+                    }
+                    GlyphIcon {
+                        id: timerDrop
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 11 * root.s
+                        height: width
+                        name: "close"
+                        stroke: 2
+                        color: timerArea.containsMouse ? Theme.vermLit : Theme.iconDim
+
+                        MouseArea {
+                            id: timerArea
+                            anchors.fill: parent
+                            anchors.margins: -5 * root.s
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Countdown.remove(timerRow.modelData.endsAt)
+                        }
+                    }
+                }
             }
         }
     }

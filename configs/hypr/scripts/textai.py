@@ -5,18 +5,22 @@ AI on selected text, on this computer's own Ollama models. The pill's Ask AI sur
   textai.py grab     JSON: the highlighted text, the window it came from, and the models to choose from
   textai.py run      one JSON request line on stdin {action, instruction, text, model}; prints the answer as
                      JSON lines {"t": piece} ... {"done": true}, or {"error": message}
+  textai.py look     region or copied: saves a picture of part of the screen, or the copied one, and prints its path
   textai.py paste    one JSON line on stdin {text, address}: puts text in that window, over its selection
 
 Text travels over stdin, never as arguments, which every user on the machine could read.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 API = "http://127.0.0.1:11434/api/"
 MAX_CHARS = 24000
@@ -51,11 +55,44 @@ def api(path, body=None, timeout=5):
 
 
 def models():
-    """Chat models, smallest first: the smallest is the default, being the quickest to load."""
+    """(chat models, those that can see). Smallest first, being the quickest to load; the first is the default.
+    Seeing ones go last: they are there for pictures."""
     with api("tags") as r:
         found = json.load(r).get("models") or []
     found = [m for m in found if "embed" not in m["name"] and "bert" not in json.dumps(m.get("details") or {})]
-    return [m["name"].removesuffix(":latest") for m in sorted(found, key=lambda m: m.get("size", 0))]
+    # A model and its longer-context copy ("name-32k") are the same weights: list only the copy.
+    longer = lambda m: re.search(r"-\d+k(:latest)?$", m["name"]) is not None
+    weights = lambda m: ([(m.get("details") or {}).get(k) for k in ("family", "parameter_size", "quantization_level")], round(m.get("size", 0) / 1e7))
+    copies = [weights(m) for m in found if longer(m)]
+    found = [m for m in found if longer(m) or weights(m) not in copies]
+    sees = lambda m: "vision" in (m.get("capabilities") or [])
+    found.sort(key=lambda m: (sees(m), m.get("size", 0)))
+    names = [(m["name"].removesuffix(":latest"), sees(m)) for m in found]
+    return [n for n, _ in names], [n for n, s in names if s]
+
+
+def copied(*args):
+    try:
+        return subprocess.run(["wl-paste", *args], capture_output=True, timeout=3, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return b""
+
+
+def look(what):
+    """Puts a picture where the pill and the model find it: a part of the screen the user picks, or the copied one."""
+    folder = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / "ask-ai"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if what == "copied":
+        data = copied("--type", "image/png")
+    else:
+        time.sleep(0.35)  # the pill closes first, so it isn't in the picture
+        try:
+            data = subprocess.run(["rishot", "region", "--raw"], capture_output=True, timeout=180, check=False).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            data = b""
+    if data.startswith(b"\x89PNG"):
+        (folder / "shot.png").write_bytes(data)
+        print(folder / "shot.png")
 
 
 def active_window():
@@ -73,12 +110,13 @@ def grab():
     except (OSError, subprocess.TimeoutExpired):
         text = ""
     try:
-        names, error = models(), ""
+        (names, vision), error = models(), ""
         if not names:
             error = "Ollama has no models yet"
     except (OSError, ValueError):
-        names, error = [], "Ollama isn't running on this computer"
-    return {"text": text.strip("\n"), "address": active_window().get("address", ""), "models": names, "error": error}
+        names, vision, error = [], [], "Ollama isn't running on this computer"
+    return {"text": text.strip("\n"), "address": active_window().get("address", ""), "models": names, "vision": vision,
+            "image": b"image/png" in copied("--list-types").split(), "error": error}
 
 
 def messages(req):
@@ -158,10 +196,12 @@ def main(argv):
         print(json.dumps(grab()))
     elif cmd == "run":
         run(json.loads(sys.stdin.readline()))
+    elif cmd == "look" and len(argv) == 3 and argv[2] in ("region", "copied"):
+        look(argv[2])
     elif cmd == "paste":
         paste(json.loads(sys.stdin.readline()))
     else:
-        print("usage: textai.py grab | run | paste", file=sys.stderr)
+        print("usage: textai.py grab | run | paste | look region|copied", file=sys.stderr)
         return 2
     return 0
 

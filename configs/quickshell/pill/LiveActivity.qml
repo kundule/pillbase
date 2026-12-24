@@ -48,6 +48,8 @@ Item {
     function activate() {
         if (kind === "agent") {
             Agents.focus(Agents.top);
+        } else if (kind === "timer") {
+            open("askai");
         } else if (kind === "recording") {
             open("recorder");
         } else if (kind === "message") {
@@ -156,7 +158,7 @@ Item {
 
     MouseArea {
         anchors.fill: parent
-        enabled: act.kind.length > 0 && act.kind !== "timer"
+        enabled: act.kind.length > 0
         cursorShape: Qt.PointingHandCursor
         onClicked: act.activate()
     }

@@ -239,6 +239,14 @@ ShellRoot {
         function clipboard(mon: string): void { root.toggleSurface(mon, "clipboard"); }
         /** Ask AI about the text highlighted in the focused window. */
         function askai(mon: string): void { root.toggleSurface(mon, "askai"); }
+        /** Ask AI about a picture: "region" picks a part of the screen, "copied" takes the copied one. */
+        function askLook(what: string): void {
+            if (what === "copied" && root.openSurface !== "askai")
+                root.toggleSurface("", "askai");
+            else if (what === "region")
+                root.close();
+            TextAi.look(what === "copied" ? "copied" : "region");
+        }
         function wallpaper(mon: string): void { root.toggleSurface(mon, "wallpaper"); }
         function liveWall(mon: string): void { root.toggleSurface(mon, "livewall"); }
         function wallCycle(mon: string): void { root.toggleSurface(mon, "wallcycle"); }

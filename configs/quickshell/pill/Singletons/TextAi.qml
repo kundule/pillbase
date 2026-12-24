@@ -5,67 +5,177 @@ import Quickshell
 import Quickshell.Io
 
 /**
- * State behind the Ask AI surface: the text that was highlighted when it opened, and the answer as it streams in
- * from textai.py. Closing the surface stops the model.
+ * State behind the Ask AI surface: the highlighted text or the picture it is about, what the model is doing and its
+ * answer as it streams in. The numbered actions run in textai.py, anything typed in askagent.py, which can also act.
+ * Closing the surface stops the model, and with it any command still waiting for a yes.
  */
 Singleton {
     id: root
 
-    readonly property string script: Quickshell.env("HOME") + "/.config/hypr/scripts/textai.py"
+    readonly property string scripts: Quickshell.env("HOME") + "/.config/hypr/scripts/"
+    readonly property string script: scripts + "textai.py"
 
     property string source: ""
     property string address: ""
+    /**
+     * Highlighted text stays readable long after it was let go, so only text highlighted in the last minute is taken by
+     * itself. Older text waits here until the user asks for it.
+     */
+    property string older: ""
+    property double highlightedAt: 0
+    property double openedAt: 0
+    property bool shown: false
+    /** Path of the picture being asked about, and a number that makes the same path load again. */
+    property string image: ""
+    property int imageRev: 0
+    property bool imageCopied: false
     property var models: []
+    property var vision: []
     property string result: ""
     property string error: ""
     /** Key of the action that is running or produced the result; "custom" for a typed instruction. */
     property string action: ""
     property string instruction: ""
+    /** What the agent did for this answer, one line each. */
+    property var steps: []
+    /** A command waiting for the user's yes, and one they can only run themselves. */
+    property string confirm: ""
+    property double confirmAt: 0
+    property string manual: ""
+    property string why: ""
+    property bool launched: false
+    /** Earlier questions since the surface opened, so "open the second one" works. */
+    property var history: []
+    property var urls: []
+
     readonly property bool busy: runProc.running
     readonly property bool loading: grabProc.running
-    readonly property string model: models.indexOf(Flags.aiModel) >= 0 ? Flags.aiModel : (models[0] || "")
+    readonly property string model: {
+        const from = image.length > 0 ? vision : models;
+        return from.indexOf(Flags.aiModel) >= 0 ? Flags.aiModel : (from[0] || "");
+    }
 
-    function open() {
-        stop();
-        source = "";
-        address = "";
+    /** Closing keeps the conversation this long, so opening again picks it up. In memory only. */
+    readonly property int keepFor: 5 * 60 * 1000
+    property double closedAt: 0
+    property bool resumed: false
+    /** What was typed but not sent, or sent and cut off by closing. */
+    property string draft: ""
+
+    /** Set while a picture is on its way: the surface closes for the screenshot and opens again with it. */
+    property bool looking: false
+
+    /** The answer was only "opened it": nothing left to read. */
+    signal finished()
+
+    function clear() {
         result = "";
         error = "";
         action = "";
         instruction = "";
+        steps = [];
+        confirm = "";
+        manual = "";
+        why = "";
+        launched = false;
+    }
+
+    function open() {
+        stop();
+        openedAt = Date.now();
+        shown = true;
+        older = "";
+        // a new picture or newly highlighted text is a new subject
+        resumed = !looking && openedAt - closedAt < keepFor && highlightedAt <= closedAt;
+        if (!resumed) {
+            const picture = looking ? image : "";
+            startOver();
+            image = picture;
+        }
+        looking = false;
         grabProc.running = true;
     }
 
-    /** Forgets the highlighted text, for a plain question: a selection outlives the moment it was made. */
+    function close(typed) {
+        const cut = busy;
+        const unsent = typed.trim().length > 0 ? typed : cut && action === "custom" ? instruction : "";
+        shown = false;
+        stop();
+        if (cut)
+            clear();
+        draft = unsent;
+        closedAt = Date.now();
+    }
+
+    /** Forgets the conversation and what it was about. */
+    function startOver() {
+        stop();
+        clear();
+        source = "";
+        image = "";
+        address = "";
+        draft = "";
+        history = [];
+        urls = [];
+    }
+
+    /** Forgets the highlighted text or picture, for a plain question: a selection outlives the moment it was made. */
     function dropSource() {
         stop();
+        clear();
+        if (source.length > 0)
+            older = source;
         source = "";
-        result = "";
-        action = "";
+        image = "";
+        highlightedAt = 0;
+    }
+
+    function useOlder() {
+        stop();
+        clear();
+        source = older;
+        older = "";
     }
 
     function stop() {
+        confirm = "";
         runProc.running = false;
     }
 
     function nextModel() {
-        if (models.length > 1)
-            Flags.aiModel = models[(models.indexOf(model) + 1) % models.length];
+        const from = image.length > 0 ? vision : models;
+        if (from.length > 1)
+            Flags.aiModel = from[(from.indexOf(model) + 1) % from.length];
     }
 
     function start(act, text) {
-        if (busy || loading || model.length === 0 || (source.length === 0 && act !== "custom"))
-            return;
+        if (busy || loading || (source.length === 0 && act !== "custom"))
+            return false;
+        if (model.length === 0) {
+            if (image.length > 0)
+                error = "No model here can see pictures. Ask Claude can.";
+            return false;
+        }
+        clear();
         action = act;
         instruction = text || "";
-        result = "";
-        error = "";
+        runProc.agent = act === "custom";
         runProc.running = true;
+        return true;
     }
 
     function again() {
         if (action.length > 0)
             start(action, instruction);
+    }
+
+    /** The yes or no to the command on screen. A yes right after it appeared was meant for something else. */
+    function answer(ok) {
+        if (confirm.length === 0 || (ok && Date.now() - confirmAt < 700))
+            return;
+        confirm = "";
+        why = "";
+        runProc.write(JSON.stringify({ ok: ok }) + "\n");
     }
 
     function copy() {
@@ -78,6 +188,63 @@ Singleton {
         pasteProc.running = true;
     }
 
+    /** "region" for a part of the screen, "copied" for the picture on the clipboard. */
+    function look(what) {
+        stop();
+        lookProc.what = what;
+        lookProc.running = true;
+    }
+
+    /** Hands the question over to Claude Code in a terminal. Only ever called by the user's own click or key. */
+    function askClaude(text) {
+        claudeProc.payload = JSON.stringify({ instruction: text || instruction || (action.length > 0 ? action + " this text" : ""),
+            text: source, image: image, answer: result });
+        claudeProc.running = true;
+    }
+
+    function launch(id) {
+        const entry = DesktopEntries.applications.values.find(e => e.id === id || e.id === id + ".desktop");
+        if (!entry) {
+            Quickshell.execDetached(["gtk-launch", id]);
+            return;
+        }
+        const cmd = entry.runInTerminal ? [Quickshell.env("TERMINAL") || "ghostty", "-e"].concat(entry.command) : entry.command;
+        Quickshell.execDetached(["bash", scripts + "launch-guard.sh", entry.name, entry.icon || "", entry.workingDirectory || ""].concat(cmd));
+    }
+
+    function receive(d) {
+        if (d.step)
+            steps = steps.concat([d.step]);
+        if (d.t) {
+            result += d.t;
+        } else if (d.reset) {
+            result = "";
+        } else if (d.timer) {
+            Countdown.start(d.timer.seconds, d.timer.label);
+        } else if (d.launch) {
+            launched = true;
+            launch(d.launch);
+        } else if (d.confirm) {
+            why = d.why || "";
+            confirmAt = Date.now();
+            confirm = d.confirm;
+        } else if (d.manual) {
+            why = d.why || "";
+            manual = d.manual;
+        } else if (d.error) {
+            confirm = "";
+            error = d.error;
+        } else if (d.done) {
+            result = result.trim();
+            if (action === "custom") {
+                history = history.concat([{ q: instruction, a: result }]).slice(-4);
+                urls = d.urls || [];
+                if (launched && steps.length === 1)
+                    finished();
+            }
+        }
+    }
+
     Process {
         id: grabProc
         command: ["python3", root.script, "grab"]
@@ -85,9 +252,16 @@ Singleton {
             onStreamFinished: {
                 try {
                     const d = JSON.parse(this.text);
-                    root.source = d.text;
-                    root.address = d.address;
+                    const fresh = root.openedAt - root.highlightedAt < 60000;
+                    if (!root.resumed)
+                        root.source = fresh && root.image.length === 0 ? d.text : "";
+                    root.older = root.source.length > 0 ? "" : d.text;
+                    // text picked up again still belongs to the window it came from
+                    if (!root.resumed || root.source.length === 0)
+                        root.address = d.address;
                     root.models = d.models;
+                    root.vision = d.vision;
+                    root.imageCopied = d.image;
                     root.error = d.error;
                 } catch (e) {
                     root.error = "Couldn't read the highlighted text";
@@ -96,24 +270,77 @@ Singleton {
         }
     }
 
+    /** Only notes the moment something was highlighted; the text itself is read when the surface opens. */
     Process {
-        id: runProc
-        stdinEnabled: true
-        command: ["python3", root.script, "run"]
-        onStarted: write(JSON.stringify({ action: root.action, instruction: root.instruction, text: root.source, model: root.model }) + "\n")
+        id: highlightWatch
+        property double since: 0
+        running: true
+        command: ["wl-paste", "--primary", "--watch", "sh", "-c", "cat >/dev/null; echo"]
+        onStarted: since = Date.now()
+        onExited: watchAgain.restart()
         stdout: SplitParser {
-            onRead: (line) => {
-                try {
-                    const d = JSON.parse(line);
-                    if (d.t)
-                        root.result += d.t;
-                    else if (d.error)
-                        root.error = d.error;
-                    else if (d.done)
-                        root.result = root.result.trim();
-                } catch (e) {}
+            // the first line is about what was highlighted before the pill started
+            onRead: {
+                if (!root.shown && Date.now() - highlightWatch.since > 1000)
+                    root.highlightedAt = Date.now();
             }
         }
+    }
+
+    Timer {
+        id: watchAgain
+        interval: 5000
+        onTriggered: highlightWatch.running = true
+    }
+
+    Process {
+        id: runProc
+        property bool agent: false
+        stdinEnabled: true
+        command: agent ? ["python3", root.scripts + "askagent.py", "run"] : ["python3", root.script, "run"]
+        onStarted: write(JSON.stringify({ action: root.action, instruction: root.instruction, text: root.source, model: root.model,
+            image: root.image, history: root.history, urls: root.urls }) + "\n")
+        onExited: root.confirm = ""
+        stdout: SplitParser {
+            onRead: (line) => {
+                let d = null;
+                try {
+                    d = JSON.parse(line);
+                } catch (e) {
+                    return;
+                }
+                root.receive(d);
+            }
+        }
+    }
+
+    Process {
+        id: lookProc
+        property string what: "region"
+        command: ["python3", root.script, "look", what]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const path = this.text.trim();
+                if (path.length > 0) {
+                    root.source = "";
+                    root.clear();
+                    root.image = path;
+                    root.imageRev++;
+                }
+                if (lookProc.what === "region") {
+                    root.looking = path.length > 0;
+                    Quickshell.execDetached([root.scripts + "open-surface.sh", "askai"]);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: claudeProc
+        property string payload: ""
+        stdinEnabled: true
+        command: ["python3", root.scripts + "askagent.py", "claude"]
+        onStarted: write(payload + "\n")
     }
 
     Process {
