@@ -4,8 +4,10 @@
 # pillbase names, once, and leave a link at each old name, so older code (a revert, a watchdog from before
 # the update, a config file the user edited) still finds them.
 #
-# Safe to run at any time: a name that is already a link is done. A real file or folder at the old name is
-# always the user's data, so if something new was written beside it first, that is set aside as *.new-<time>.
+# Safe to run at any time: a name that already links to the new one is done. The first time, anything else at the
+# old name is the user's data, so if something new was written beside it first, that is set aside as *.new-<time>.
+# After that the new name holds the current data, and an old one that reappears, from a backup, is set aside
+# as *.old-<time> instead.
 # Exits 10 when it moved something, 0 when there was nothing to do.
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}"
@@ -14,6 +16,7 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}"
 run="${XDG_RUNTIME_DIR:-/tmp}"
 scripts=$(CDPATH= cd "$(dirname "$0")" && pwd)
 moved=0
+done_mark="$state/pillbase-migrated"
 
 mkdir -p "$state" "$cache" "$data"
 if command -v flock >/dev/null 2>&1; then
@@ -24,8 +27,13 @@ fi
 # move <folder> <old name> <new name>
 move() {
     old="$1/$2"; new="$1/$3"
-    [ -e "$old" ] && [ ! -L "$old" ] || return 0
+    [ -e "$old" ] || return 0
+    [ -L "$old" ] && [ "$(readlink -f "$old")" = "$(readlink -f "$new")" ] && return 0
     if [ -e "$new" ] || [ -L "$new" ]; then
+        if [ -e "$done_mark" ]; then
+            mv "$old" "$old.old-$(date +%Y%m%d-%H%M%S)-$$" && ln -s "$3" "$old"
+            return 0
+        fi
         mv "$new" "$new.new-$(date +%Y%m%d-%H%M%S)-$$" || return 0
     fi
     mv "$old" "$new" || return 0
@@ -36,6 +44,7 @@ move() {
 move "$state" ricelin pillbase
 for f in "$state"/ricelin-wallpaper*; do
     [ -e "$f" ] || continue
+    case $f in *.old-*) continue ;; esac
     name=${f##*/}
     move "$state" "$name" "pillbase-${name#ricelin-}"
 done
@@ -43,6 +52,7 @@ move "$cache" ricelin pillbase
 move "$cache" ricelin-wp-thumbs pillbase-wp-thumbs
 move "$data" ricelin-update pillbase-update
 move "$data" ricelin-update-backup pillbase-update-backup
+[ -e "$done_mark" ] || : > "$done_mark"
 
 # ~/.local/share/pillbase can already be the installer's checkout, so only the AppImage list moves into it.
 for name in appimages appimages.json; do

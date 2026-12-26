@@ -37,5 +37,19 @@ echo changed > "$t/s/ricelin/flags.json"
 [ "$(cat "$t/s/pillbase/flags.json")" = changed ]
 echo "old names keep working: ok"
 
+# a restored backup brings the old names back as real files
+rm "$t/s/ricelin" "$t/s/ricelin-wallpaper"; mkdir "$t/s/ricelin"
+echo backup > "$t/s/ricelin/flags.json"; echo old.png > "$t/s/ricelin-wallpaper"
+run; run; [ "$rc" = 0 ]
+[ "$(cat "$t/s/pillbase/flags.json")" = changed ] && [ "$(cat "$t/s/ricelin/flags.json")" = changed ]
+[ "$(cat "$t"/s/ricelin.old-*/flags.json)" = backup ] && [ "$(cat "$t/s/pillbase-wallpaper")" = a.png ]
+[ "$(ls "$t/s" | grep -c old-)" = 2 ]
+echo "a reappearing old folder is set aside: ok"
+
+# the old folder is a link to somewhere else, as dotfile managers make
+rm -rf "$t/s"; mkdir -p "$t/s/pillbase" "$t/dots"; echo mine > "$t/dots/flags.json"; ln -s ../dots "$t/s/ricelin"
+run; [ "$rc" = 10 ] && [ "$(cat "$t/s/pillbase/flags.json")" = mine ] && [ "$(readlink "$t/s/ricelin")" = pillbase ]
+echo "a linked folder moves too: ok"
+
 rm -rf "$t/s" "$t/c" "$t/d"; run; [ "$rc" = 0 ] && [ ! -e "$t/s/ricelin" ]
 echo "fresh machine: ok"
