@@ -484,7 +484,7 @@ FocusScope {
         width: capsHint.implicitWidth + 24 * content.s
         height: 26 * content.s
         radius: height / 2
-        color: Theme.cream.hslLightness > 0.5 ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(1, 1, 1, 0.7)
+        color: Theme.light ? Qt.rgba(1, 1, 1, 0.7) : Qt.rgba(0, 0, 0, 0.55)
 
         Text {
             id: capsHint

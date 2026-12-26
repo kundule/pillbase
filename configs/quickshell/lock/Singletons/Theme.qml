@@ -14,7 +14,10 @@ Singleton {
     /** The pill's UI font when the lock follows it and it is installed, else Inter. */
     readonly property string font: Flags.lockUseFont && Flags.uiFont.length > 0 && Qt.fontFamilies().indexOf(Flags.uiFont) >= 0 ? Flags.uiFont : "Inter"
 
-    readonly property color fieldBg: dyn ? Qt.alpha(bright, 0.10) : Qt.rgba(1, 0.96, 0.94, 0.10)
+    /** A light palette: its text is dark, while the desktop behind the lock can still be anything. */
+    readonly property bool light: bright.hslLightness < 0.5
+    /** So a light palette's field is nearly solid; a tint of its dark text vanished on a dark desktop. */
+    readonly property color fieldBg: light ? Qt.rgba(1, 1, 1, 0.82) : dyn ? Qt.alpha(bright, 0.10) : Qt.rgba(1, 0.96, 0.94, 0.10)
     readonly property color fieldBorder: dyn ? Qt.alpha(cream, 0.30) : Qt.rgba(230 / 255, 214 / 255, 203 / 255, 0.30)
     readonly property color trackBg: dyn ? Qt.alpha(cream, 0.16) : Qt.rgba(240 / 255, 224 / 255, 215 / 255, 0.16)
     readonly property color error:  dyn ? Dyn.primary : "#e0563b"
