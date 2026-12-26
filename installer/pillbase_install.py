@@ -404,8 +404,13 @@ def _is_update(info):
     managed marker on the two dirs that always deploy. That flips the messaging
     from "back up and deploy" to "update, your files are kept", since a managed
     replace carries the protected user files across and only copies other edited
-    files aside.
+    files aside. A deploy that was cut short before its baseline and seeds, on a box
+    the pill never ran on, doesn't count: its next run is still the first install.
     """
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    if not any((state / name / f).is_file() for name in ("pillbase", "ricelin")
+               for f in ("update.json", "flags.json")):
+        return False
     existing = info["existing"]
     return any(existing.get(name, {}).get("managed") for name in ("hypr", "quickshell"))
 
@@ -810,7 +815,8 @@ def run(args):
         except RuntimeError:
             tui.info(summary)
 
-    ai_off = _ai_off(info, choices)
+    # Settled now: restoring settings and the seeds change what these look at.
+    update, ai_off = _is_update(info), _ai_off(info, choices)
     failures, notes = [], []
 
     def record(ok, detail, step, hint):
@@ -981,10 +987,12 @@ def run(args):
         # k. deploy the configs and make them portable. A copytree or write
         #    that hits an OSError mid-iteration is recorded and stepped past,
         #    so a real run still finishes with a report instead of a traceback.
-        saved_edits, kept = [], []
+        saved_edits, kept, deployed = [], [], False
         try:
             if not dry:
                 subprocess.run(["sh", str(Path(args.source) / "hypr" / "scripts" / "migrate-names.sh")])
+                if not update:  # left by an install that was removed since
+                    _update_engine().manifest_path().unlink(missing_ok=True)
             for action in deploy.deploy(src=args.source, config_root=deploy.CONFIG_ROOT,
                                         apply=not dry):
                 if action["action"] == "skip":
@@ -998,6 +1006,7 @@ def run(args):
                 print(f"  {head}: {action['item']} -> {action['dest']}{extra}")
                 if action.get("saved"):
                     saved_edits.append(action)
+            deployed = True
             if saved_edits:
                 notes.append(f"Copied {sum(a['saved'] for a in saved_edits)} files that this run changed to "
                              f"{saved_edits[0]['saved_to']}, in case you had edited them.")
@@ -1023,11 +1032,6 @@ def run(args):
                 notes.append(f"Restored {len(restored)} files from your pillbase-personal repo.")
             elif detail:
                 notes.append("Restore my settings: " + detail + ", skipped.")
-        if "spotify" in choices["extras"]:
-            extras.spotify_theming(deploy.CONFIG_ROOT, lambda argv: _run(argv, dry),
-                                   lambda cmd: _shell(cmd, dry), distro.ROOT, record, notes, dry)
-        if "dictation" in choices["extras"]:
-            extras.dictation_setup(deploy.CONFIG_ROOT, lambda cmd: _shell(cmd, dry), record, notes, dry)
 
         # k2. put the pillbase control CLI on PATH now that the script is deployed.
         ok, detail, linked = link_pillbase_cli(dry)
@@ -1047,7 +1051,7 @@ def run(args):
         ok, detail = seed_wallpapers(dry)
         record(ok, detail, "Seed wallpapers",
                "Copy any image into ~/Pillbase/wallpapers yourself.")
-        if not _is_update(info):
+        if not update:
             ok, detail = seed_app_theme(dry)
             record(ok, detail, "Turn on the app theme",
                    "Turn on App theme in Settings > Appearance.")
@@ -1058,6 +1062,21 @@ def run(args):
             ok, detail = apply_lite(deploy.CONFIG_ROOT, dry)
             record(ok, detail, "Turn off blur and shadows (Lite)",
                    "Turn off Blur and Shadow in Settings > Windows and Settings > Pill.")
+
+        # l2. the install is whole from here on, so record its version before the slow extras:
+        #     stopping during those must not leave a box the updater can't place. After a failed
+        #     deploy there is nothing to record, and the updater offers to complete it.
+        if deployed:
+            ok, detail = _seed_update_baseline(args.source, deploy.CONFIG_ROOT, dry, kept)
+            record(ok, detail, "Seed update baseline",
+                   "Open Settings > Updates once; the first apply sets it up.")
+
+        # l3. the extras that need the deployed configs, with their large downloads.
+        if "spotify" in choices["extras"]:
+            extras.spotify_theming(deploy.CONFIG_ROOT, lambda argv: _run(argv, dry),
+                                   lambda cmd: _shell(cmd, dry), distro.ROOT, record, notes, dry)
+        if "dictation" in choices["extras"]:
+            extras.dictation_setup(deploy.CONFIG_ROOT, lambda cmd: _shell(cmd, dry), record, notes, dry)
 
         # m. themes.
         if choices["sddm"]:
@@ -1123,10 +1142,6 @@ def run(args):
         if keepalive_stop:
             keepalive_stop()
 
-    ok, detail = _seed_update_baseline(args.source, deploy.CONFIG_ROOT, dry, kept)
-    if not ok:
-        failures.append(("Seed update baseline", detail,
-                         "Open Settings > Updates once; the first apply sets it up."))
     _report(plan, failures, notes, info, choices, args, do_pkgs, dry)
     return 0
 

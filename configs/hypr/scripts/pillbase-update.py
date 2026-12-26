@@ -208,7 +208,6 @@ def forget_unknown_shas(clone, manifest):
     if manifest.get("syncedSha") in gone:
         manifest["syncedSha"] = None
     manifest["modules"] = {rel: sha for rel, sha in manifest.get("modules", {}).items() if sha not in gone}
-    return bool(gone)
 
 
 def origin_head(clone):
@@ -728,7 +727,7 @@ def run(mode, remote, config_root, take, install_ids):
         return error_result(classify_git_failure(err), err or "git failed")
 
     head = origin_head(clone)
-    lost = forget_unknown_shas(clone, manifest)
+    forget_unknown_shas(clone, manifest)
     base = manifest.get("syncedSha")
 
     changelog = extract_changelog(clone, base, head)
@@ -751,8 +750,8 @@ def run(mode, remote, config_root, take, install_ids):
     protected_changed = any(r["state"] in ("update", "merged") for r in rows)
     if protected_changed and not behind:
         behind = 1  # an earlier update passed a file by, so there is still something to apply
-    if lost and base is None and code_changed:
-        behind = 1
+    if base is None and code_changed:
+        behind = 1  # an install that was cut short, or one whose commit isn't in the clone
     if base is None and behind:
         changelog = [f"Couldn't tell which version is installed, so this puts every file on the current one from "
                      f"{remote}. Files you edited are copied to {backup_dir().parent} first."]

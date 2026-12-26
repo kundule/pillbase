@@ -265,6 +265,20 @@ def main():
     assert json.loads(ru.manifest_path().read_text())["remote"] == str(origin), "the install's own repo is remembered"
     print("unknown installed commit -> working update: ok")
 
+    """No manifest (an install that was cut short): anything out of date is offered, a current box is left be."""
+    saved = ru.manifest_path().read_text()
+    ru.manifest_path().unlink()
+    assert ru.run("check", str(origin), config, set(), set())["behind"] == 0
+    (config / "quickshell/pill/Look.qml").unlink()
+    res = ru.run("check", str(origin), config, set(), set())
+    assert res["behind"] == 1 and "Couldn't tell" in res["changelog"][0], res
+    ru.run("apply", str(origin), config, set(), set())
+    assert (config / "quickshell/pill/Look.qml").read_text() == "code v4\n"
+    assert json.loads(ru.manifest_path().read_text())["syncedSha"] == ru.origin_head(data)
+    assert ru.run("check", str(origin), config, set(), set())["behind"] == 0
+    ru.manifest_path().write_text(saved)
+    print("cut-short install -> offered an update: ok")
+
     """A re-install records the new commit, and kept files hold on to their merge base."""
     was = json.loads(ru.manifest_path().read_text())["modules"]
     ru.baseline(config, base_before_bump, None, {"hypr/modules/binds.lua", "hypr/hypridle.conf"})

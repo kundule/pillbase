@@ -544,6 +544,8 @@ def uninstall(config_root=CONFIG_ROOT, apply=False):
 
 def _selftest():
     """Dry-run every function against a tempdir, never touching the live config."""
+    import contextlib
+    import io
     import tempfile
 
     passed = 0
@@ -774,13 +776,14 @@ def _selftest():
               "files that aren't edited, or are kept in place, get no copy")
 
     # 11. the installer around deploy(), with HOME and the state dir in the tempdir
-    import pillbase_install
     with tempfile.TemporaryDirectory() as tmp6:
         home = Path(tmp6)
         old_env = dict(os.environ)
         os.environ.update(HOME=tmp6, XDG_STATE_HOME=str(home / "state"), XDG_DATA_HOME=str(home / "data"),
-                          XDG_CONFIG_HOME=str(home / ".config"))
+                          XDG_CONFIG_HOME=str(home / ".config"), XDG_CACHE_HOME=str(home / ".cache"),
+                          XDG_RUNTIME_DIR=tmp6)
         try:
+            import pillbase_install  # only now, it reads the config folder on import
             check(pillbase_install._config_home_problem() == "", "the default ~/.config is accepted")
             os.environ["XDG_CONFIG_HOME"] = str(home / "elsewhere")
             check("elsewhere" in pillbase_install._config_home_problem(), "another XDG_CONFIG_HOME is refused")
@@ -792,6 +795,37 @@ def _selftest():
             flags.write_text('{"appTheme": false}')
             pillbase_install.seed_app_theme(False)
             check(json.loads(flags.read_text())["appTheme"] is False, "a restored app theme choice stays off")
+
+            # An install stopped halfway: nothing that needs root or the network runs.
+            def stop(*args, **kw):
+                raise KeyboardInterrupt
+
+            def install():
+                with contextlib.redirect_stdout(io.StringIO()):
+                    return pi.main()
+
+            pi, argv = pillbase_install, sys.argv
+            pi._run = pi._shell = lambda *args, **kw: (True, "")
+            pi.sudo_keepalive = lambda: None
+            pi.extras.low_spec = lambda: True
+            pi.extras.default_keys = lambda *args: {"dictation"}
+            manifest_file = home / "state" / "pillbase" / "update.json"
+            sys.argv = ["pillbase_install.py", "--quickstart", "--no-deps"]
+            flags.unlink()
+            manifest_file.write_text('{"syncedSha": "from an install that was removed"}')
+            neutralize_step, pi.deploy.neutralize = pi.deploy.neutralize, stop
+            check(install() == 130 and not manifest_file.exists() and not flags.exists(),
+                  "stopped while deploying: the version isn't recorded")
+            check(pi.detect()["existing"]["hypr"]["managed"] and not pi._is_update(pi.detect()),
+                  "running it again still counts as the first install")
+            pi.deploy.neutralize, pi.extras.dictation_setup = neutralize_step, stop
+            check(install() == 130 and json.loads(flags.read_text())["askAi"] is False,
+                  "stopped during the big downloads: the first-install choices are in")
+            if (REPO_ROOT / ".git").exists():
+                check(len(json.loads(manifest_file.read_text())["syncedSha"]) == 40,
+                      "stopped during the big downloads: the version is recorded")
+            check(pi._is_update(pi.detect()), "from there on a re-install is an update")
+            sys.argv = argv
 
             fork, repo = home / "fork.git", home / "repo"
 
