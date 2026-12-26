@@ -40,6 +40,9 @@ Singleton {
     property var steps: []
     /** A command waiting for the user's yes, and one they can only run themselves. */
     property string confirm: ""
+    /** The question over it and the word on its button; empty for a command. */
+    property string confirmTitle: ""
+    property string confirmGo: ""
     property double confirmAt: 0
     property string manual: ""
     /** Things found that fit equally well, for the user to choose from: {name, by, kind}. */
@@ -49,6 +52,8 @@ Singleton {
     /** Earlier questions since the surface opened, so "open the second one" works. */
     property var history: []
     property var urls: []
+    /** Whether this conversation has seen files, logs or selected text: then nothing goes to the web without a yes. */
+    property bool seenPrivate: false
 
     readonly property bool busy: runProc.running
     readonly property bool loading: grabProc.running
@@ -120,6 +125,7 @@ Singleton {
         draft = "";
         history = [];
         urls = [];
+        seenPrivate = false;
     }
 
     /** Forgets the highlighted text or picture, for a plain question: a selection outlives the moment it was made. */
@@ -245,6 +251,8 @@ Singleton {
         } else if (d.confirm) {
             why = d.why || "";
             confirmAt = Date.now();
+            confirmTitle = d.title || "";
+            confirmGo = d.go || "";
             confirm = d.confirm;
         } else if (d.pick) {
             picks = d.pick;
@@ -259,6 +267,7 @@ Singleton {
             if (action === "custom") {
                 history = history.concat([{ q: instruction, a: result }]).slice(-4);
                 urls = d.urls || [];
+                seenPrivate = d.private === true;
                 if (launched && steps.length === 1)
                     finished();
             }
@@ -329,7 +338,7 @@ Singleton {
         stdinEnabled: true
         command: agent ? ["python3", root.scripts + "askagent.py", "run"] : ["python3", root.script, "run"]
         onStarted: write(JSON.stringify({ action: root.action, instruction: root.instruction, text: root.source, model: root.model,
-            image: root.image, history: root.history, urls: root.urls }) + "\n")
+            image: root.image, history: root.history, urls: root.urls, private: root.seenPrivate }) + "\n")
         onExited: {
             root.confirm = "";
             root.picks = [];

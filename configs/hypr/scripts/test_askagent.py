@@ -46,7 +46,9 @@ def main():
         assert not a.public(u), u
 
     home = a.HOME
-    for p in ("~/.ssh/config", "~/.ssh/id_ed25519", "~/x/.env", "~/my-passwords.txt", "~/.mozilla/firefox/x", "/etc/shadow", "~/.claude.json", "~/.bash_history"):
+    for p in ("~/.ssh/config", "~/.ssh/id_ed25519", "~/x/.env", "~/my-passwords.txt", "~/.mozilla/firefox/x", "/etc/shadow", "~/.claude.json", "~/.bash_history",
+              "~/.local/share/pillbase-dictate/history.json", "~/.cache/pillbase/shot-index.json", "~/.cache/cliphist/db", "~/.config/mozilla/x",
+              "~/.config/zen/x", "~/.config/google-chrome-beta/x", "~/.thunderbird/x", "~/.var/app/org.mozilla.firefox/x"):
         assert a.local(p)[0] is None, p
     assert "outside" in a.local("/proc/self/environ")[1]
     with tempfile.TemporaryDirectory() as d:
@@ -87,6 +89,54 @@ def main():
         assert "hunter2" not in inside and "[hidden]" in inside, inside
         assert "hunter2" not in quiet(a.act, st, "read_file", {"path": str(a.HOME / "Downloads/note.txt")})[0]
         a.HOME = home
+
+    with tempfile.TemporaryDirectory() as d:
+        a.HOME, home = Path(d).resolve(), a.HOME
+        for name in ("Backup 12:30/secrets/keys.txt", "Backup 12:30/ok.txt"):
+            (a.HOME / name).parent.mkdir(parents=True, exist_ok=True)
+            (a.HOME / name).write_text("needle")
+        inside, _ = quiet(a.act, st, "search_inside", {"text": "needle"})
+        assert "ok.txt" in inside and "keys.txt" not in inside, "a colon in a folder name hides nothing"
+        a.HOME = home
+
+    # what may leave the computer
+    sent, opened, real_open, real_popen, real_public, real_listen = [], [], a.urllib.request.urlopen, a.subprocess.Popen, a.public, a.listen
+
+    class Reply(io.BytesIO):
+        pass
+
+    def fake_open(req, timeout=0):
+        sent.append(json.loads(req.data)["params"]["arguments"]["query"])
+        text = "Title: A\nURL: https://found.example/a\nText: hello\nURL: http://192.168.0.1/reboot"
+        return Reply(json.dumps({"result": {"content": [{"text": text}]}}).encode())
+    a.urllib.request.urlopen, a.subprocess.Popen = fake_open, lambda cmd, **_: opened.append(cmd[1])
+    try:
+        fresh = lambda said="": {"said": said, "typed": a.typed_addresses(said), "urls": a.typed_addresses(said), "manual": False, "private": False}
+        s = fresh()
+        a.listen = lambda: 1 / 0
+        _, out = quiet(a.act, s, "web_search", {"query": "kernel news"})
+        assert sent == ["kernel news"] and not any("confirm" in e for e in out), "nothing private: no question"
+        assert a.act(s, "open_path", {"target": "http://192.168.0.1/reboot"}).startswith("Refused") and not opened, "planted home address"
+        quiet(a.act, s, "read_log", {"service": "no such name"})
+        assert s["private"]
+        for answer, count in (({}, 1), ({"ok": False}, 1), ({"ok": "yes"}, 1), ({"ok": True}, 2)):
+            a.listen = lambda answer=answer: answer
+            r, out = quiet(a.act, s, "web_search", {"query": "my secret"})
+            assert len(sent) == count and out[0]["confirm"] == "my secret" and out[0]["go"] == "Search", (answer, out)
+            assert (r == a.SAID_NO) == (count == 1)
+        a.public, a.listen = lambda u: True, lambda: {}
+        assert quiet(a.act, s, "open_path", {"target": "https://found.example/a"})[0] == a.SAID_NO and not opened
+        assert quiet(a.act, s, "read_page", {"url": "https://found.example/a"})[0] == a.SAID_NO
+        s = dict(fresh("open youtube and http://192.168.0.5/x"), private=True)
+        quiet(a.act, s, "open_path", {"target": "HTTP://192.168.0.5/x//"})
+        quiet(a.act, s, "open_path", {"target": "https://YouTuBe.com"})
+        assert opened == ["http://192.168.0.5/x", "https://youtube.com/"], "the user's own address, in the user's spelling, unasked"
+        chat, a.chat = a.chat, lambda *_: ("fine", [])
+        for req, private in (({}, False), ({"text": "x"}, True), ({"private": True}, True)):
+            assert quiet(a.run, {"instruction": "x", "model": "m", **req})[1][-1]["private"] is private, req
+        a.chat = chat
+    finally:
+        a.urllib.request.urlopen, a.subprocess.Popen, a.public, a.listen = real_open, real_popen, real_public, real_listen
 
     apps = {"org.gnome.Nautilus": ("Files", "File Manager", "nautilus"), "spotify": ("Spotify", "", "spotify"),
             "steam": ("Steam", "", "steam"), "code": ("VSCodium", "Text Editor", "codium")}

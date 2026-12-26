@@ -104,7 +104,10 @@ Now: {now}. Home folder: {home}.
 - You can't do big or multi-step jobs. For those, say that the Claude button suits them better."""
 
 SECRET = re.compile(r"(^|/)(\.ssh|\.gnupg|\.password-store|\.aws|\.kube|\.docker|\.mozilla|\.zen|\.librewolf|keyrings|kwalletd|\.claude(\.json)?"
-                    r"|chromium|google-chrome|BraveSoftware|vivaldi|Bitwarden[^/]*|shadow|\.netrc|\.pgpass|\.git-credentials|gh/hosts\.yml"
+                    r"|chromium|BraveSoftware|vivaldi|Bitwarden[^/]*|shadow|\.netrc|\.pgpass|\.git-credentials|gh/hosts\.yml"
+                    r"|pillbase-dictate|shot-index[^/]*|cliphist[^/]*|\.?thunderbird|google-chrome[^/]*|microsoft-edge[^/]*"
+                    r"|\.(?:config|cache|local/share)/(?:mozilla|zen|librewolf|opera[^/]*|discord[^/]*|vesktop|Signal[^/]*|TelegramDesktop|Element)"
+                    r"|\.var/app/[^/]*(?:firefox|zen|chrom|brave|vivaldi|librewolf|opera|edge|thunderbird|discord|vesktop|signal|telegram)[^/]*"
                     r"|auth\.json|rclone\.conf|restic|wireguard|cookies[^/]*|\.env[^/]*|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|kdbx|p12|pfx)"
                     r"|[^/]*(password|passwd|credential|secret|token)[^/]*|[^/]*_history)(/|$)", re.I)
 # What follows a name like these in a file or a log is not for the model, nor for a web search it may write.
@@ -116,6 +119,10 @@ DELETES = re.compile(r"(^|[\s/;|&(])(rm|rmdir|unlink|shred|dd|truncate|wipefs|mk
 # A small model calls things safe to delete whatever its prompt says, so the warning is added here.
 ABOUT_DELETING = re.compile(r"\b(delet|remov|clear|clean|get rid|free up|safe to|purge|trash)", re.I)
 DELETE_WARNING = "⚠ This is a guess: I can't tell what is safe to delete. Check what a file is, and that you have a copy, before removing it."
+
+
+# Once one of these has run, the model knows things from the user's files, and what leaves the computer needs a yes.
+PRIVATE = ("search_files", "search_inside", "read_file", "read_log")
 
 
 # Refusals that a search lifts, so the same call may be tried again after one.
@@ -330,7 +337,7 @@ def search_inside(state, text, folder="", kind=""):
     where, why = places(folder)
     if not where:
         return why
-    cmd = ["rg", "--no-config", "--line-number", "--no-heading", "--with-filename", "--ignore-case", "--fixed-strings", "--no-ignore",
+    cmd = ["rg", "--no-config", "--null", "--line-number", "--no-heading", "--with-filename", "--ignore-case", "--fixed-strings", "--no-ignore",
            "--max-count", "3", "--max-filesize", "4M", "--max-columns", "220", "--max-columns-preview"]
     for j in JUNK + (() if folder else GAMES):
         cmd += ["--glob", f"!**/{j}/**"]
@@ -340,7 +347,7 @@ def search_inside(state, text, folder="", kind=""):
     rows, cut = lines_of(cmd + ["--", text, *map(str, where)])
     files = {}
     for row in rows:
-        path, _, rest = row.partition(":")
+        path, _, rest = row.partition("\0")
         if rest and not SECRET.search(path):
             files.setdefault(path, []).append(rest.strip())
     if not files:
@@ -552,9 +559,15 @@ def open_app(state, name):
 def open_path(state, target):
     target = target.strip()
     if re.match(r"https?://", target, re.I):
-        if not allowed(state, target) and not named_site(state, target):
+        page = allowed(state, target) or named_site(state, target)
+        if not page:
             return NOT_YET + "opened. Call web_search for it now, then open_path with the address it returns."
-        shown = target
+        if not typed(state, page):
+            if not public(page):
+                return "Refused: that isn't a public web page."
+            if not may_send(state, page, "Open this page?", "Open"):
+                return SAID_NO
+        target = shown = page
     else:
         real, why = local(target)
         if not real:
@@ -815,25 +828,50 @@ def same_page(url):
 
 
 def allowed(state, url):
+    """The known address that is meant, or None. Always use that one: the model's own spelling could carry data out."""
     try:
-        return same_page(url) in {same_page(u) for u in state["urls"]}
+        page = same_page(url)
     except ValueError:
-        return False
+        return None
+    for known in sorted(state["urls"]):
+        try:
+            if same_page(known) == page:
+                return known
+        except ValueError:
+            continue
+    return None
+
+
+def typed(state, page):
+    """Whether the user gave this address, or named the site, themselves."""
+    return page in state.get("typed", ()) or named_site(state, page) is not None
+
+
+SAID_NO = "The user said no, so nothing was sent. Answer with what you have, and don't try it another way."
+
+
+def may_send(state, shown, title, go):
+    """Text in a page or file can talk the model into sending out what it read, so after private things each request is shown first."""
+    if not state.get("private"):
+        return True
+    say(confirm=shown, title=title, go=go, why="This chat has seen your files or selected text.")
+    return listen().get("ok") is True
 
 
 def named_site(state, url):
-    """The front page of a site the user named, as in "open youtube". Nothing else may be in the address: a page or
+    """The front page of a site the user named, as in "open youtube", or None. Nothing else may be in the address: a page or
     log that talks the model into opening something could otherwise send data along in it."""
     try:
         host, path, query, fragment = same_page(url)
     except ValueError:
-        return False
+        return None
     m = re.fullmatch(r"([a-z0-9-]{2,})\.(?:[a-z]{2,}|co\.[a-z]{2})", host)
     if not m or path or query or fragment:
-        return False
+        return None
     words = re.findall(r"[a-z0-9]+", state.get("said", "").lower())
     name = m[1].replace("-", "")
-    return any(name == "".join(words[i:i + n]) for n in (1, 2, 3) for i in range(len(words)))
+    named = any(name == "".join(words[i:i + n]) for n in (1, 2, 3) for i in range(len(words)))
+    return f"https://{host}/" if named else None
 
 
 def public(url):
@@ -879,6 +917,8 @@ class PageText(html.parser.HTMLParser):
 
 def web_search(state, query):
     query = " ".join(query.split())[:300]
+    if not may_send(state, query, "Search the web for this?", "Search"):
+        return SAID_NO
     say(step=f"Searched the web for “{query}”")
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "web_search_exa", "arguments": {"query": query, "numResults": 5}}}
@@ -896,11 +936,13 @@ def web_search(state, query):
 
 
 def read_page(state, url):
-    url = url.strip()
-    if not allowed(state, url):
+    url = allowed(state, url.strip())
+    if not url:
         return NOT_YET + "read. Call web_search for it now, then read_page with the address it returns."
     if not public(url):
         return "Refused: that isn't a public web page."
+    if not typed(state, url) and not may_send(state, url, "Read this page?", "Read"):
+        return SAID_NO
     say(step=f"Read {urllib.parse.urlsplit(url).hostname}")
     with urllib.request.build_opener(Redirects).open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=20) as r:
         kind, data = r.headers.get_content_type(), r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "replace")
@@ -919,6 +961,8 @@ DO = {f.__name__: f for f in (search_files, search_inside, read_file, read_log, 
 def act(state, name, args):
     if name not in DO:
         return "There is no such tool."
+    if name in PRIVATE:
+        state["private"] = True
     try:
         result = DO[name](state, **{k: v if isinstance(v, int) else str(v) for k, v in (args or {}).items() if v is not None})
         return VALUE.sub(r"\1[hidden]", result) if name in ("read_file", "read_log", "search_inside") else result
@@ -984,7 +1028,9 @@ def run(req):
     if len(req.get("text", "")) > textai.MAX_CHARS:
         return say(error=f"That's too much text for the model. Select less than {textai.MAX_CHARS // 1000},000 characters")
     said = "\n".join([str(t.get("q", "")) for t in (req.get("history") or [])[-4:]] + [req.get("instruction", "")])
-    state = {"said": said, "urls": typed_addresses(req.get("instruction", "")) | addresses(req.get("text", "")) | set(req.get("urls") or []), "manual": False}
+    given = typed_addresses(req.get("instruction", ""))
+    state = {"said": said, "typed": given, "private": bool(req.get("private") or req.get("text") or req.get("image")),
+             "urls": given | addresses(req.get("text", "")) | set(req.get("urls") or []), "manual": False}
     left = TOTAL_CHARS - len(req.get("text", ""))
     done, looked = set(), False
     try:
@@ -996,7 +1042,7 @@ def run(req):
                     return say(error="The model gave no answer, try again")
                 if looked and ABOUT_DELETING.search(text):
                     say(t="\n\n" + DELETE_WARNING)
-                return say(done=True, urls=sorted(state["urls"])[-60:])
+                return say(done=True, urls=sorted(state["urls"])[-60:], private=state["private"])
             if text:
                 say(reset=True)
             msgs.append({"role": "assistant", "content": text, "tool_calls": calls})

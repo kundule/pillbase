@@ -446,7 +446,7 @@ PillSurface {
 
                 Text {
                     width: parent.width
-                    text: (root.asking ? "Run this?" : "Only you can run this one.") + (TextAi.why.length > 0 ? "  " + TextAi.why : "")
+                    text: (root.asking ? (TextAi.confirmTitle || "Run this?") : "Only you can run this one.") + (TextAi.why.length > 0 ? "  " + TextAi.why : "")
                     color: Theme.subtle
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
@@ -469,7 +469,7 @@ PillSurface {
                         s: root.s
                         visible: root.asking
                         kind: "primary"
-                        text: "Run  ↵"
+                        text: (TextAi.confirmGo || "Run") + "  ↵"
                         onClicked: TextAi.answer(true)
                     }
                     Button {
