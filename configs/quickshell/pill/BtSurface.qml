@@ -437,6 +437,7 @@ PillSurface {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: Math.min(implicitWidth, nameRow.width - (usbTag.visible ? usbTag.width + nameRow.spacing : 0))
                                             text: root.rowName(conItem.modelData)
+                                            textFormat: Text.PlainText
                                             color: Theme.cream
                                             font.family: Theme.font
                                             font.pixelSize: Theme.fs.body * root.s
@@ -625,6 +626,7 @@ PillSurface {
                                     Text {
                                         width: parent.width
                                         text: root.nameOf(devItem.modelData) || "Unknown device"
+                                        textFormat: Text.PlainText
                                         color: devItem.lit ? Theme.cream : Theme.subtle
                                         font.family: Theme.font
                                         font.pixelSize: Theme.fs.body * root.s
@@ -636,6 +638,7 @@ PillSurface {
                                         width: parent.width
                                         visible: devItem.meta.length > 0
                                         text: devItem.meta
+                                        textFormat: Text.PlainText
                                         color: Theme.textFaint
                                         font.family: Theme.font
                                         font.pixelSize: Theme.fs.meta * root.s

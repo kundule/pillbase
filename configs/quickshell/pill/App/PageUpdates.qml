@@ -793,6 +793,7 @@ AppPage {
                             x: 16 * page.s
                             width: parent.width - x
                             text: String(logLine.modelData)
+                            textFormat: Text.PlainText
                             color: Theme.cream
                             wrapMode: Text.WordWrap
                             lineHeight: 1.15

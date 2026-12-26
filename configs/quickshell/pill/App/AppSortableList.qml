@@ -293,6 +293,7 @@ Item {
                         anchors.leftMargin: 10 * list.s
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.label || row.modelData.id || ""
+                        textFormat: Text.PlainText
                         color: row.off ? Theme.textFaint : Theme.cream
                         font.family: Theme.font
                         font.pixelSize: 13 * list.s
@@ -306,6 +307,7 @@ Item {
                         anchors.rightMargin: 10 * list.s
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.sub || ""
+                        textFormat: Text.PlainText
                         color: Theme.textFaint
                         elide: Text.ElideRight
                         font.family: Theme.font

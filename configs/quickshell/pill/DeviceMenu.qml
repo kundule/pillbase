@@ -83,6 +83,7 @@ Item {
                     anchors.rightMargin: Theme.sp.s * menu.s
                     anchors.verticalCenter: parent.verticalCenter
                     text: Sound.label(devRow.modelData)
+                    textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: devRow.current ? Theme.cream : Theme.subtle
                     font.family: Theme.font

@@ -137,6 +137,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         text: root.subLabel
+        textFormat: Text.PlainText
         color: root.lit ? Theme.cream : Theme.textFaint
         font.family: Theme.font
         font.pixelSize: Theme.fs.meta * root.s

@@ -448,6 +448,7 @@ PillSurface {
                             anchors.fill: parent
                             visible: !appRow.editing
                             text: appRow.entry ? appRow.entry.name : ""
+                            textFormat: Text.PlainText
                             color: Theme.cream
                             font.family: Theme.font
                             font.pixelSize: Theme.fs.body * root.s
@@ -484,6 +485,7 @@ PillSurface {
                         width: parent.width
                         visible: appRow.secondary.length > 0
                         text: appRow.secondary
+                        textFormat: Text.PlainText
                         color: appRow.selected ? Theme.subtle : Theme.textFaint
                         font.family: Theme.font
                         font.pixelSize: Theme.fs.meta * root.s

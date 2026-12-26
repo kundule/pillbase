@@ -41,6 +41,7 @@ Face {
             anchors.verticalCenter: parent.verticalCenter
             Text {
                 text: Players.title
+                textFormat: Text.PlainText
                 color: Theme.cream
                 font.family: Theme.font
                 font.pixelSize: 12.5 * face.s
@@ -50,6 +51,7 @@ Face {
             }
             Text {
                 text: Players.artist
+                textFormat: Text.PlainText
                 color: Theme.dim
                 font.family: Theme.font
                 font.pixelSize: 10.5 * face.s

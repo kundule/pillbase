@@ -359,6 +359,7 @@ PillSurface {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !root.canPick && root.serviceLabel.length > 0
                 text: root.serviceLabel
+                textFormat: Text.PlainText
                 color: Theme.textFaint
                 font.family: Theme.font
                 font.pixelSize: Theme.fs.meta * root.s
@@ -399,6 +400,7 @@ PillSurface {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.serviceLabel
+                        textFormat: Text.PlainText
                         color: Theme.cream
                         font.family: Theme.font
                         font.pixelSize: Theme.fs.meta * root.s
@@ -430,6 +432,7 @@ PillSurface {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: srcLine.tail
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: Theme.textFaint
                 font.family: Theme.font
@@ -496,6 +499,7 @@ PillSurface {
                                 spacing: 0
                                 Text {
                                     text: Players.labelOf(bub.modelData)
+                                    textFormat: Text.PlainText
                                     color: bub.isActive ? Theme.bright : Theme.subtle
                                     font.family: Theme.font
                                     font.pixelSize: Theme.fs.meta * root.s
@@ -503,6 +507,7 @@ PillSurface {
                                 }
                                 Text {
                                     text: Players.nowPlayingFor(bub.modelData)
+                                    textFormat: Text.PlainText
                                     color: Theme.textFaint
                                     font.family: Theme.font
                                     font.pixelSize: Theme.fs.meta * root.s

@@ -267,6 +267,7 @@ Item {
 
                 Text {
                     text: content.trackTitle.length > 0 ? content.trackTitle : "Unknown"
+                    textFormat: Text.PlainText
                     color: Theme.bright
                     font.family: Theme.font
                     font.pixelSize: 12 * content.s
@@ -277,6 +278,7 @@ Item {
                 Text {
                     visible: content.metaLine.length > 0
                     text: content.metaLine
+                    textFormat: Text.PlainText
                     color: Theme.dim
                     font.family: Theme.font
                     font.pixelSize: 10 * content.s

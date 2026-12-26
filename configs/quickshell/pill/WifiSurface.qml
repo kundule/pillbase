@@ -580,6 +580,7 @@ PillSurface {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 96 * root.s)
             text: root.statusText
+            textFormat: Text.PlainText
             color: root.activeNet ? Theme.vermLit : Theme.textFaint
             font.family: Theme.font
             font.pixelSize: Theme.fs.meta * root.s
@@ -721,6 +722,7 @@ PillSurface {
                                 anchors.rightMargin: Theme.sp.s * root.s
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: netItem.ssid.length ? netItem.ssid : "Hidden network"
+                                textFormat: Text.PlainText
                                 color: netItem.isActive ? Theme.vermLit : (netItem.lit ? Theme.cream : Theme.subtle)
                                 font.family: Theme.font
                                 font.pixelSize: Theme.fs.body * root.s
@@ -770,6 +772,7 @@ PillSurface {
                             visible: netItem.isActive && root.connDetail.length > 0
                             width: parent.width
                             text: root.connDetail
+                            textFormat: Text.PlainText
                             color: Theme.textFaint
                             font.family: Theme.font
                             font.pixelSize: Theme.fs.meta * root.s
@@ -920,6 +923,7 @@ PillSurface {
                             visible: netItem.asking && root.connectFailed
                             width: parent.width
                             text: "Couldn't connect" + (root.connFailReason.length ? ": " + root.connFailReason : "")
+                            textFormat: Text.PlainText
                             color: Theme.danger
                             font.family: Theme.font
                             font.pixelSize: Theme.fs.meta * root.s
@@ -989,6 +993,7 @@ PillSurface {
                     anchors.rightMargin: Theme.sp.s * root.s
                     anchors.verticalCenter: parent.verticalCenter
                     text: cr.value.length ? cr.value : "Click to set"
+                    textFormat: Text.PlainText
                     color: crArea.containsMouse ? Theme.bright : (cr.value.length ? (cr.secret ? Theme.flameCore : Theme.cream) : Theme.textFaint)
                     font.family: Theme.font
                     font.pixelSize: Theme.fs.body * root.s

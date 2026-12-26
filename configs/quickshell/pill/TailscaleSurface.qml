@@ -143,6 +143,7 @@ PillSurface {
                     width: parent.width
                     elide: Text.ElideRight
                     text: Tailscale.on ? Tailscale.exitLabel : (Tailscale.up ? "No exit node" : Tailscale.stateText)
+                    textFormat: Text.PlainText
                     color: Tailscale.on ? Theme.onGlow : Theme.cream
                     font.family: Theme.font
                     font.pixelSize: Theme.fs.body * root.s
@@ -198,6 +199,7 @@ PillSurface {
             width: parent.width
             wrapMode: Text.Wrap
             text: Tailscale.error
+            textFormat: Text.PlainText
             color: Theme.vermLit
             font.family: Theme.font
             font.pixelSize: Theme.fs.meta * root.s
@@ -280,6 +282,7 @@ PillSurface {
                     anchors.leftMargin: 18 * root.s
                     anchors.verticalCenter: parent.verticalCenter
                     text: item.modelData.city
+                    textFormat: Text.PlainText
                     color: item.modelData.active ? Theme.onGlow : Theme.cream
                     font.family: Theme.font
                     font.pixelSize: Theme.fs.body * root.s
@@ -293,6 +296,7 @@ PillSurface {
                     width: Math.max(0, Math.min(implicitWidth, item.width - cityText.width - 62 * root.s))
                     elide: Text.ElideRight
                     text: item.modelData.country
+                    textFormat: Text.PlainText
                     color: Theme.textFaint
                     font.family: Theme.font
                     font.pixelSize: Theme.fs.meta * root.s

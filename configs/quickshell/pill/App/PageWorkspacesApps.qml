@@ -216,6 +216,7 @@ Item {
                     anchors.leftMargin: 12 * root.s
                     anchors.verticalCenter: parent.verticalCenter
                     text: entry.label
+                    textFormat: Text.PlainText
                     color: Theme.cream
                     font.family: Theme.font
                     font.pixelSize: 13 * root.s
@@ -229,6 +230,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: entry.modelData !== entry.label
                     text: entry.modelData
+                    textFormat: Text.PlainText
                     color: Theme.textFaint
                     elide: Text.ElideRight
                     font.family: "JetBrains Mono"
@@ -313,6 +315,7 @@ Item {
                         anchors.rightMargin: 8 * root.s
                         anchors.verticalCenter: parent.verticalCenter
                         text: hit.modelData.name || ""
+                        textFormat: Text.PlainText
                         color: root.current === hit.index ? Theme.cream : Theme.subtle
                         elide: Text.ElideRight
                         font.family: Theme.font

@@ -649,6 +649,7 @@ AppPage {
         onClicked: page.copy(modelData.value, modelData.label)
         Text {
             text: cr.modelData.value
+            textFormat: Text.PlainText
             color: Theme.subtle
             font.family: Theme.font
             font.pixelSize: 12.5 * page.s

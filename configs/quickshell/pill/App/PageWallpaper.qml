@@ -372,6 +372,7 @@ AppPage {
                             width: parent.width
                             elide: Text.ElideRight
                             text: page.mEntry ? page.mEntry.name : ""
+                            textFormat: Text.PlainText
                             color: Theme.cream
                             font.family: Theme.font
                             font.pixelSize: 13.5 * page.s
@@ -381,6 +382,7 @@ AppPage {
                         Text {
                             width: parent.width
                             wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: {
                                 if (!page.mEntry)
                                     return "";
@@ -975,6 +977,7 @@ AppPage {
                             topPadding: 16 * page.s
                             bottomPadding: 4 * page.s
                             text: opt.o.label
+                            textFormat: Text.PlainText
                             color: Theme.cream
                             font.family: Theme.font
                             font.pixelSize: 12.5 * page.s
@@ -1396,6 +1399,7 @@ AppPage {
                         Text {
                             width: parent.width
                             wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: (Workshop.creatorOf(wsCard.it) ? "by " + Workshop.creatorOf(wsCard.it) + "  ·  " : "")
                                 + page.wsCount(wsCard.it.subscriptions) + " subscribers"
                                 + (wsCard.w.votes_up !== undefined ? "  ·  " + page.wsCount(wsCard.w.votes_up) + " up / " + page.wsCount(wsCard.w.votes_down) + " down" : "")
@@ -1409,6 +1413,7 @@ AppPage {
                             width: parent.width
                             wrapMode: Text.Wrap
                             text: String(wsCard.it.tags || "")
+                            textFormat: Text.PlainText
                             color: Theme.textFaint
                             font.family: Theme.font
                             font.pixelSize: 11.5 * page.s
@@ -1422,6 +1427,7 @@ AppPage {
                                 width: parent.width
                                 wrapMode: Text.Wrap
                                 text: "Needs " + r.title + (r.installed ? " (installed)" : " (downloads with it)")
+                                textFormat: Text.PlainText
                                 color: r.installed ? Theme.textFaint : Theme.cream
                                 font.family: Theme.font
                                 font.pixelSize: 12 * page.s
@@ -1433,6 +1439,7 @@ AppPage {
                             width: parent.width
                             wrapMode: Text.Wrap
                             text: wsCard.dl ? wsCard.dl.message : ""
+                            textFormat: Text.PlainText
                             color: wsCard.st === "error" ? Theme.danger : Theme.cream
                             font.family: Theme.font
                             font.pixelSize: 12 * page.s
@@ -1696,6 +1703,7 @@ AppPage {
                         anchors.topMargin: 4 * page.s
                         width: parent.width
                         text: card.modelData.name
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: card.on ? Theme.cream : Theme.textFaint
                         font.family: Theme.font
@@ -1857,6 +1865,7 @@ AppPage {
                         anchors.topMargin: 4 * page.s
                         width: parent.width
                         text: wcard.modelData.title
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: wcard.picked ? Theme.cream : Theme.subtle
                         font.family: Theme.font

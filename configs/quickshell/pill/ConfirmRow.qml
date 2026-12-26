@@ -22,6 +22,7 @@ Item {
         anchors.rightMargin: Theme.sp.s * confirm.s
         anchors.verticalCenter: parent.verticalCenter
         text: confirm.status
+        textFormat: Text.PlainText
         color: Theme.textFaint
         elide: Text.ElideRight
         font.family: Theme.font

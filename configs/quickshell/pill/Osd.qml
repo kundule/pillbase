@@ -396,6 +396,7 @@ Item {
             Text {
                 width: parent.width
                 text: root.subjectHas ? root.subjectTitle : "Nothing playing"
+                textFormat: Text.PlainText
                 color: Theme.cream
                 font.family: Theme.font
                 font.pixelSize: Theme.fs.title * root.s
@@ -407,6 +408,7 @@ Item {
             Text {
                 width: parent.width
                 text: root.subjectArtist
+                textFormat: Text.PlainText
                 color: Theme.textFaint
                 font.family: Theme.font
                 font.pixelSize: Theme.fs.meta * root.s

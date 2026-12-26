@@ -114,6 +114,7 @@ Item {
                 id: titleText
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.title
+                textFormat: Text.PlainText
                 color: Theme.cream
                 font.family: Theme.font
                 font.pixelSize: Theme.fs.meta * root.s
@@ -124,6 +125,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: root.desc.length > 0
                 text: root.desc
+                textFormat: Text.PlainText
                 color: Theme.subtle
                 font.family: Theme.font
                 font.pixelSize: Theme.fs.meta * root.s

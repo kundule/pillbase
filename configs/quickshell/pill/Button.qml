@@ -39,6 +39,7 @@ Rectangle {
         id: label
         anchors.centerIn: parent
         text: btn.text
+        textFormat: Text.PlainText
         color: btn.primary ? Theme.onAccent : (btn.danger ? Theme.danger : Theme.cream)
         font.family: Theme.font
         font.pixelSize: Theme.fs.meta * btn.s
