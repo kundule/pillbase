@@ -30,8 +30,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Pillbase's repo (a fork of Gakuseei/Ricelin). PILLBASE_REMOTE points it at your own fork.
-DEFAULT_REMOTE = os.environ.get("PILLBASE_REMOTE") or "https://github.com/kundule/pillbase.git"
+# Pillbase's repo (a fork of Gakuseei/Ricelin). An install from your own fork records that one in the
+# manifest instead, and PILLBASE_REMOTE goes before both.
+DEFAULT_REMOTE = "https://github.com/kundule/pillbase.git"
 
 PROTECTED = [
     "hypr/modules/decoration.lua",
@@ -194,6 +195,21 @@ def ensure_clone(remote, do_fetch):
     return clone
 
 
+def has_commit(clone, sha):
+    """False for a commit the clone doesn't hold: installed from a fork or unpushed work, or since rewritten."""
+    return subprocess.run(["git", "-C", str(clone), "cat-file", "-e", f"{sha}^{{commit}}"],
+                          capture_output=True, check=False).returncode == 0
+
+
+def forget_unknown_shas(clone, manifest):
+    """Drop recorded shas that can't serve as a merge base, so those files are handled as having none."""
+    shas = {manifest.get("syncedSha"), *manifest.get("modules", {}).values()} - {None}
+    gone = {sha for sha in shas if not has_commit(clone, sha)}
+    if manifest.get("syncedSha") in gone:
+        manifest["syncedSha"] = None
+    manifest["modules"] = {rel: sha for rel, sha in manifest.get("modules", {}).items() if sha not in gone}
+
+
 def origin_head(clone):
     return git(clone, "rev-parse", "origin/main").strip()
 
@@ -286,6 +302,14 @@ def merge_file(theirs, base, new):
         return result.stdout, result.returncode == 0
 
 
+def shipped_base(clone, head, rel, live):
+    """The newest commit up to head that shipped exactly this content for rel, or None when it was edited."""
+    for sha in git(clone, "log", "--format=%H", head, "--", f"configs/{rel}").split():
+        if show_at(clone, sha, rel) == live:
+            return sha
+    return None
+
+
 def module_name(rel):
     return Path(rel).stem
 
@@ -294,42 +318,51 @@ def reconcile_protected(clone, config_root, manifest, head, apply, take):
     """
     Three-way merge each protected file against its recorded base sha. Returns the
     module report rows, the conflict list, and the manifest sha updates to commit on
-    apply. A file with no recorded base is skipped here and baselined by the caller.
+    apply.
+
+    A file has no recorded base when it joined PROTECTED after the install. An
+    unedited one is then recognised by the version it was shipped as, an edited one
+    is merged from the last synced version, and a missing one is put in place. An
+    edited one with nothing to merge from is a conflict once, and counts from head on.
     """
     rows = []
     conflicts = []
     sha_updates = {}
     for rel in PROTECTED:
-        base_sha = manifest.get("modules", {}).get(rel)
-        if not base_sha:
-            continue
         new = show_at(clone, head, rel)
-        base = show_at(clone, base_sha, rel)
-        if new is None or base is None:
-            continue
-        if new == base:
-            rows.append({"name": module_name(rel), "path": rel, "state": "clean"})
+        if new is None:
             continue
         live_path = config_root / rel
-        theirs = live_path.read_bytes() if live_path.exists() else base
+        live = live_path.read_bytes() if live_path.exists() else None
+        base_sha = manifest.get("modules", {}).get(rel)
+        if not base_sha and live is not None:
+            base_sha = shipped_base(clone, head, rel, live) or manifest.get("syncedSha")
+        base = show_at(clone, base_sha, rel) if base_sha else None
+        theirs = base if live is None else live
+        if new in (base, theirs):
+            sha_updates[rel] = head
+            rows.append({"name": module_name(rel), "path": rel, "state": "clean"})
+            continue
         if theirs == base:
             if apply:
                 atomic_write_bytes(live_path, new)
-                sha_updates[rel] = head
+            sha_updates[rel] = head
             rows.append({"name": module_name(rel), "path": rel, "state": "update"})
             continue
-        merged, clean = merge_file(theirs, base, new)
+        merged, clean = merge_file(theirs, base, new) if base is not None else (None, False)
         if clean:
             if apply:
                 atomic_write_bytes(live_path, merged)
-                sha_updates[rel] = head
+            sha_updates[rel] = head
             rows.append({"name": module_name(rel), "path": rel, "state": "merged"})
         elif rel in take:
             if apply:
                 atomic_write_bytes(live_path, new)
-                sha_updates[rel] = head
+            sha_updates[rel] = head
             rows.append({"name": module_name(rel), "path": rel, "state": "update"})
         else:
+            if base is None:
+                sha_updates[rel] = head
             rows.append({"name": module_name(rel), "path": rel, "state": "conflict"})
             conflicts.append(rel)
     return rows, conflicts, sha_updates
@@ -434,33 +467,35 @@ def migrate(config_root):
         pass
 
 
-def baseline_modules(manifest, head):
-    """First run: record head as the base for every protected file without merging."""
-    mods = manifest.setdefault("modules", {})
-    for rel in PROTECTED:
-        mods[rel] = head
-
-
-def baseline(config_root, sha):
+def baseline(config_root, sha, remote=None, kept=()):
     """
     Record the freshly installed commit as the update baseline. Without this the
-    very first check has no synced sha to count from, so behind_count returns zero
-    and a box that is really several commits back reports itself up to date, with no
-    way to ever reach an apply that would set the baseline. The installer calls this
-    right after it deploys, handing over the commit it just installed.
+    updater has no synced sha to count from and can't tell which version a box is
+    on. The installer calls this right after it deploys, handing over the commit it
+    just installed, the repo it came from when that isn't the default one, and the
+    protected files a re-install left as they were.
 
     No clone and no network: a baseline is only the synced sha plus the same sha as
-    the merge base for every protected file. Skipped when a manifest already exists,
-    so a re-run never resets a tracked baseline, and in devmode, since that path
-    updates through plain git and never wants a manifest at all.
+    the merge base for every protected file. A kept file wasn't brought to this
+    commit, so it holds on to the base it had; with none on record the next update
+    works one out. Skipped in devmode, since that path updates through plain git and
+    never wants a manifest at all.
     """
     if not sha:
         return error_result("error", "baseline needs --sha")
     if is_devmode(config_root):
         return {"status": "devmode", "syncedSha": ""}
-    if manifest_path().exists():
-        return {"status": "kept", "syncedSha": ""}
-    manifest = {"syncedSha": sha, "modules": {rel: sha for rel in PROTECTED}}
+    try:
+        manifest = load_manifest()
+    except CorruptManifest:
+        manifest = {}
+    old = manifest.get("modules", {})
+    manifest["syncedSha"] = sha
+    manifest["modules"] = {rel: old.get(rel) if rel in kept else sha
+                           for rel in PROTECTED if rel not in kept or old.get(rel)}
+    manifest.pop("remote", None)
+    if remote:
+        manifest["remote"] = remote
     save_manifest(manifest)
     return {"status": "baselined", "syncedSha": sha}
 
@@ -683,16 +718,17 @@ def run(mode, remote, config_root, take, install_ids):
                 "applied": False, "restartNeeded": False, "error": None}
 
     apply = mode == "apply"
+    manifest = load_manifest()
+    remote = remote or os.environ.get("PILLBASE_REMOTE") or manifest.get("remote") or DEFAULT_REMOTE
     try:
         clone = ensure_clone(remote, do_fetch=True)
     except subprocess.CalledProcessError as exc:
         err = (exc.stderr or "").strip()
         return error_result(classify_git_failure(err), err or "git failed")
 
-    manifest = load_manifest()
     head = origin_head(clone)
+    forget_unknown_shas(clone, manifest)
     base = manifest.get("syncedSha")
-    first_run = base is None
 
     changelog = extract_changelog(clone, base, head)
     behind = behind_count(clone, base, head)
@@ -705,28 +741,20 @@ def run(mode, remote, config_root, take, install_ids):
     dep_failures = install_missing_deps(clone, head, install_ids) if (apply and install_ids) else []
     missing = detect_missing_deps(clone, head)
 
-    if first_run:
-        code_changed = sync_code(clone, config_root, head, apply)
-        rows = [{"name": module_name(rel), "path": rel, "state": "clean"}
-                for rel in PROTECTED]
-        if apply:
-            migrate(config_root)
-            baseline_modules(manifest, head)
-            manifest["syncedSha"] = head
-            save_manifest(manifest)
-        return {
-            "status": "ok", "behind": behind, "fromDate": from_date, "toDate": to_date,
-            "version": version, "changelog": changelog, "codeChanged": code_changed,
-            "modules": rows, "conflicts": [], "missingDeps": missing,
-            "depFailures": dep_failures, "applied": apply,
-            "restartNeeded": code_changed, "error": None,
-        }
-
     if apply:
         backup_protected(config_root)
     rows, conflicts, sha_updates = reconcile_protected(
         clone, config_root, manifest, head, apply, take)
     code_changed = sync_code(clone, config_root, head, apply, base)
+
+    protected_changed = any(r["state"] in ("update", "merged") for r in rows)
+    if protected_changed and not behind:
+        behind = 1  # an earlier update passed a file by, so there is still something to apply
+    if base is None and code_changed:
+        behind = 1  # an install that was cut short, or one whose commit isn't in the clone
+    if base is None and behind:
+        changelog = [f"Couldn't tell which version is installed, so this puts every file on the current one from "
+                     f"{remote}. Files you edited are copied to {backup_dir().parent} first."]
 
     if apply:
         migrate(config_root)
@@ -734,7 +762,6 @@ def run(mode, remote, config_root, take, install_ids):
         manifest["syncedSha"] = head
         save_manifest(manifest)
 
-    protected_changed = any(r["state"] in ("update", "merged") for r in rows)
     return {
         "status": "ok", "behind": behind, "fromDate": from_date, "toDate": to_date,
         "version": version, "changelog": changelog, "codeChanged": code_changed,
@@ -780,11 +807,12 @@ def take_value(argv, i, flag):
 
 def parse_args(argv):
     mode = "check"
-    remote = DEFAULT_REMOTE
+    remote = None
     config_root = Path.home() / ".config"
     take = set()
     install_ids = set()
     sha = None
+    kept = set()
     i = 0
     while i < len(argv):
         arg = argv[i]
@@ -803,12 +831,15 @@ def parse_args(argv):
             i += 1
             value = take_value(argv, i, "--take")
             take = {p.strip() for p in value.split(",") if p.strip()}
+        elif arg == "--kept":
+            i += 1
+            kept = {p for p in take_value(argv, i, "--kept").split(",") if p}
         elif arg == "--install-deps":
             i += 1
             value = take_value(argv, i, "--install-deps")
             install_ids = {p.strip() for p in value.split(",") if p.strip()}
         i += 1
-    return mode, remote, config_root, take, install_ids, sha
+    return mode, remote, config_root, take, install_ids, sha, kept
 
 
 def main(argv):
@@ -818,9 +849,9 @@ def main(argv):
     trailing flag with no value becomes an error JSON rather than an IndexError.
     """
     try:
-        mode, remote, config_root, take, install_ids, sha = parse_args(argv)
+        mode, remote, config_root, take, install_ids, sha, kept = parse_args(argv)
         if mode == "baseline":
-            result = baseline(config_root, sha)
+            result = baseline(config_root, sha, remote, kept)
         else:
             result = run(mode, remote, config_root, take, install_ids)
     except BadArgs as exc:

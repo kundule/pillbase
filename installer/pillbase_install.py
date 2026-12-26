@@ -391,7 +391,8 @@ def _summary_lines(info, choices, plan, args, do_pkgs):
     if choices["fish"]:
         lines.append("Set fish as your login shell.")
     if _is_update(info):
-        lines.append("Update the Pillbase config; your Settings are kept.")
+        lines.append("Update the Pillbase config; your Settings are kept, other files you edited are copied "
+                     "to ~/.local/share/pillbase-update-backup first.")
     else:
         lines.append("Back up and deploy the Pillbase config.")
     return lines
@@ -402,8 +403,14 @@ def _is_update(info):
     True when this run lands on top of an earlier Pillbase deploy, spotted by the
     managed marker on the two dirs that always deploy. That flips the messaging
     from "back up and deploy" to "update, your files are kept", since a managed
-    replace makes no backup and carries the protected user files across.
+    replace carries the protected user files across and only copies other edited
+    files aside. A deploy that was cut short before its baseline and seeds, on a box
+    the pill never ran on, doesn't count: its next run is still the first install.
     """
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    if not any((state / name / f).is_file() for name in ("pillbase", "ricelin")
+               for f in ("update.json", "flags.json")):
+        return False
     existing = info["existing"]
     return any(existing.get(name, {}).get("managed") for name in ("hypr", "quickshell"))
 
@@ -478,14 +485,17 @@ def apply_lite(config_root, dry):
 
 
 def seed_app_theme(dry):
-    """Fresh boxes start with GTK apps on the palette; the first palette run at login applies it."""
+    """
+    Fresh boxes start with GTK apps on the palette; the first palette run at login applies it. A choice
+    that is already there, restored from pillbase-personal, stays.
+    """
     flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pillbase" / "flags.json"
     if dry:
         print(f"  would turn on the app theme in {flags}")
         return True, ""
     try:
         data = json.loads(flags.read_text()) if flags.is_file() else {}
-        data["appTheme"] = True
+        data.setdefault("appTheme", True)
         flags.parent.mkdir(parents=True, exist_ok=True)
         flags.write_text(json.dumps(data, indent=2) + "\n")
         return True, ""
@@ -630,7 +640,25 @@ def seed_brave_gtk(dry):
     return True, "", True
 
 
-def _seed_update_baseline(source, config_root, dry):
+def _update_remote(repo):
+    """
+    The repo this checkout came from, for the updater to follow, or "" for its default. Only one that holds
+    the installed commit on its main branch counts, so unpushed work or another project's remote never does,
+    and only an address that works without a login (or the one PILLBASE_REPO names).
+    """
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+
+    url = git("remote", "get-url", "origin").stdout.strip()
+    plain = url.startswith("https://") and "@" not in url
+    if not url or not (plain or url == os.environ.get("PILLBASE_REPO")):
+        return ""
+    if url.removesuffix("/").removesuffix(".git") == _update_engine().DEFAULT_REMOTE.removesuffix(".git"):
+        return ""
+    return url if git("merge-base", "--is-ancestor", "HEAD", "origin/main").returncode == 0 else ""
+
+
+def _seed_update_baseline(source, config_root, dry, kept=()):
     """
     Hand the in-app updater the commit just installed, so its first check counts new
     commits from here instead of treating a fresh box as already up to date. Without
@@ -639,8 +667,9 @@ def _seed_update_baseline(source, config_root, dry):
 
     Best effort: only the git-clone install path (the real curl-bash flow) has a sha
     to record, so a tarball or dev run with no checkout is simply skipped. The engine
-    itself ignores a box that already carries a manifest or that updates through
-    plain git, so calling it here is always safe. Returns (ok, detail); a failed
+    itself ignores a box that updates through plain git. On a re-install, kept names
+    the protected files deploy left alone; those keep their own merge base. Returns
+    (ok, detail); a failed
     baseline means the updater would report a stale box as current forever, so the
     caller surfaces it instead of letting it vanish.
     """
@@ -656,11 +685,13 @@ def _seed_update_baseline(source, config_root, dry):
     engine = Path(config_root) / "hypr" / "scripts" / "pillbase-update.py"
     if not head or not engine.exists():
         return True, ""
+    argv = [sys.executable, str(engine), "baseline", "--sha", head,
+            "--config-root", str(config_root), "--kept", ",".join(kept)]
+    remote = _update_remote(repo)
+    if remote:
+        argv += ["--remote", remote]
     try:
-        result = subprocess.run(
-            [sys.executable, str(engine), "baseline", "--sha", head,
-             "--config-root", str(config_root)],
-            capture_output=True, text=True)
+        result = subprocess.run(argv, capture_output=True, text=True)
     except OSError as exc:
         return False, str(exc)
     if result.returncode != 0:
@@ -784,7 +815,8 @@ def run(args):
         except RuntimeError:
             tui.info(summary)
 
-    ai_off = _ai_off(info, choices)
+    # Settled now: restoring settings and the seeds change what these look at.
+    update, ai_off = _is_update(info), _ai_off(info, choices)
     failures, notes = [], []
 
     def record(ok, detail, step, hint):
@@ -809,6 +841,8 @@ def run(args):
                     ok, detail = _run(step_argv, dry)
                     record(ok, detail, "Bootstrap yay",
                            "Install yay or paru by hand, then re-run.")
+                    if not ok:
+                        break
 
             # c. enable any extra repos the native packages need.
             for repo in plan["repos"]:
@@ -953,9 +987,12 @@ def run(args):
         # k. deploy the configs and make them portable. A copytree or write
         #    that hits an OSError mid-iteration is recorded and stepped past,
         #    so a real run still finishes with a report instead of a traceback.
+        saved_edits, kept, deployed = [], [], False
         try:
             if not dry:
                 subprocess.run(["sh", str(Path(args.source) / "hypr" / "scripts" / "migrate-names.sh")])
+                if not update:  # left by an install that was removed since
+                    _update_engine().manifest_path().unlink(missing_ok=True)
             for action in deploy.deploy(src=args.source, config_root=deploy.CONFIG_ROOT,
                                         apply=not dry):
                 if action["action"] == "skip":
@@ -963,9 +1000,16 @@ def run(args):
                     continue
                 head = "would deploy" if dry else "deployed"
                 extra = f" (backup {action['backup']})" if action.get("backup") else ""
+                kept += action.get("preserved", [])
                 if action.get("preserved"):
                     extra += f" (kept {len(action['preserved'])} user files)"
                 print(f"  {head}: {action['item']} -> {action['dest']}{extra}")
+                if action.get("saved"):
+                    saved_edits.append(action)
+            deployed = True
+            if saved_edits:
+                notes.append(f"Copied {sum(a['saved'] for a in saved_edits)} files that this run changed to "
+                             f"{saved_edits[0]['saved_to']}, in case you had edited them.")
         except OSError as exc:
             record(False, str(exc), "Deploy configs",
                    "Check ~/.config permissions and re-run the installer.")
@@ -988,11 +1032,6 @@ def run(args):
                 notes.append(f"Restored {len(restored)} files from your pillbase-personal repo.")
             elif detail:
                 notes.append("Restore my settings: " + detail + ", skipped.")
-        if "spotify" in choices["extras"]:
-            extras.spotify_theming(deploy.CONFIG_ROOT, lambda argv: _run(argv, dry),
-                                   lambda cmd: _shell(cmd, dry), distro.ROOT, record, notes, dry)
-        if "dictation" in choices["extras"]:
-            extras.dictation_setup(deploy.CONFIG_ROOT, lambda cmd: _shell(cmd, dry), record, notes, dry)
 
         # k2. put the pillbase control CLI on PATH now that the script is deployed.
         ok, detail, linked = link_pillbase_cli(dry)
@@ -1012,7 +1051,7 @@ def run(args):
         ok, detail = seed_wallpapers(dry)
         record(ok, detail, "Seed wallpapers",
                "Copy any image into ~/Pillbase/wallpapers yourself.")
-        if not _is_update(info):
+        if not update:
             ok, detail = seed_app_theme(dry)
             record(ok, detail, "Turn on the app theme",
                    "Turn on App theme in Settings > Appearance.")
@@ -1023,6 +1062,21 @@ def run(args):
             ok, detail = apply_lite(deploy.CONFIG_ROOT, dry)
             record(ok, detail, "Turn off blur and shadows (Lite)",
                    "Turn off Blur and Shadow in Settings > Windows and Settings > Pill.")
+
+        # l2. the install is whole from here on, so record its version before the slow extras:
+        #     stopping during those must not leave a box the updater can't place. After a failed
+        #     deploy there is nothing to record, and the updater offers to complete it.
+        if deployed:
+            ok, detail = _seed_update_baseline(args.source, deploy.CONFIG_ROOT, dry, kept)
+            record(ok, detail, "Seed update baseline",
+                   "Open Settings > Updates once; the first apply sets it up.")
+
+        # l3. the extras that need the deployed configs, with their large downloads.
+        if "spotify" in choices["extras"]:
+            extras.spotify_theming(deploy.CONFIG_ROOT, lambda argv: _run(argv, dry),
+                                   lambda cmd: _shell(cmd, dry), distro.ROOT, record, notes, dry)
+        if "dictation" in choices["extras"]:
+            extras.dictation_setup(deploy.CONFIG_ROOT, lambda cmd: _shell(cmd, dry), record, notes, dry)
 
         # m. themes.
         if choices["sddm"]:
@@ -1088,10 +1142,6 @@ def run(args):
         if keepalive_stop:
             keepalive_stop()
 
-    ok, detail = _seed_update_baseline(args.source, deploy.CONFIG_ROOT, dry)
-    if not ok:
-        failures.append(("Seed update baseline", detail,
-                         "Open Settings > Updates once; the first apply sets it up."))
     _report(plan, failures, notes, info, choices, args, do_pkgs, dry)
     return 0
 
@@ -1163,6 +1213,16 @@ def run_uninstall(args):
     return 0
 
 
+def _config_home_problem():
+    """Why this box can't take Pillbase, or "": the pill, hyprland.lua and the updater only look in ~/.config."""
+    home = os.environ.get("XDG_CONFIG_HOME")
+    default = Path.home() / ".config"
+    if not home or os.path.realpath(home) == os.path.realpath(default):
+        return ""
+    return (f"XDG_CONFIG_HOME is set to {home}, but Pillbase only works from {default}. Nothing was changed. "
+            "Unset XDG_CONFIG_HOME (or make ~/.config a link to that folder) and run the installer again.")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Install Pillbase (a fork of the Ricelin Hyprland rice) across distro families.")
@@ -1196,6 +1256,10 @@ def main():
     try:
         if args.uninstall:
             return run_uninstall(args)
+        problem = _config_home_problem()
+        if problem:
+            print(f"pillbase: {problem}", file=sys.stderr)
+            return 1
         return run(args)
     except KeyboardInterrupt:
         tui.outro("Cancelled")

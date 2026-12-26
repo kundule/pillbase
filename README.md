@@ -119,7 +119,8 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
 ## Build on it
 
 - **Fork it.** Point the installer and updater at your fork: `PILLBASE_REPO=<your repo url>` for
-  `install.sh`, `PILLBASE_REMOTE` for the updater, `PILLBASE_PKG_BASE` for where the package repos live.
+  `install.sh` (the updater then follows it too, `PILLBASE_REMOTE` overrides that), `PILLBASE_PKG_BASE`
+  for where the package repos live.
 - **Keep your machine out of git.** `hypr/modules/monitors.lua` (written by Settings > Display),
   `hypr/hypridle.conf` and `fish/conf.d/local.fish` are per-machine and untracked; the repo ships
   `monitors-default.lua` as the fallback.
