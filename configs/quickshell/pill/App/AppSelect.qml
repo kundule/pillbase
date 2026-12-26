@@ -84,6 +84,7 @@ Item {
             anchors.rightMargin: 8 * root.s
             anchors.verticalCenter: parent.verticalCenter
             text: root.currentLabel
+            textFormat: Text.PlainText
             color: root.currentIndex >= 0 ? Theme.cream : Theme.textFaint
             elide: Text.ElideRight
             font.family: root.fontFor(root.currentIndex)
@@ -208,6 +209,7 @@ Item {
                     anchors.rightMargin: 12 * root.s
                     anchors.verticalCenter: parent.verticalCenter
                     text: optRow.modelData.label
+                    textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: optRow.current || optRow.ListView.isCurrentItem ? Theme.cream : Theme.subtle
                     font.family: root.fontsLive ? root.fontFor(optRow.index) : Theme.font

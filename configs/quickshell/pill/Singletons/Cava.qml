@@ -3,7 +3,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 /**
  * Live audio spectrum from a headless cava, spawned only when the binary exists because the updater never installs packages.
@@ -23,10 +22,23 @@ Singleton {
     readonly property int bands: consumers > 0 ? 40 : bars
 
     readonly property bool playing: Players.list.some(p => p.isPlaying)
-    readonly property bool restShown: Hyprland.monitors.values.some(m => !(m.activeWorkspace && m.activeWorkspace.lastIpcObject.hasfullscreen))
+    /** Counted like `consumers`: each set of music bars on a pill that is on screen holds one. */
+    property int viewers: 0
+
+    /** The lock keeps this file filled while the session is locked, when nobody sees the pill. */
+    FileView {
+        id: lockedFlag
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-locked"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.locked = text().length > 0
+        onLoadFailed: root.locked = false
+    }
+    property bool locked: false
 
     property bool available: false
-    readonly property bool wanted: available && (consumers > 0 || (Flags.musicViz && playing && restShown))
+    readonly property bool wanted: available && !locked && (consumers > 0 || (viewers > 0 && playing))
 
     /**
      * autosens is off so silence stays at zero bars, with a fixed sensitivity tuned so real music fills the bars.

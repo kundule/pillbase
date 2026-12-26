@@ -72,6 +72,7 @@ QtObject {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: fill.baseline
                 s: mods.s
+                onScreen: mods.row.onScreen
                 opacity: g.barsOn ? 1 : 0
                 scale: g.barsOn ? 1 : 0.7
                 Behavior on opacity { NumberAnimation { duration: Motion.standard; easing.type: Motion.easeStandard } }
@@ -225,6 +226,7 @@ QtObject {
         MusicBars {
             readonly property bool shown: Flags.musicViz && Cava.active
             s: mods.s
+            onScreen: mods.row.onScreen
         }
     }
 

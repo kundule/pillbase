@@ -172,6 +172,7 @@ Item {
                     Text {
                         width: parent.width
                         text: dev.modelData.name
+                        textFormat: Text.PlainText
                         color: Theme.cream
                         elide: Text.ElideRight
                         font.family: Theme.font
@@ -181,6 +182,7 @@ Item {
                     Text {
                         width: parent.width
                         text: dev.modelData.kind + " · " + dev.modelData.link
+                        textFormat: Text.PlainText
                         color: Theme.textFaint
                         elide: Text.ElideRight
                         font.family: Theme.font

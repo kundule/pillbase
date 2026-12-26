@@ -215,15 +215,28 @@ Singleton {
         run([want ? "up" : "down"]);
     }
 
-    Component.onCompleted: {
-        poll();
-        refreshNodes();
+    /** Counted, not a bool: each open Tailscale view holds one, and the status is read every few seconds only meanwhile. */
+    property int watchers: 0
+    onWatchersChanged: if (watchers > 0 && installed) poll()
+
+    property bool installed: false
+
+    Process {
+        running: true
+        command: ["sh", "-c", "command -v tailscale >/dev/null 2>&1"]
+        onExited: (code) => {
+            root.installed = code === 0;
+            if (root.installed) {
+                root.poll();
+                root.refreshNodes();
+            }
+        }
     }
 
     Timer {
-        interval: 6000
+        interval: root.watchers > 0 ? 6000 : 30000
         repeat: true
-        running: true
+        running: root.installed
         onTriggered: root.poll()
     }
 

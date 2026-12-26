@@ -191,6 +191,7 @@ PillSurface {
             anchors.verticalCenter: parent.verticalCenter
             width: 84 * root.s
             text: arow.name
+            textFormat: Text.PlainText
             color: arow.on || toggleArea.containsMouse ? Theme.cream : Theme.subtle
             font.family: Theme.font
             font.pixelSize: Theme.fs.body * root.s
@@ -375,6 +376,7 @@ PillSurface {
                     Text {
                         width: parent.width
                         text: root.stageTitle
+                        textFormat: Text.PlainText
                         color: Theme.cream
                         font.family: Theme.font
                         font.pixelSize: Theme.fs.body * root.s
@@ -395,6 +397,7 @@ PillSurface {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.stageSpec
+                            textFormat: Text.PlainText
                             color: Theme.subtle
                             font.family: Theme.font
                             font.pixelSize: Theme.fs.meta * root.s

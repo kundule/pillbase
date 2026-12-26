@@ -247,6 +247,7 @@ PillSurface {
             visible: !chip.editingName
             anchors.centerIn: parent
             text: chip.name + (chip.current && Sound.dirty ? " •" : "")
+            textFormat: Text.PlainText
             color: chip.current ? Theme.cream : Theme.subtle
             font.family: Theme.font
             font.pixelSize: Theme.fs.meta * root.s
@@ -459,6 +460,7 @@ PillSurface {
             Text {
                 width: parent.width
                 text: root.appName(app.modelData, app.props)
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: app.lit ? Theme.cream : Theme.subtle
                 font.family: Theme.font
@@ -469,6 +471,7 @@ PillSurface {
                 width: parent.width
                 visible: text.length > 0
                 text: app.props["media.name"] || ""
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: Theme.textFaint
                 font.family: Theme.font
@@ -535,6 +538,7 @@ PillSurface {
                 anchors.rightMargin: Theme.sp.s * root.s
                 verticalAlignment: Text.AlignVCenter
                 text: app.target ? (app.target.nickname || Sound.label(app.target)) : "Default"
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: Theme.subtle
                 font.family: Theme.font
@@ -779,6 +783,7 @@ PillSurface {
                     anchors.rightMargin: Theme.sp.s * root.s
                     anchors.verticalCenter: parent.verticalCenter
                     text: Sound.label(root.micTab ? Sound.source : Sound.sink) || (root.micTab ? "No input" : "No output")
+                    textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: Theme.cream
                     font.family: Theme.font
@@ -1097,6 +1102,7 @@ PillSurface {
                             anchors.rightMargin: Theme.sp.s * root.s
                             anchors.verticalCenter: parent.verticalCenter
                             text: Sound.current.autoeq ? Sound.current.autoeq.name : "Pick headphones"
+                            textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: Sound.current.autoeq ? Theme.cream : Theme.textFaint
                             font.family: Theme.font
@@ -1263,6 +1269,7 @@ PillSurface {
                             anchors.rightMargin: Theme.sp.s * root.s
                             anchors.verticalCenter: parent.verticalCenter
                             text: aeqRes.modelData.name
+                            textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: aeqResHover.hovered ? Theme.cream : Theme.subtle
                             font.family: Theme.font
@@ -1276,6 +1283,7 @@ PillSurface {
                             anchors.rightMargin: Theme.sp.s * root.s
                             anchors.verticalCenter: parent.verticalCenter
                             text: aeqRes.modelData.by
+                            textFormat: Text.PlainText
                             color: Theme.textFaint
                             font.family: Theme.font
                             font.pixelSize: Theme.fs.meta * root.s

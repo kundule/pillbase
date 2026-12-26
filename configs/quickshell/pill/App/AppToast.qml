@@ -71,6 +71,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.message
+                textFormat: Text.PlainText
                 color: Theme.cream
                 font.family: Theme.font
                 font.pixelSize: 12.5 * root.s

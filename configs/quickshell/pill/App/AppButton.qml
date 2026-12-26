@@ -57,6 +57,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: text.length > 0
             text: btn.text
+            textFormat: Text.PlainText
             color: btn.ink
             font.family: Theme.font
             font.pixelSize: (btn.small ? 12 : 12.5) * btn.s

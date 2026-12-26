@@ -64,6 +64,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: (head.crumb.length > 0 ? head.title + "  ›  " + head.crumb : head.title)
+            textFormat: Text.PlainText
             color: Theme.subtle
             font.family: Theme.font
             font.pixelSize: Theme.fs.body * head.s

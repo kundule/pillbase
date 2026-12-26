@@ -183,6 +183,7 @@ AppPage {
         syncWifi();
         syncBt();
         prefsProc.running = Tailscale.available;
+        Tailscale.watchers++;
     }
 
     Timer {
@@ -343,7 +344,11 @@ AppPage {
         onTriggered: page.btScan(false)
     }
     onCurrentTabChanged: if (startedScan && currentTab !== "Bluetooth") btScan(false)
-    Component.onDestruction: if (startedScan && Net.btAdapter) Net.btAdapter.discovering = false
+    Component.onDestruction: {
+        Tailscale.watchers--;
+        if (startedScan && Net.btAdapter)
+            Net.btAdapter.discovering = false;
+    }
 
     function btPair(d) {
         run(d.address, ["sh", "-c", 'timeout 30 bluetoothctl pair "$1" && bluetoothctl trust "$1" && timeout 30 bluetoothctl connect "$1"', "sh", d.address],
@@ -649,6 +654,7 @@ AppPage {
         onClicked: page.copy(modelData.value, modelData.label)
         Text {
             text: cr.modelData.value
+            textFormat: Text.PlainText
             color: Theme.subtle
             font.family: Theme.font
             font.pixelSize: 12.5 * page.s

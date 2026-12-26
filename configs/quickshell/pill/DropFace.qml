@@ -274,6 +274,7 @@ Item {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: root.stage === "installing" && root.line.length > 0 ? root.line : root.name
+                textFormat: Text.PlainText
                 color: Theme.subtle
                 font.family: Theme.font
                 font.pixelSize: 11 * root.s

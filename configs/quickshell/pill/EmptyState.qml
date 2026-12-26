@@ -31,6 +31,7 @@ Column {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         text: empty.text
+        textFormat: Text.PlainText
         color: Theme.subtle
         font.family: Theme.font
         font.pixelSize: Theme.fs.body * empty.s

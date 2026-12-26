@@ -137,6 +137,7 @@ Item {
             width: parent.width
             visible: text.length > 0
             text: row.label
+            textFormat: Text.PlainText
             color: Theme.cream
             elide: Text.ElideRight
             font.family: Theme.font
@@ -147,6 +148,7 @@ Item {
             width: parent.width
             visible: text.length > 0
             text: row.sub
+            textFormat: Text.PlainText
             color: Theme.textFaint
             wrapMode: Text.WordWrap
             lineHeight: 1.1

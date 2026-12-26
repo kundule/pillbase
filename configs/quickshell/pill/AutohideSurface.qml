@@ -127,6 +127,7 @@ PillSurface {
                         width: parent.width
                         elide: Text.ElideRight
                         text: (mon.hides ? "Hides when idle" : "Always showing") + (mon.monModel.length > 0 ? "  ·  " + mon.monModel : "")
+                        textFormat: Text.PlainText
                         color: Theme.textFaint
                         font.family: Theme.font
                         font.pixelSize: Theme.fs.meta * root.s

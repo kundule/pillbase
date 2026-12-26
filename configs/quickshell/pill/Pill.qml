@@ -18,6 +18,9 @@ Item {
     property var barWindow
     property string surface: ""
 
+    /** False while auto-hide or a fullscreen window keeps this pill off the screen. */
+    property bool onScreen: true
+
     /**
      * Toast swipe offset and fade, written by Toast while dragging and applied by the host in shell.qml.
      */

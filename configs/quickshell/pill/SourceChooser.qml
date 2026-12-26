@@ -75,6 +75,7 @@ Item {
                         height: 16 * chooser.s
                         verticalAlignment: Text.AlignVCenter
                         text: srcTile.modelData.label
+                        textFormat: Text.PlainText
                         color: srcArea.containsMouse ? Theme.cream : Theme.subtle
                         font.family: Theme.font
                         font.pixelSize: Theme.fs.meta * chooser.s
@@ -124,6 +125,7 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: monTile.modelData.title
+                    textFormat: Text.PlainText
                     color: Theme.cream
                     font.family: Theme.font
                     font.pixelSize: Theme.fs.body * chooser.s
@@ -132,6 +134,7 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: monTile.modelData.detail
+                    textFormat: Text.PlainText
                     color: Theme.textFaint
                     font.family: Theme.font
                     font.pixelSize: Theme.fs.meta * chooser.s

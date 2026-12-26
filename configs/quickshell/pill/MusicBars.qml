@@ -12,6 +12,20 @@ Row {
     property real s: 1
     property real span: 18
 
+    /** False while the pill it sits in is hidden. Cava runs only while some bars are on screen, even flat ones: they rise once it hears music. */
+    property bool onScreen: true
+    readonly property bool wantsCava: onScreen && Flags.musicViz
+    property bool counted: false
+    function syncCount() {
+        if (wantsCava !== counted) {
+            Cava.viewers += wantsCava ? 1 : -1;
+            counted = wantsCava;
+        }
+    }
+    onWantsCavaChanged: syncCount()
+    Component.onCompleted: syncCount()
+    Component.onDestruction: if (counted) Cava.viewers--
+
     height: span * s
     spacing: 1.2 * s
 

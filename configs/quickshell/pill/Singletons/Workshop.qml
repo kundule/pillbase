@@ -110,13 +110,35 @@ Singleton {
         if (!proc.running) {
             state = "starting";
             errorText = "";
+            again.stop();
+            startedAt = Date.now();
+            quitting = false;
             proc.running = true;
         }
     }
 
     function maybeStop() {
-        if (holders === 0 && activeDownloads === 0 && proc.running)
+        if (holders === 0 && activeDownloads === 0 && proc.running) {
+            quitting = true;
             send("quit", {});
+        }
+    }
+
+    /** Helper runs in a row that ended by themselves within ten seconds; the third is reported instead of started again */
+    property int quickExits: 0
+    property double startedAt: 0
+    /** true once we asked the running helper to end */
+    property bool quitting: false
+
+    Timer {
+        id: again
+        interval: 1500
+        onTriggered: {
+            if (root.holders > 0)
+                root.ensure();
+            else
+                root.state = "idle";
+        }
     }
 
     onActiveDownloadsChanged: if (activeDownloads === 0) maybeStop()
@@ -138,6 +160,7 @@ Singleton {
         restarting = true;
         // our helper holds a Steam connection: end it first so Steam can exit
         queued = [];
+        quitting = true;
         if (proc.running)
             proc.running = false;
         restartProc.running = true;
@@ -452,8 +475,18 @@ Singleton {
                 if (root.downloads[id].status === "installed" || root.downloads[id].status === "error")
                     d[id] = root.downloads[id];
             root.downloads = d;
-            if (root.holders > 0 && root.state === "idle")
+            root.quickExits = root.quitting || Date.now() - root.startedAt > 10000 ? 0 : root.quickExits + 1;
+            if (root.holders === 0 || root.state !== "idle")
+                return;
+            if (root.quickExits === 0) {
                 root.ensure();
+            } else if (root.quickExits < 3) {
+                root.state = "starting";
+                again.restart();
+            } else {
+                root.state = "error";
+                root.errorText = "The Workshop helper keeps stopping; \"ricelin-steam session\" in a terminal shows why";
+            }
         }
     }
 }

@@ -60,6 +60,7 @@ Item {
                     id: titleText
                     visible: text.length > 0
                     text: group.title
+                    textFormat: Text.PlainText
                     color: Theme.textFaint
                     font.family: Theme.font
                     font.pixelSize: 12 * group.s
@@ -70,6 +71,7 @@ Item {
                     width: Math.max(0, head.width - (titleText.visible ? titleText.width + head.spacing : 0))
                     visible: text.length > 0
                     text: group.hint
+                    textFormat: Text.PlainText
                     color: Theme.textFaint
                     opacity: 0.85
                     elide: Text.ElideRight

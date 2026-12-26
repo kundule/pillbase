@@ -77,6 +77,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, parent.width - (badge.visible ? badge.width + 8 * card.s : 0))
                 text: card.name
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
                 color: Theme.cream
                 font.family: Theme.font
@@ -130,6 +131,7 @@ Rectangle {
             width: parent.width - 2 * info.padding
             height: 2 * 15.5 * card.s
             text: card.desc
+            textFormat: Text.PlainText
             color: Theme.textFaint
             wrapMode: Text.WordWrap
             maximumLineCount: 2

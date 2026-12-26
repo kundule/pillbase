@@ -181,6 +181,7 @@ Item {
                             id: chipText
                             anchors.centerIn: parent
                             text: row.className(chip.modelData)
+                            textFormat: Text.PlainText
                             color: Theme.subtle
                             font.family: Theme.font
                             font.pixelSize: 11 * row.s

@@ -98,6 +98,7 @@ Item {
             id: titleText
             width: parent.width
             text: srow.title
+            textFormat: Text.PlainText
             color: Theme.cream
             elide: Text.ElideRight
             font.family: Theme.font
@@ -108,6 +109,7 @@ Item {
             width: parent.width
             visible: srow.note.length > 0 && !srow.captionOnFocus
             text: srow.note
+            textFormat: Text.PlainText
             color: Theme.textFaint
             font.family: Theme.font
             font.pixelSize: Theme.fs.meta * srow.s
@@ -129,6 +131,7 @@ Item {
         opacity: srow.lit ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         text: srow.note
+        textFormat: Text.PlainText
         color: Theme.textFaint
         elide: Text.ElideRight
         horizontalAlignment: Text.AlignRight

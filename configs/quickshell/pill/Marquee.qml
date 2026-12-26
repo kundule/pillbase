@@ -37,6 +37,7 @@ Item {
         width: root.width
         visible: !root.unrolled
         text: root.text
+        textFormat: Text.PlainText
         color: root.color
         renderType: Text.NativeRendering
         elide: Text.ElideRight
@@ -61,6 +62,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             x: Math.round(root.scrollX)
             text: root.text
+            textFormat: Text.PlainText
             color: root.color
             renderType: Text.NativeRendering
             font.family: Theme.font

@@ -46,6 +46,7 @@ Item {
                     id: lab
                     width: root.labelW
                     text: line.modelData.label
+                    textFormat: Text.PlainText
                     color: Theme.textFaint
                     font.family: Theme.font
                     font.pixelSize: 12.5 * root.s
@@ -56,6 +57,7 @@ Item {
                     anchors.leftMargin: 18 * root.s
                     anchors.right: parent.right
                     text: line.modelData.value
+                    textFormat: Text.PlainText
                     color: Theme.cream
                     wrapMode: Text.WrapAnywhere
                     font.family: Theme.font

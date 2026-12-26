@@ -28,6 +28,11 @@ Item {
      */
     property bool awake: true
 
+    /**
+     * False while the whole pill is hidden, so nothing listens to the music for bars nobody sees.
+     */
+    property bool onScreen: true
+
     /** A preset thumbnail's own glyph look; null and empty follow the flags. */
     property var glyphsOn: null
     property string glyphText: ""

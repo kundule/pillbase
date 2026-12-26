@@ -14,7 +14,18 @@ Singleton {
     readonly property string script: Quickshell.env("HOME") + "/.config/hypr/scripts/gamemode.sh"
     property string pending: ""
 
-    onActiveChanged: active ? root.enter() : root.leave()
+    /** False while the saved flag loads: game mode was already on when the pill started, so its settings are in place and the ones to go back to are saved. */
+    property bool settled: false
+    Component.onCompleted: settled = true
+
+    onActiveChanged: {
+        if (!settled)
+            root.run("on");
+        else if (active)
+            root.enter();
+        else
+            root.leave();
+    }
 
     function enter() {
         Flags.gamePrevDnd = Flags.dnd;

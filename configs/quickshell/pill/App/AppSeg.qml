@@ -100,6 +100,7 @@ Rectangle {
                     id: optLabel
                     anchors.centerIn: parent
                     text: opt.modelData.label
+                    textFormat: Text.PlainText
                     color: opt.current || optArea.containsMouse ? Theme.cream : Theme.subtle
                     Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                     font.family: Theme.font
