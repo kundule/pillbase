@@ -336,12 +336,12 @@ def _selftest():
     assert build.startswith("cd " + os.path.expanduser("~/.cache/")), "yay builds in the user's own folder"
     checks += 1
 
-    copr = enable_repo_argv("copr:solopasha/hyprland", "fedora")
+    copr = enable_repo_argv("copr:sdegler/hyprland", "fedora")
     assert copr == [
         ["sh", "-c",
          "dnf install -y dnf-plugins-core 2>/dev/null; "
          "dnf install -y dnf5-plugins 2>/dev/null; true"],
-        ["dnf", "copr", "enable", "-y", "solopasha/hyprland"],
+        ["dnf", "copr", "enable", "-y", "sdegler/hyprland"],
     ]
     checks += 1
 
