@@ -226,7 +226,15 @@ cmd_update() {
 }
 
 cmd_uninstall() {
-    installer="${XDG_DATA_HOME:-$HOME/.local/share}/pillbase/installer/pillbase_install.py"
+    data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    installer="$data/pillbase/installer/pillbase_install.py"
+    # Updates never touch the installer's checkout, so the one that fits the installed version comes from the updater's.
+    sha=$(jq -r '.syncedSha // empty' "${XDG_STATE_HOME:-$HOME/.local/state}/pillbase/update.json" 2>/dev/null)
+    if [ -n "$sha" ] && git -C "$data/pillbase-update" cat-file -e "$sha:installer/pillbase_install.py" 2>/dev/null; then
+        tmp=$(mktemp -d) || die "can't make a temporary folder"
+        trap 'rm -rf "$tmp"' EXIT
+        git -C "$data/pillbase-update" archive "$sha" | tar -x -C "$tmp" && installer="$tmp/installer/pillbase_install.py"
+    fi
     [ -f "$installer" ] || die "installer not found ($installer); remove ~/.config/hypr and ~/.config/quickshell by hand, your originals sit next to them as .bak"
     command -v python3 >/dev/null 2>&1 || die "python3 not found"
     python3 "$installer" --uninstall || exit

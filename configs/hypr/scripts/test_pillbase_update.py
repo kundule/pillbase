@@ -358,6 +358,23 @@ def main():
         assert (out.returncode == 0) is applied and (error or "") in out.stderr, out
     print("CLI reports a failed apply: ok")
 
+    """`pillbase uninstall` on a box that got here by updates: the installer's checkout is still the old one."""
+    share = tmp / "share"
+    mirror = share / "pillbase-update"
+    mirror.mkdir(parents=True)
+    git(mirror, "init", "-q", "-b", "main")
+    write(mirror / "installer/pillbase_install.py", "import sys\nprint('uninstaller of this version', *sys.argv[1:])\n")
+    git(mirror, "add", "-A")
+    git(mirror, "commit", "-qm", "one")
+    write(share / "ricelin/installer/ricelin_install.py", "print('the old one, which deletes')\n")
+    write(tmp / "clistate/pillbase/update.json", json.dumps({"syncedSha": ru.git(mirror, "rev-parse", "HEAD").strip()}))
+    cli_env = dict(os.environ, XDG_DATA_HOME=str(share), XDG_STATE_HOME=str(tmp / "clistate"), TMPDIR=str(tmp / "clitmp"))
+    (tmp / "clitmp").mkdir()
+    out = subprocess.run(["sh", str(HERE / "pillbase"), "uninstall"], capture_output=True, text=True, env=cli_env)
+    assert out.returncode == 0 and out.stdout.strip() == "uninstaller of this version --uninstall", out
+    assert not list((tmp / "clitmp").iterdir()), "the temporary copy is gone again"
+    print("uninstall after updates finds its installer: ok")
+
     print("\nALL TESTS PASSED")
 
 
