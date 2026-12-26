@@ -9,7 +9,8 @@ dir="${XDG_RUNTIME_DIR:-/tmp}"
 for out in $(hyprctl monitors -j | jq -r '.[].name'); do
     [ -n "$out" ] || continue
     rm -f "$dir/pillbase-lock-$out.png"
-    grim -o "$out" "$dir/pillbase-lock-$out.png" 2>/dev/null &
+    # A screen that is already off may never answer; a missing or half-written grab only costs the reveal, never the lock.
+    { timeout -k 1 3 grim -o "$out" "$dir/pillbase-lock-$out.png" 2>/dev/null || rm -f "$dir/pillbase-lock-$out.png"; } &
 done
 wait
 
