@@ -58,6 +58,9 @@ DEPLOY_SET = [
     ("systemd/user/hyprland-session.target", "systemd/user/hyprland-session.target"),
     ("systemd/user/wayland-wm@.service.d", "systemd/user/wayland-wm@.service.d"),
 ]
+# Settings files that other programs or the user write to as well.
+MERGED = ("kde/kdeglobals", "ghostty/config")
+STAMP = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
 COPY_IGNORE = ("test_*.py", "__pycache__", "*.pyc", "hypridle.conf")
 
 
@@ -122,6 +125,11 @@ def save_manifest(manifest):
     atomic_write_bytes(manifest_path(), json.dumps(manifest, indent=2).encode("utf-8"))
 
 
+def backup_dir():
+    """This run's folder for copies of what an apply replaces."""
+    return data_dir().parent / "pillbase-update-backup" / STAMP
+
+
 def backup_protected(config_root):
     """
     Snapshot every live protected file into one timestamped dir under the data dir
@@ -129,8 +137,7 @@ def backup_protected(config_root):
     backup dir, created lazily on first file actually copied, or None when nothing
     was live to back up.
     """
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    dest_root = data_dir().parent / "pillbase-update-backup" / stamp
+    dest_root = backup_dir()
     made = None
     for rel in PROTECTED:
         live = config_root / rel
@@ -344,10 +351,12 @@ def write_order(config_root, rels):
 
 def sync_code(clone, config_root, head, apply, synced=None):
     """
-    Overwrite every tracked config file the installer deploys and that isn't
-    protected with the upstream version. A live file that no longer matches the
-    synced upstream copy was edited by the user and is kept as <file>.bak first.
-    Returns True when at least one live file differed from upstream.
+    Bring every tracked config file the installer deploys and that isn't protected
+    to the upstream version. A file upstream didn't change since the last update is
+    left alone, so an edit to it stays. One that both sides changed is replaced, and
+    the user's copy goes to backup_dir() first; never to <file>.bak, which is where
+    the installer keeps the config from before Pillbase. In MERGED files both edits
+    are kept when they don't overlap. Returns True when a live file differed.
 
     Known limit: a file deleted upstream is never removed from the live config, so
     renamed or dropped code files linger as orphans. Left as is on purpose, since
@@ -364,12 +373,16 @@ def sync_code(clone, config_root, head, apply, synced=None):
             continue
         live_path = config_root / dest
         current = live_path.read_bytes() if live_path.exists() else None
-        if current == new:
+        base = show_at(clone, synced, rel) if synced else None
+        if current == new or (current is not None and base == new):
             continue
         changed = True
         if apply:
-            if current is not None and current != (show_at(clone, synced, rel) if synced else None):
-                atomic_write_bytes(live_path.with_name(live_path.name + ".bak"), current)
+            if current is not None and current != base:
+                atomic_write_bytes(backup_dir() / dest, current)
+                if rel in MERGED and base is not None:
+                    merged, clean = merge_file(current, base, new)
+                    new = merged if clean else new
             atomic_write_bytes(live_path, new)
     return changed
 

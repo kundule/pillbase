@@ -90,8 +90,10 @@ def main():
     assert first["status"] == "ok", first
     assert first["applied"] is True
     assert (config / "quickshell/pill/Look.qml").read_text() == "code v3\n", "code must overwrite"
-    assert (config / "quickshell/pill/Look.qml.bak").read_text() == "stale local code\n", "a local code edit is kept as .bak"
-    assert not (config / "hypr/scripts/tool.sh.bak").exists(), "an untouched code file gets no .bak"
+    kept = ru.backup_dir()
+    assert (kept / "quickshell/pill/Look.qml").read_text() == "stale local code\n", "a local code edit is kept in the backup folder"
+    assert not (config / "quickshell/pill/Look.qml.bak").exists(), ".bak belongs to the installer"
+    assert not (kept / "hypr/scripts/tool.sh").exists(), "an untouched code file gets no copy"
     assert ru.manifest_path().read_text(), "manifest written"
     assert os.access(config / "hypr/scripts/tool.sh", os.X_OK), "synced scripts stay executable"
     assert (config / "quickshell/pill/Look.qml").stat().st_mode & 0o777 == 0o644, "synced code files are 0644"
@@ -182,6 +184,27 @@ def main():
     taken = ru.run("apply", str(origin), config, {binds[len("configs/"):]}, set())
     assert (config / "hypr/modules/binds.lua").read_text() == "bind one\nspacer\nspacer\nbind two changed upstream\nspacer\nspacer\nbind three\n"
     print("--take overwrites conflicting file: ok")
+
+    """An edited file outlives updates that don't touch it, and one that does keeps both edits or a copy."""
+    (config / "kdeglobals.bak").write_text("from before Pillbase\n")
+    write(config / "kdeglobals", "[General]\nfont=mine\n")
+    write(config / "quickshell/pill/Look.qml", "my look\n")
+    write(origin / "configs/hypr/scripts/tool.sh", "#!/bin/sh\necho tool 2\n")
+    git(origin, "commit", "-qam", "tool 2")
+    ru.run("apply", str(origin), config, set(), set())
+    assert (config / "hypr/scripts/tool.sh").read_text().endswith("tool 2\n")
+    assert (config / "kdeglobals").read_text() == "[General]\nfont=mine\n", "untouched upstream: the edit stays"
+    assert (config / "quickshell/pill/Look.qml").read_text() == "my look\n"
+    write(origin / "configs/kde/kdeglobals", "[Colors]\nnew=1\n\n\n[General]\n")
+    write(origin / pill, "code v4\n")
+    git(origin, "commit", "-qam", "both change")
+    ru.run("apply", str(origin), config, set(), set())
+    assert (config / "quickshell/pill/Look.qml").read_text() == "code v4\n"
+    assert (ru.backup_dir() / "quickshell/pill/Look.qml").read_text() == "my look\n"
+    assert (ru.backup_dir() / "kdeglobals").read_text() == "[General]\nfont=mine\n"
+    assert "new=1" in (config / "kdeglobals").read_text()
+    assert (config / "kdeglobals.bak").read_text() == "from before Pillbase\n", "the installer's backup is untouched"
+    print("edits outlive updates, the original backup stays: ok")
 
     """
     C1: a quickshell-only symlink into a git work-tree is devmode. Without the fix
