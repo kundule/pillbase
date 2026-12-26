@@ -127,6 +127,14 @@ def main():
               "hyprctl dispatch 'hl.dsp.exec_cmd(1)'", "nmcli connection delete x", "mkdir a\nrm b", "pactl load-module x", "", "env rm x", "/bin/rm x"):
         assert not a.runnable(c)[0], c
 
+    assert a.runnable("pkill org.app")[0] == a.runnable("pkill -x org.app")[0] == ["pkill", "-x", r"org\.app"]
+    assert a.runnable("killall firefox")[0] == ["killall", "firefox"]
+    for c in ("pkill Hyprland", "killall hyprlock", "pkill -x quickshell", "pkill systemd", "killall dbus-broker", "pkill fish", "killall python3", "pkill -f firefox", "pkill -x"):
+        assert not a.runnable(c)[0], c
+    # what pkill -x would match, asked of pgrep, which ends nothing
+    if shutil.which("pgrep"):
+        dots = a.runnable("pkill s..")[0]
+        assert subprocess.run(["pgrep", *dots[1:]], capture_output=True).stdout == b"", "dots are not wildcards"
     for c in ("mkdir -p $HOME/x", "mkdir ~someone/x", "mkdir ~/{a,b}", "mkdir `pwd`/x"):
         assert not a.runnable(c)[0], c
     assert a.runnable("mkdir -p ~/Music/new 'a~b' ~")[0] == ["mkdir", "-p", f"{a.HOME}/Music/new", "a~b", str(a.HOME)]
@@ -137,6 +145,9 @@ def main():
         assert r.startswith("Refused") and not out, c
     r, out = quiet(a.suggest_command, st, "sudo pacman -Syu", "")
     assert out == [{"manual": "sudo pacman -Syu", "why": ""}] and r.startswith("Not run")
+
+    _, out = quiet(a.suggest_command, st, "sudo x", "all\nfine " * 200)
+    assert len(out[0]["why"]) <= a.WHY_CHARS and "\n" not in out[0]["why"], "the reason can't push the command away"
 
     ran = []
     real, a.output = a.output, lambda cmd, t=0: (ran.append(cmd), (0, ""))[1]
@@ -275,6 +286,19 @@ def main():
         quiet(a.act, s, "open_path", {"target": "HTTP://192.168.0.5/x//"})
         quiet(a.act, s, "open_path", {"target": "https://YouTuBe.com"})
         assert opened == ["http://192.168.0.5/x", "https://youtube.com/"], "the user's own address, in the user's spelling, unasked"
+        opened.clear()
+        for said, url, unasked in (("open youtube", "https://youtube.com", True), ("open youtube", "https://www.youtube.com/", True), ("open the bbc", "https://bbc.co.uk", True),
+                                   ("go to twitch please", "https://twitch.tv", True), ("open lobste.rs", "https://lobste.rs", True), ("open youtube", "https://youtube.xyz", False),
+                                   ("summarise this page for me", "https://page.zip/", False), ("open notion", "https://notion.so", False)):
+            before = len(opened)
+            r, out = quiet(a.act, fresh(said), "open_path", {"target": url})
+            assert len(opened) == before + unasked and any("confirm" in e for e in out) != unasked, (said, url, out)
+        a.listen = lambda: {"ok": True}
+        quiet(a.act, fresh("open notion"), "open_path", {"target": "https://notion.so"})
+        assert opened[-1] == "https://notion.so/", "a yes opens it"
+        a.listen = lambda: {}
+        s = dict(fresh("read this page"), private=True, urls={"https://page.zip/"})
+        assert quiet(a.act, s, "read_page", {"url": "https://page.zip/"})[0] == a.SAID_NO
         chat, a.chat = a.chat, lambda *_: ("fine", [])
         for req, private in (({}, False), ({"text": "x"}, True), ({"private": True}, True)):
             assert quiet(a.run, {"instruction": "x", "model": "m", **req})[1][-1]["private"] is private, req

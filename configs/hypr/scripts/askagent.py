@@ -34,6 +34,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unicodedata
 import urllib.error
@@ -47,6 +48,7 @@ import textai
 HOME = Path.home()
 ROUNDS = 8
 RESULT_CHARS = 8000
+WHY_CHARS = 150
 TOTAL_CHARS = 30000
 CONTEXT = 16384
 SEARCH = "https://mcp.exa.ai/mcp"
@@ -168,6 +170,10 @@ def hide(text):
 
 # --- commands -----------------------------------------------------------------------------------------------------
 
+# Closing one of these takes the desktop, the lock screen or this assistant with it.
+SESSION = re.compile(r"(start-)?hyprland(-.*)?|hyprlock|uwsm.*|xwayland|quickshell|systemd.*|dbus.*|init|login|sddm.*|greetd.*|gdm.*|agetty|(ba|fi|z|da)?sh|python.*", re.I)
+
+
 def runnable(command):
     """(argv, None) for a command the pill may run after a yes, (None, reason) for one it may not."""
     if not command.isprintable() or len(command) > 400:
@@ -188,7 +194,12 @@ def runnable(command):
     elif prog == "hyprctl":
         ok = args == ["reload"]
     elif prog in ("pkill", "killall"):
-        ok = len(args) == 1 and re.fullmatch(r"[A-Za-z][\w.-]{2,}", first) is not None
+        args = args[1:] if first == "-x" else args
+        ok = len(args) == 1 and re.fullmatch(r"[A-Za-z][\w.-]{2,}", args[0]) is not None
+        if ok and SESSION.fullmatch(args[0]):
+            return None, "it could end the whole desktop session"
+        if ok and prog == "pkill":  # it takes a pattern, and without -x any name that has it somewhere
+            argv = [prog, "-x", args[0].replace(".", r"\.")]
     elif prog == "mkdir":
         # without a shell nothing else turns ~ into the home folder, and $HOME or {a,b} would become a folder's name
         if any(re.search(r"[$`*?{}]|^~[^/]", a) for a in args):
@@ -211,7 +222,8 @@ def runnable(command):
 
 
 def suggest_command(state, command, why=""):
-    command = command.strip()
+    # short, so it can't push the command it is about out of sight
+    command, why = command.strip(), textwrap.shorten("".join(c if c.isprintable() else " " for c in why), WHY_CHARS, placeholder="…")
     if DELETES.search(command):
         return "Refused: this assistant never deletes. Tell the user, and don't suggest it another way."
     argv, reason = runnable(command)
@@ -585,13 +597,14 @@ def open_app(state, name):
 def open_path(state, target):
     target = target.strip()
     if re.match(r"https?://", target, re.I):
-        page = allowed(state, target) or named_site(state, target)
+        known = allowed(state, target)
+        page = known or named_site(state, target)
         if not page:
             return NOT_YET + "opened. Call web_search for it now, then open_path with the address it returns."
         if not typed(state, page):
             if not public(page):
                 return "Refused: that isn't a public web page."
-            if not may_send(state, page, "Open this page?", "Open"):
+            if not (may_send(state, page, "Open this page?", "Open") if known else asked(page, "Open this page?", "Open", "This is a guess at the site you named.")):
                 return SAID_NO
         target = shown = page
     else:
@@ -868,20 +881,26 @@ def allowed(state, url):
     return None
 
 
+USUAL = re.compile(r"^https?://(www\.)?[^./]+\.(com|org|net|edu|gov|io|ai|app|dev|tv|gg|(co|org|ac|gov)\.uk)/?$", re.I)
+
+
 def typed(state, page):
-    """Whether the user gave this address, or named the site, themselves."""
-    return page in state.get("typed", ()) or named_site(state, page) is not None
+    """Whether the user gave this address, or named a site with a usual ending, themselves. Any other ending could make a
+    site out of any word they used, such as page.zip."""
+    return page in state.get("typed", ()) or (USUAL.search(page) is not None and named_site(state, page) is not None)
 
 
 SAID_NO = "The user said no, so nothing was sent. Answer with what you have, and don't try it another way."
 
 
+def asked(shown, title, go, why):
+    say(confirm=shown, title=title, go=go, why=why)
+    return listen().get("ok") is True
+
+
 def may_send(state, shown, title, go):
     """Text in a page or file can talk the model into sending out what it read, so after private things each request is shown first."""
-    if not state.get("private"):
-        return True
-    say(confirm=shown, title=title, go=go, why="This chat has seen your files or selected text.")
-    return listen().get("ok") is True
+    return not state.get("private") or asked(shown, title, go, "This chat has seen your files or selected text.")
 
 
 def named_site(state, url):
