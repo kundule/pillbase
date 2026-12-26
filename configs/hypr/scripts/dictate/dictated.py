@@ -515,6 +515,12 @@ def _focused_is_terminal():
     return (w.get("class") or w.get("initialClass") or "").lower() in _TERMINALS
 
 
+def _copy(text):
+    """Over stdin: every user on the machine can read arguments, and wl-copy stays running until the next copy.
+    The type is given, or wl-copy would guess one from what the text looks like."""
+    subprocess.run(["wl-copy", "--type", "text/plain"], input=text.encode(), check=False, timeout=3)
+
+
 def _type_out(text):
     """Fallback: type letter by letter; line breaks as Shift+Enter so a chat box doesn't send."""
     lines = text.split("\n")
@@ -522,7 +528,7 @@ def _type_out(text):
         if i:
             subprocess.run(["wtype", "-M", "shift", "-k", "Return", "-m", "shift"], check=False, timeout=5)
         if line:
-            subprocess.run(["wtype", "--", line], check=False, timeout=30)
+            subprocess.run(["wtype", "-"], input=line.encode(), check=False, timeout=30)
     if lines and lines[-1]:
         subprocess.run(["wtype", "--", " "], check=False, timeout=5)
 
@@ -1411,6 +1417,8 @@ def main():
                     stream = Streamer(engine, take)
             except OSError as err:
                 take = None
+                if hasattr(engine, "done"):   # or the model would stay loaded for a take that never was
+                    engine.done()
                 emit(event="error", msg="mic unavailable: %s" % err)
         elif cmd == "reload":
             load_vocab(force=True)
@@ -1428,6 +1436,8 @@ def main():
                 engine.done()
         elif cmd == "stop":
             if not take:
+                if hasattr(engine, "done"):
+                    engine.done()
                 emit(event="empty")
                 continue
             audio = take.finish()
@@ -1453,7 +1463,7 @@ def main():
                 continue
             text = apply_commands(apply_vocab(raw, load_vocab()))
             try:
-                subprocess.run(["wl-copy", "--", text], check=False, timeout=3)
+                _copy(text)
                 type_text(text)
             except (OSError, subprocess.TimeoutExpired) as err:
                 emit(event="error", msg="could not type: %s" % err)

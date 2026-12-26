@@ -19,9 +19,11 @@ What keeps it safe is this file, never the model or its prompt, since a log or a
   - it doesn't read passwords, keys or browser profiles
 """
 
+import contextlib
 import datetime
 import difflib
 import html.parser
+import http.client
 import ipaddress
 import json
 import mimetypes
@@ -29,10 +31,12 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unicodedata
 import urllib.error
@@ -46,6 +50,8 @@ import textai
 HOME = Path.home()
 ROUNDS = 8
 RESULT_CHARS = 8000
+WHY_CHARS = 150
+PAGE_SECONDS = 20
 TOTAL_CHARS = 30000
 CONTEXT = 16384
 SEARCH = "https://mcp.exa.ai/mcp"
@@ -110,9 +116,17 @@ SECRET = re.compile(r"(^|/)(\.ssh|\.gnupg|\.password-store|\.aws|\.kube|\.docker
                     r"|\.var/app/[^/]*(?:firefox|zen|chrom|brave|vivaldi|librewolf|opera|edge|thunderbird|discord|vesktop|signal|telegram)[^/]*"
                     r"|auth\.json|rclone\.conf|restic|wireguard|cookies[^/]*|\.env[^/]*|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|kdbx|p12|pfx)"
                     r"|[^/]*(password|passwd|credential|secret|token)[^/]*|[^/]*_history)(/|$)", re.I)
-# What follows a name like these in a file or a log is not for the model, nor for a web search it may write.
-VALUE = re.compile(r"""((?:pass(?:word|wd|phrase)|secret|token|api[_-]?key|private[_-]?key|auth(?:orization)?|cookie|session[_-]?id)["'\w-]*\s*[=:]\s*)"""
-                   r"""(?:bearer\s+|basic\s+)?("[^"\n]*"|'[^'\n]*'|[^\s,;]+)""", re.I)
+# What follows a name like these in a file or a log is not for the model, nor for a web search it may write. It is hidden up
+# to its closing quote, or else to the end of the line, since a passphrase has spaces. Only a tight a=b stops at the next c=d,
+# as logs write them. Left readable: sudo's PWD=/folder, "bypass", "author", "unexpected token" and a count of tokens.
+QUOTED = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')(?=[\s,;)\]}&]|\Z)"""
+VALUE = re.compile(r"""((?:(?<!by)(?<!com)pass(?:word|wd|phrase|code|(?![a-z]))|pwd(?!=/)|psk|secret|(?<!expected )token(?!s["']?\s*[=:]\s*\d{1,6}\b)"""
+                   r"""|(?:api|access|private|secret|signing|encryption)[ _-]?key|auth(?!or(?!iz)|entic)|cookie|session[ _-]?id)["'\w-]{0,60})"""
+                   rf"""(?:(=)(?:{QUOTED}|\S[^\n]*?(?=\s[\w.-]{{1,60}}=|\n|\Z))|(\s*=[ \t]*|\s*:\s*)(?:{QUOTED}|[^\s][^\n]*))""", re.I)
+LOGIN = re.compile(r"""://(?:[^\s/@:"'<>]{0,200}:(?!\d+[/?#])[^\s"'<>]{1,300}|[^\s/@:"'<>]{16,300})@""")  # ://user:password@ or ://token@
+# A private key, also one whose first or last line fell outside the text.
+KEY = re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY[^-\n]*-----.*?(?:-----END [^-\n]*-----|\Z)"
+                 r"|\A(?:(?!-----BEGIN ).)*?-----END [^-\n]*PRIVATE KEY[^-\n]*-----", re.S)
 DELETES = re.compile(r"(^|[\s/;|&(])(rm|rmdir|unlink|shred|dd|truncate|wipefs|mkfs[.\w]*|fdisk|parted)(\s|$)|\s-delete\b|\bgit\s+(clean|reset)\b", re.I)
 
 
@@ -151,7 +165,17 @@ def tilde(path):
     return "~" + path[len(str(HOME)):] if path == str(HOME) or path.startswith(str(HOME) + "/") else path
 
 
+def hide(text):
+    """The text without passwords, keys and logins."""
+    text = LOGIN.sub("://[hidden]@", KEY.sub("[hidden]", text))
+    return VALUE.sub(lambda m: f"{m[1]}{m[2] or m[3]}[hidden]", text)
+
+
 # --- commands -----------------------------------------------------------------------------------------------------
+
+# Closing one of these takes the desktop, the lock screen or this assistant with it.
+SESSION = re.compile(r"(start-)?hyprland(-.*)?|hyprlock|uwsm.*|xwayland|quickshell|systemd.*|dbus.*|init|login|sddm.*|greetd.*|gdm.*|agetty|(ba|fi|z|da)?sh|python.*", re.I)
+
 
 def runnable(command):
     """(argv, None) for a command the pill may run after a yes, (None, reason) for one it may not."""
@@ -173,8 +197,17 @@ def runnable(command):
     elif prog == "hyprctl":
         ok = args == ["reload"]
     elif prog in ("pkill", "killall"):
-        ok = len(args) == 1 and re.fullmatch(r"[A-Za-z][\w.-]{2,}", first) is not None
+        args = args[1:] if first == "-x" else args
+        ok = len(args) == 1 and re.fullmatch(r"[A-Za-z][\w.-]{2,}", args[0]) is not None
+        if ok and SESSION.fullmatch(args[0]):
+            return None, "it could end the whole desktop session"
+        if ok and prog == "pkill":  # it takes a pattern, and without -x any name that has it somewhere
+            argv = [prog, "-x", args[0].replace(".", r"\.")]
     elif prog == "mkdir":
+        # without a shell nothing else turns ~ into the home folder, and $HOME or {a,b} would become a folder's name
+        if any(re.search(r"[$`*?{}]|^~[^/]", a) for a in args):
+            return None, "it needs a terminal to fill in a part of it"
+        argv = [prog] + [str(HOME) + a[1:] if a.startswith("~") else a for a in args]
         ok = len(args) > 0 and all(a == "-p" or not a.startswith("-") for a in args)
     elif prog == "wpctl":
         ok = first in ("set-volume", "set-mute", "set-default")
@@ -192,7 +225,8 @@ def runnable(command):
 
 
 def suggest_command(state, command, why=""):
-    command = command.strip()
+    # short, so it can't push the command it is about out of sight
+    command, why = command.strip(), textwrap.shorten("".join(c if c.isprintable() else " " for c in why), WHY_CHARS, placeholder="…")
     if DELETES.search(command):
         return "Refused: this assistant never deletes. Tell the user, and don't suggest it another way."
     argv, reason = runnable(command)
@@ -234,7 +268,7 @@ GAMES = ("steamapps", "Games", "drive_c")
 def number(value):
     try:
         return max(0, int(float(value)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -338,7 +372,7 @@ def search_inside(state, text, folder="", kind=""):
     if not where:
         return why
     cmd = ["rg", "--no-config", "--null", "--line-number", "--no-heading", "--with-filename", "--ignore-case", "--fixed-strings", "--no-ignore",
-           "--max-count", "3", "--max-filesize", "4M", "--max-columns", "220", "--max-columns-preview"]
+           "--max-count", "3", "--max-filesize", "4M", "--max-columns", "20000", "--max-columns-preview"]
     for j in JUNK + (() if folder else GAMES):
         cmd += ["--glob", f"!**/{j}/**"]
     for e in endings(kind):
@@ -348,8 +382,11 @@ def search_inside(state, text, folder="", kind=""):
     files = {}
     for row in rows:
         path, _, rest = row.partition("\0")
-        if rest and not SECRET.search(path):
-            files.setdefault(path, []).append(rest.strip())
+        n, _, line = rest.partition(":")
+        # a match inside what is hidden counts as none: saying so would let a password be guessed letter by letter
+        line = re.sub(r"^\s*[A-Za-z0-9+/]{40,}={0,2}\s*$", "[hidden]", hide(line))
+        if text.lower() in line.replace("[hidden]", "\0").lower() and not SECRET.search(path):
+            files.setdefault(path, []).append(f"{n}:{line.rstrip()[:220]}")
     if not files:
         return "No text file has that." + (" The search ran out of time, a folder would narrow it down." if cut else "")
     def changed(path):
@@ -388,15 +425,19 @@ def read_file(state, path):
         return "\n".join(n for n in names[:200] if not SECRET.search(n)) or "Empty folder."
     if not real.is_file():
         return "That isn't a normal file."
-    size = real.stat().st_size
+    size, reach = real.stat().st_size, 25 * RESULT_CHARS
     with open(real, "rb") as f:
-        if size > RESULT_CHARS:
-            f.seek(size - RESULT_CHARS)
-        data = f.read(RESULT_CHARS)
-    if b"\0" in data:
+        f.seek(max(0, size - reach))
+        data = f.read(reach)
+    if b"\0" in data[-RESULT_CHARS:]:
         return "That isn't a text file. open_path can show it to the user."
+    if size > reach:  # the first line lost its start, and with it perhaps the name that says the rest is a password
+        data = data.partition(b"\n")[2]
+        if not data:
+            return "That file is one very long line, which can't be read in part. open_path can show it to the user."
     say(step=f"Read {tilde(real)}")
-    return (f"(The last part of {size} bytes)\n" if size > RESULT_CHARS else "") + data.decode("utf-8", "replace")
+    text = hide(data.decode("utf-8", "replace"))  # before cutting, for the same reason
+    return f"(The last part of {size} bytes)\n{text[-RESULT_CHARS:]}" if size > RESULT_CHARS else text
 
 
 def read_log(state, service=""):
@@ -404,7 +445,7 @@ def read_log(state, service=""):
     service = service.strip()
     if service.lower() in ("", "system", "all", "kernel"):
         say(step="Read the system log")
-        return output(base + ["-p", "warning"])[1] or "No warnings or errors since the computer started."
+        return hide(output(base + ["-p", "warning"])[1]) or "No warnings or errors since the computer started."
     if not re.fullmatch(r"[\w@.:-]+", service) or service.startswith("-"):
         return "That isn't a service name."
     say(step=f"Read the log of {service}")
@@ -418,7 +459,7 @@ def read_log(state, service=""):
     if not parts:
         log = output(base + ["-i", f"--grep={re.escape(service)}"])[1]
         parts.append(f"There is no service called {unit}. Log lines that mention it:\n{log or 'none'}")
-    return "\n\n".join(parts)
+    return hide("\n\n".join(parts))
 
 
 def reading(path):
@@ -559,13 +600,14 @@ def open_app(state, name):
 def open_path(state, target):
     target = target.strip()
     if re.match(r"https?://", target, re.I):
-        page = allowed(state, target) or named_site(state, target)
+        known = allowed(state, target)
+        page = known or named_site(state, target)
         if not page:
             return NOT_YET + "opened. Call web_search for it now, then open_path with the address it returns."
         if not typed(state, page):
             if not public(page):
                 return "Refused: that isn't a public web page."
-            if not may_send(state, page, "Open this page?", "Open"):
+            if not (may_send(state, page, "Open this page?", "Open") if known else asked(page, "Open this page?", "Open", "This is a guess at the site you named.")):
                 return SAID_NO
         target = shown = page
     else:
@@ -842,20 +884,26 @@ def allowed(state, url):
     return None
 
 
+USUAL = re.compile(r"^https?://(www\.)?[^./]+\.(com|org|net|edu|gov|io|ai|app|dev|tv|gg|(co|org|ac|gov)\.uk)/?$", re.I)
+
+
 def typed(state, page):
-    """Whether the user gave this address, or named the site, themselves."""
-    return page in state.get("typed", ()) or named_site(state, page) is not None
+    """Whether the user gave this address, or named a site with a usual ending, themselves. Any other ending could make a
+    site out of any word they used, such as page.zip."""
+    return page in state.get("typed", ()) or (USUAL.search(page) is not None and named_site(state, page) is not None)
 
 
 SAID_NO = "The user said no, so nothing was sent. Answer with what you have, and don't try it another way."
 
 
+def asked(shown, title, go, why):
+    say(confirm=shown, title=title, go=go, why=why)
+    return listen().get("ok") is True
+
+
 def may_send(state, shown, title, go):
     """Text in a page or file can talk the model into sending out what it read, so after private things each request is shown first."""
-    if not state.get("private"):
-        return True
-    say(confirm=shown, title=title, go=go, why="This chat has seen your files or selected text.")
-    return listen().get("ok") is True
+    return not state.get("private") or asked(shown, title, go, "This chat has seen your files or selected text.")
 
 
 def named_site(state, url):
@@ -874,16 +922,54 @@ def named_site(state, url):
     return f"https://{host}/" if named else None
 
 
+def web_ips(host, port):
+    """The addresses behind a name, or none when any of them is this computer or the home network, which are not the web."""
+    ips = [a[4][0].split("%")[0] for a in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)]
+    return ips if all(ipaddress.ip_address(ip).is_global for ip in ips) else []
+
+
 def public(url):
-    """Pages on this computer or the home network are not the web."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return False
     try:
-        found = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
+        return bool(web_ips(parts.hostname, parts.port or 443))
     except (OSError, ValueError):
         return False
-    return all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in found)
+
+
+def connect(address, *args, **kw):
+    """Looks the name up once and connects to that very address: a second lookup could give a private one."""
+    failed = OSError("leads to a private address")
+    for ip in web_ips(*address):
+        try:
+            return socket.create_connection((ip, address[1]), *args, **kw)
+        except OSError as exc:
+            failed = exc
+    raise failed
+
+
+class Http(http.client.HTTPConnection):
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._create_connection = connect
+
+
+class Https(http.client.HTTPSConnection):
+    """The certificate is still checked against the name, only the connection goes to the address."""
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._create_connection = connect
+
+
+class OpenHttp(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(Http, req)
+
+
+class OpenHttps(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(Https, req, context=self._context)
 
 
 class Redirects(urllib.request.HTTPRedirectHandler):
@@ -935,6 +1021,20 @@ def web_search(state, query):
     return text or "Nothing found."
 
 
+@contextlib.contextmanager
+def within(seconds):
+    """Stops what runs inside after this long altogether. A timeout of its own starts again with every piece that arrives."""
+    def late(*_):
+        raise TimeoutError("timed out")
+    before = signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def read_page(state, url):
     url = allowed(state, url.strip())
     if not url:
@@ -944,8 +1044,18 @@ def read_page(state, url):
     if not typed(state, url) and not may_send(state, url, "Read this page?", "Read"):
         return SAID_NO
     say(step=f"Read {urllib.parse.urlsplit(url).hostname}")
-    with urllib.request.build_opener(Redirects).open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=20) as r:
-        kind, data = r.headers.get_content_type(), r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "replace")
+    # no proxy: what one connects to can't be checked
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), OpenHttp, OpenHttps, Redirects)
+    with within(PAGE_SECONDS), opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=PAGE_SECONDS) as r:
+        kind, charset = r.headers.get_content_type(), r.headers.get_content_charset() or "utf-8"
+        try:
+            data = r.read(1_500_000)
+        except http.client.IncompleteRead as exc:
+            data = exc.partial
+    try:
+        data = data.decode(charset, "replace")
+    except LookupError:
+        data = data.decode("utf-8", "replace")
     if not kind.startswith("text/") and "json" not in kind and "xml" not in kind:
         return f"That is not a page but a file ({kind})."
     if "html" in kind:
@@ -958,21 +1068,25 @@ def read_page(state, url):
 DO = {f.__name__: f for f in (search_files, search_inside, read_file, read_log, system_status, open_app, play_music, music_control, open_path, set_timer, web_search, read_page, suggest_command)}
 
 
+KINDS_OF = {t["function"]["name"]: {k: p["type"] for k, p in t["function"]["parameters"]["properties"].items()} for t in TOOLS}
+
+
 def act(state, name, args):
     if name not in DO:
         return "There is no such tool."
     if name in PRIVATE:
         state["private"] = True
     try:
-        result = DO[name](state, **{k: v if isinstance(v, int) else str(v) for k, v in (args or {}).items() if v is not None})
-        return VALUE.sub(r"\1[hidden]", result) if name in ("read_file", "read_log", "search_inside") else result
+        # a model may give the album 1989 as a number
+        number_for = lambda k, v: KINDS_OF[name].get(k) == "integer" and isinstance(v, (int, float))
+        return DO[name](state, **{k: v if number_for(k, v) else str(v) for k, v in (args or {}).items() if v is not None})
     except TypeError:
         return "Wrong or missing arguments."
     except (urllib.error.URLError, TimeoutError):
         return "The web didn't answer. Say so."
     except subprocess.TimeoutExpired:
         return "That took too long and was stopped."
-    except (OSError, ValueError, KeyError) as exc:
+    except Exception as exc:  # noqa: BLE001  whatever a model or a page comes up with, the user gets an answer
         return f"That didn't work: {str(exc)[:200]}"
 
 
@@ -1066,6 +1180,8 @@ def run(req):
         return say(error=str(exc))
     except (OSError, ValueError) as exc:
         return say(error="The model took too long to answer" if "timed out" in str(exc) else "Ollama isn't running on this computer")
+    except Exception as exc:  # noqa: BLE001
+        return say(error=f"Something went wrong: {str(exc)[:200] or type(exc).__name__}")
 
 
 # --- Claude -------------------------------------------------------------------------------------------------------
@@ -1100,6 +1216,8 @@ def main(argv):
     if cmd not in ("run", "claude"):
         print("usage: askagent.py run | claude", file=sys.stderr)
         return 2
+    # the pill stops this with a SIGTERM; leaving by an exception also ends a search that is still going
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     (run if cmd == "run" else claude)(listen())
     return 0
 

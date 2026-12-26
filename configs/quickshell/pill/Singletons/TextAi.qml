@@ -55,6 +55,9 @@ Singleton {
     /** Whether this conversation has seen files, logs or selected text: then nothing goes to the web without a yes. */
     property bool seenPrivate: false
 
+    /** Whether the running request came to an end by itself: an answer, an error or a stop. If not, it crashed. */
+    property bool ended: false
+
     readonly property bool busy: runProc.running
     readonly property bool loading: grabProc.running
     readonly property string model: {
@@ -128,6 +131,14 @@ Singleton {
         seenPrivate = false;
     }
 
+    /** Also deletes the picture and what was handed to Claude. Not part of startOver(), which a new picture goes through too. */
+    function forget() {
+        lookProc.wanted = false;
+        lookProc.running = false;
+        startOver();
+        Quickshell.execDetached(["python3", script, "forget"]);
+    }
+
     /** Forgets the highlighted text or picture, for a plain question: a selection outlives the moment it was made. */
     function dropSource() {
         stop();
@@ -149,6 +160,7 @@ Singleton {
     function stop() {
         confirm = "";
         picks = [];
+        ended = true;
         runProc.running = false;
     }
 
@@ -169,6 +181,7 @@ Singleton {
         clear();
         action = act;
         instruction = text || "";
+        ended = false;
         runProc.agent = act === "custom";
         runProc.running = true;
         return true;
@@ -216,6 +229,7 @@ Singleton {
     function look(what) {
         stop();
         lookProc.what = what;
+        lookProc.wanted = true;
         lookProc.running = true;
     }
 
@@ -260,9 +274,11 @@ Singleton {
             why = d.why || "";
             manual = d.manual;
         } else if (d.error) {
+            ended = true;
             confirm = "";
             error = d.error;
         } else if (d.done) {
+            ended = true;
             result = result.trim();
             if (action === "custom") {
                 history = history.concat([{ q: instruction, a: result }]).slice(-4);
@@ -322,7 +338,7 @@ Singleton {
         function onAskAiChanged() {
             highlightWatch.running = Flags.askAi;
             if (!Flags.askAi)
-                root.startOver();
+                root.forget();
         }
     }
 
@@ -342,6 +358,8 @@ Singleton {
         onExited: {
             root.confirm = "";
             root.picks = [];
+            if (!root.ended)
+                root.error = "Something went wrong and there is no answer. Try again.";
         }
         stdout: SplitParser {
             onRead: (line) => {
@@ -359,9 +377,13 @@ Singleton {
     Process {
         id: lookProc
         property string what: "region"
+        /** Off once it was called back, though it may still say where its picture is. */
+        property bool wanted: false
         command: ["python3", root.script, "look", what]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (!lookProc.wanted)
+                    return;
                 const path = this.text.trim();
                 if (path.length > 0) {
                     root.source = "";

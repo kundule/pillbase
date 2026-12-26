@@ -304,7 +304,7 @@ PillSurface {
                 kind: "ghost"
                 text: "Start over"
                 onClicked: {
-                    TextAi.startOver();
+                    TextAi.forget();
                     field.text = "";
                     field.input.forceActiveFocus();
                 }
@@ -446,7 +446,7 @@ PillSurface {
 
                 Text {
                     width: parent.width
-                    text: (root.asking ? (TextAi.confirmTitle || "Run this?") : "Only you can run this one.") + (TextAi.why.length > 0 ? "  " + TextAi.why : "")
+                    text: root.asking ? (TextAi.confirmTitle || "Run this?") : "Only you can run this one."
                     color: Theme.subtle
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
@@ -461,6 +461,19 @@ PillSurface {
                     textFormat: Text.PlainText
                     font.family: "monospace"
                     font.pixelSize: Theme.fs.body * root.s
+                }
+                /** Written by the model, so it comes after the command and stays short: it must never push it out of sight. */
+                Text {
+                    width: parent.width
+                    visible: text.length > 0
+                    text: TextAi.why
+                    color: Theme.subtle
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fs.meta * root.s
                 }
                 Row {
                     spacing: Theme.sp.s * root.s

@@ -410,8 +410,10 @@ Singleton {
         root.saveHistory();
     }
 
+    /** Over stdin: every user on the machine can read arguments, and wl-copy stays running until the next copy. */
     function copyText(text) {
-        copyProc.command = ["wl-copy", "--", text];
+        copyProc.payload = text;
+        copyProc.stdinEnabled = true;
         copyProc.running = true;
     }
 
@@ -427,6 +429,14 @@ Singleton {
 
     Process {
         id: copyProc
+        property string payload: ""
+        command: ["wl-copy", "--type", "text/plain"]
+        // wl-copy reads until its input is closed
+        onStarted: {
+            write(payload);
+            payload = "";
+            stdinEnabled = false;
+        }
     }
 
     FileView {
