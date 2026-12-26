@@ -19,6 +19,7 @@ What keeps it safe is this file, never the model or its prompt, since a log or a
   - it doesn't read passwords, keys or browser profiles
 """
 
+import contextlib
 import datetime
 import difflib
 import html.parser
@@ -30,6 +31,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -49,6 +51,7 @@ HOME = Path.home()
 ROUNDS = 8
 RESULT_CHARS = 8000
 WHY_CHARS = 150
+PAGE_SECONDS = 20
 TOTAL_CHARS = 30000
 CONTEXT = 16384
 SEARCH = "https://mcp.exa.ai/mcp"
@@ -1018,6 +1021,20 @@ def web_search(state, query):
     return text or "Nothing found."
 
 
+@contextlib.contextmanager
+def within(seconds):
+    """Stops what runs inside after this long altogether. A timeout of its own starts again with every piece that arrives."""
+    def late(*_):
+        raise TimeoutError("timed out")
+    before = signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def read_page(state, url):
     url = allowed(state, url.strip())
     if not url:
@@ -1029,7 +1046,7 @@ def read_page(state, url):
     say(step=f"Read {urllib.parse.urlsplit(url).hostname}")
     # no proxy: what one connects to can't be checked
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), OpenHttp, OpenHttps, Redirects)
-    with opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=20) as r:
+    with within(PAGE_SECONDS), opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=PAGE_SECONDS) as r:
         kind, charset = r.headers.get_content_type(), r.headers.get_content_charset() or "utf-8"
         try:
             data = r.read(1_500_000)
@@ -1199,6 +1216,8 @@ def main(argv):
     if cmd not in ("run", "claude"):
         print("usage: askagent.py run | claude", file=sys.stderr)
         return 2
+    # the pill stops this with a SIGTERM; leaving by an exception also ends a search that is still going
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     (run if cmd == "run" else claude)(listen())
     return 0
 

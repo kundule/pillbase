@@ -45,6 +45,28 @@ def main():
         d._type_out(text)
         assert read("stdin") == text.replace("\n", "") and read("args") == "-\n-M shift -k Return -m shift\n-\n--  \n", read("args")
         os.environ["PATH"] = path
+
+    class Engine:
+        name, keep, busy = "stand-in", False, False
+
+        def prepare(self):
+            self.busy = True
+
+        def done(self):
+            self.busy = False
+
+    def no_mic(*_):
+        raise OSError("no recorder")
+    engine = Engine()
+    d.pick_engine, d.start_tray, d.resolve_mic, d.Take = lambda: engine, lambda e: None, lambda mic: None, no_mic
+    for commands in (["start"], ["start", "stop"], ["stop"]):
+        engine.busy = commands == ["stop"]
+        real, sys.stdin = sys.stdin, io.StringIO("".join(json.dumps({"cmd": c}) + "\n" for c in commands))
+        with redirect_stdout(io.StringIO()) as out:
+            d.main()
+        sys.stdin = real
+        assert not engine.busy, (commands, "a take that never started keeps the model loaded")
+        assert ("mic unavailable" in out.getvalue()) == ("start" in commands)
     print("ok")
 
 

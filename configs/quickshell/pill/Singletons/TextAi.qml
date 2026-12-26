@@ -131,6 +131,14 @@ Singleton {
         seenPrivate = false;
     }
 
+    /** Also deletes the picture and what was handed to Claude. Not part of startOver(), which a new picture goes through too. */
+    function forget() {
+        lookProc.wanted = false;
+        lookProc.running = false;
+        startOver();
+        Quickshell.execDetached(["python3", script, "forget"]);
+    }
+
     /** Forgets the highlighted text or picture, for a plain question: a selection outlives the moment it was made. */
     function dropSource() {
         stop();
@@ -221,6 +229,7 @@ Singleton {
     function look(what) {
         stop();
         lookProc.what = what;
+        lookProc.wanted = true;
         lookProc.running = true;
     }
 
@@ -329,7 +338,7 @@ Singleton {
         function onAskAiChanged() {
             highlightWatch.running = Flags.askAi;
             if (!Flags.askAi)
-                root.startOver();
+                root.forget();
         }
     }
 
@@ -368,9 +377,13 @@ Singleton {
     Process {
         id: lookProc
         property string what: "region"
+        /** Off once it was called back, though it may still say where its picture is. */
+        property bool wanted: false
         command: ["python3", root.script, "look", what]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (!lookProc.wanted)
+                    return;
                 const path = this.text.trim();
                 if (path.length > 0) {
                     root.source = "";

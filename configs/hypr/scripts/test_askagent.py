@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -87,15 +88,53 @@ def moved(to):
     return send
 
 
+def drip(h):
+    page(b"", length=999)(h)
+    try:
+        for _ in range(100):
+            h.wfile.write(b"x")
+            time.sleep(0.1)
+    except OSError:
+        pass
+
+
+def stopping():
+    """The pill stops the agent in the middle of a file search: the search must not stay behind."""
+    with tempfile.TemporaryDirectory() as d:
+        rg = Path(d) / "rg"
+        rg.write_text(f"#!/bin/sh\necho $$ > {d}/pid.new && mv {d}/pid.new {d}/pid\nexec sleep 30\n")
+        rg.chmod(0o755)
+        code = ("import askagent as a\na.chat = lambda *_: ('', [{'function': {'name': 'search_inside', 'arguments': {'text': 'needle'}}}])\na.main(['x', 'run'])")
+        p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, cwd=Path(__file__).resolve().parent,
+                             env={**os.environ, "PATH": d + ":" + os.environ["PATH"], "HOME": d})
+        p.stdin.write(b'{"instruction": "x", "model": "m"}\n')
+        p.stdin.flush()
+        until = time.time() + 10
+        while not (Path(d) / "pid").exists() and time.time() < until:
+            time.sleep(0.05)
+        search = Path("/proc") / (Path(d) / "pid").read_text().strip()
+        assert search.exists()
+        p.terminate()
+        p.wait(timeout=5)
+        p.stdin.close()
+        left = search.exists()
+        if left:
+            os.kill(int(search.name), 15)
+        assert not left, "the search goes on"
+
+
 def read_pages():
     read = lambda url: quiet(a.act, {"urls": {url}, "typed": {url}}, "read_page", {"url": url})[0]
-    with Web({"/": page(b"<p>hello"), "/odd": page(b"<p>hello", "text/html; charset=nope"), "/cut": page(b"<p>hello", length=99), "/away": moved("http://other.example/"), "/in": moved("http://inside.example/")}) as web:
+    with Web({"/": page(b"<p>hello"), "/odd": page(b"<p>hello", "text/html; charset=nope"), "/cut": page(b"<p>hello", length=99), "/drip": drip, "/away": moved("http://other.example/"), "/in": moved("http://inside.example/")}) as web:
         web.dns = {"site.example": ["8.8.8.8"], "other.example": ["8.8.8.8"], "inside.example": ["8.8.8.8", "127.0.0.1"], "turns.example": ["8.8.8.8", "127.0.0.1"]}
         assert read("http://site.example/") == "hello" and read("http://site.example/away") == "hello"
         assert web.hosts == ["site.example", "site.example", "other.example"], web.hosts
         for url in ("http://turns.example/", "http://site.example/in"):
             assert "hello" not in read(url), "a name that turns private after it was checked"
         assert set(web.ips) == {"8.8.8.8"}
+        full, a.PAGE_SECONDS, started = a.PAGE_SECONDS, 1, time.time()
+        assert "didn't answer" in read("http://site.example/drip") and time.time() - started < 4, "the limit is for the whole page"
+        a.PAGE_SECONDS = full
         assert read("http://site.example/odd") == "hello" and read("http://site.example/cut") == "hello"
     if not shutil.which("openssl"):
         return print("no openssl: https not tested")
@@ -307,6 +346,7 @@ def main():
         a.urllib.request.urlopen, a.subprocess.Popen, a.public, a.listen = real_open, real_popen, real_public, real_listen
 
     read_pages()
+    stopping()
 
     apps = {"org.gnome.Nautilus": ("Files", "File Manager", "nautilus"), "spotify": ("Spotify", "", "spotify"),
             "steam": ("Steam", "", "steam"), "code": ("VSCodium", "Text Editor", "codium")}

@@ -1417,6 +1417,8 @@ def main():
                     stream = Streamer(engine, take)
             except OSError as err:
                 take = None
+                if hasattr(engine, "done"):   # or the model would stay loaded for a take that never was
+                    engine.done()
                 emit(event="error", msg="mic unavailable: %s" % err)
         elif cmd == "reload":
             load_vocab(force=True)
@@ -1434,6 +1436,8 @@ def main():
                 engine.done()
         elif cmd == "stop":
             if not take:
+                if hasattr(engine, "done"):
+                    engine.done()
                 emit(event="empty")
                 continue
             audio = take.finish()

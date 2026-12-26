@@ -6,6 +6,7 @@ AI on selected text, on this computer's own Ollama models. The pill's Ask AI sur
   textai.py run      one JSON request line on stdin {action, instruction, text, model}; prints the answer as
                      JSON lines {"t": piece} ... {"done": true}, or {"error": message}
   textai.py look     region or copied: saves a picture of part of the screen, or the copied one, and prints its path
+  textai.py forget   deletes that picture and what was handed to Claude, unless Claude still has it open
   textai.py paste    one JSON line on stdin {text, address}: puts text in that window, over its selection
 
 Text travels over stdin, never as arguments, which every user on the machine could read.
@@ -14,6 +15,8 @@ Text travels over stdin, never as arguments, which every user on the machine cou
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -78,6 +81,21 @@ def copied(*args):
         return b""
 
 
+def pick_region():
+    """rishot is a script with the real program below it, so both get a group of their own that can be ended as one."""
+    try:
+        p = subprocess.Popen(["rishot", "region", "--raw"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return b""
+    try:
+        return p.communicate(timeout=180)[0]
+    except subprocess.TimeoutExpired:
+        return b""
+    finally:
+        if p.poll() is None:
+            os.killpg(p.pid, signal.SIGTERM)
+
+
 def look(what):
     """Puts a picture where the pill and the model find it: a part of the screen the user picks, or the copied one."""
     folder = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / "ask-ai"
@@ -86,13 +104,25 @@ def look(what):
         data = copied("--type", "image/png")
     else:
         time.sleep(0.35)  # the pill closes first, so it isn't in the picture
-        try:
-            data = subprocess.run(["rishot", "region", "--raw"], capture_output=True, timeout=180, check=False).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            data = b""
+        data = pick_region()
     if data.startswith(b"\x89PNG"):
         (folder / "shot.png").write_bytes(data)
         print(folder / "shot.png")
+
+
+def forget():
+    folder = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / "ask-ai"
+    (folder / "shot.png").unlink(missing_ok=True)
+    running = []
+    for p in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            running.append(p.read_bytes())
+        except OSError:
+            pass
+    for f in folder.glob("claude-*"):
+        # Claude is started with the folder's name, which takes a terminal a moment
+        if time.time() - f.stat().st_mtime > 60 and not any(os.fsencode(f) in r for r in running):
+            shutil.rmtree(f, ignore_errors=True)
 
 
 def active_window():
@@ -197,11 +227,14 @@ def main(argv):
     elif cmd == "run":
         run(json.loads(sys.stdin.readline()))
     elif cmd == "look" and len(argv) == 3 and argv[2] in ("region", "copied"):
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # by an exception, so that the picking ends too
         look(argv[2])
+    elif cmd == "forget":
+        forget()
     elif cmd == "paste":
         paste(json.loads(sys.stdin.readline()))
     else:
-        print("usage: textai.py grab | run | paste | look region|copied", file=sys.stderr)
+        print("usage: textai.py grab | run | paste | forget | look region|copied", file=sys.stderr)
         return 2
     return 0
 

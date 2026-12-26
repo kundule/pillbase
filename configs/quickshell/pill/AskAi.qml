@@ -304,7 +304,7 @@ PillSurface {
                 kind: "ghost"
                 text: "Start over"
                 onClicked: {
-                    TextAi.startOver();
+                    TextAi.forget();
                     field.text = "";
                     field.input.forceActiveFocus();
                 }
