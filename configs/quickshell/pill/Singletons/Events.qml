@@ -129,9 +129,10 @@ Singleton {
         blockLoading: true
         printErrors: false
 
+        /** Later, not now: FileView loses track of a write started from inside this signal. */
         onLoadFailed: function (error) {
             if (error === FileViewError.FileNotFound)
-                file.setText("[]");
+                Qt.callLater(root.persist);
         }
     }
 }
