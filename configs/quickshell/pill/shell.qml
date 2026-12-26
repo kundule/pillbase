@@ -501,8 +501,28 @@ ShellRoot {
                 anchors.fill: parent
                 focus: overlay.surfaceOpen || pill.quickChoosing
 
+                /**
+                 * Hyprland can leave the pointer on this layer when a panel closes and the mask shrinks away from under it, until the
+                 * mouse next moves. So the pill asks where it is on closing, or it would stay open meanwhile.
+                 */
                 HoverHandler {
+                    id: hover
+                    function overPill() {
+                        const x = point.position.x - (slot.x + pill.x + pill.width / 2), y = point.position.y;
+                        return x >= -pill.targetW / 2 && x <= pill.targetW / 2 + pill.inputPadRight
+                            && y >= pillRegion.y && y <= pillRegion.top + pill.targetH;
+                    }
                     onHoveredChanged: pill.hovered = hovered
+                    onPointChanged: if (hovered && !pill.hovered && overPill()) pill.hovered = true
+                }
+                Connections {
+                    target: overlay
+                    function onModalChanged() {
+                        Qt.callLater(() => {
+                            if (!overlay.modal && !hover.overPill())
+                                pill.hovered = false;
+                        });
+                    }
                 }
                 Keys.onPressed: (e) => {
                     if (e.key === Qt.Key_Escape) {
