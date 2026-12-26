@@ -740,6 +740,11 @@ def _selftest():
         os.environ.update(HOME=tmp6, XDG_STATE_HOME=str(home / "state"), XDG_DATA_HOME=str(home / "data"),
                           XDG_CONFIG_HOME=str(home / ".config"))
         try:
+            check(pillbase_install._config_home_problem() == "", "the default ~/.config is accepted")
+            os.environ["XDG_CONFIG_HOME"] = str(home / "elsewhere")
+            check("elsewhere" in pillbase_install._config_home_problem(), "another XDG_CONFIG_HOME is refused")
+            os.environ["XDG_CONFIG_HOME"] = str(home / ".config")
+
             flags = home / "state" / "pillbase" / "flags.json"
             pillbase_install.seed_app_theme(False)
             check(json.loads(flags.read_text())["appTheme"] is True, "a fresh install turns the app theme on")

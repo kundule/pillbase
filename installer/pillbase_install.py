@@ -1168,6 +1168,16 @@ def run_uninstall(args):
     return 0
 
 
+def _config_home_problem():
+    """Why this box can't take Pillbase, or "": the pill, hyprland.lua and the updater only look in ~/.config."""
+    home = os.environ.get("XDG_CONFIG_HOME")
+    default = Path.home() / ".config"
+    if not home or os.path.realpath(home) == os.path.realpath(default):
+        return ""
+    return (f"XDG_CONFIG_HOME is set to {home}, but Pillbase only works from {default}. Nothing was changed. "
+            "Unset XDG_CONFIG_HOME (or make ~/.config a link to that folder) and run the installer again.")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Install Pillbase (a fork of the Ricelin Hyprland rice) across distro families.")
@@ -1201,6 +1211,10 @@ def main():
     try:
         if args.uninstall:
             return run_uninstall(args)
+        problem = _config_home_problem()
+        if problem:
+            print(f"pillbase: {problem}", file=sys.stderr)
+            return 1
         return run(args)
     except KeyboardInterrupt:
         tui.outro("Cancelled")
