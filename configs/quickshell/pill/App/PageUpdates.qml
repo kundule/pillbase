@@ -465,7 +465,8 @@ AppPage {
         property string takeArg: ""
         property string installArg: ""
         command: {
-            let c = ["python3", page.engine, "apply"];
+            // in a session of its own: the files it writes reload the pill, which ends the pill's children halfway
+            let c = ["setsid", "--fork", "--wait", "python3", page.engine, "apply"];
             if (takeArg.length > 0)
                 c = c.concat(["--take", takeArg]);
             if (installArg.length > 0)
