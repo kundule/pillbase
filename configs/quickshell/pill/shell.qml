@@ -83,11 +83,12 @@ ShellRoot {
     }
 
     /**
-     * hypridle ignores the Wayland IdleInhibitor, so a logind idle inhibitor is held while keep-awake is on.
+     * hypridle ignores the Wayland IdleInhibitor, so a logind idle inhibitor is held while keep-awake is on. pdeathsig: a
+     * crashed shell must not leave one behind that the switch no longer reaches.
      */
     Process {
         running: Flags.keepAwake
-        command: ["systemd-inhibit", "--what=idle:sleep", "--who=Pillbase",
+        command: ["setpriv", "--pdeathsig", "TERM", "systemd-inhibit", "--what=idle:sleep", "--who=Pillbase",
                   "--why=keep awake", "--mode=block", "sleep", "infinity"]
     }
 
