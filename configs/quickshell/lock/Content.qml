@@ -6,8 +6,10 @@ import Quickshell
 import Quickshell.Services.Mpris
 import "Singletons"
 
-Item {
+/** A focus scope, so keys still arrive here while the password field is disabled during a check. */
+FocusScope {
     id: content
+    focus: true
     property real s: 1
     property var auth: null
     property bool isMain: true
@@ -34,6 +36,16 @@ Item {
             content.reveal = false;
             input.text = "";
         }
+    }
+
+    Component.onCompleted: Caps.read()
+    Keys.onPressed: event => {
+        event.accepted = false;
+        Caps.keyed(event.key);
+    }
+    Keys.onReleased: event => {
+        event.accepted = false;
+        Caps.keyed(event.key);
     }
 
     readonly property var weekdays: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -460,6 +472,29 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: content.reveal = !content.reveal
             }
+        }
+    }
+
+    /** On a ground of its own: a light palette's text is dark, and the blurred desktop behind it can be either. */
+    Rectangle {
+        visible: content.isMain && Caps.on
+        anchors.horizontalCenter: capsule.horizontalCenter
+        anchors.top: capsule.bottom
+        anchors.topMargin: 10 * content.s
+        width: capsHint.implicitWidth + 24 * content.s
+        height: 26 * content.s
+        radius: height / 2
+        color: Theme.cream.hslLightness > 0.5 ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(1, 1, 1, 0.7)
+
+        Text {
+            id: capsHint
+            anchors.centerIn: parent
+            text: "Caps Lock is on"
+            color: Theme.cream
+            font.family: Theme.font
+            font.weight: 600
+            font.pixelSize: 13 * content.s
+            font.letterSpacing: 0.5 * content.s
         }
     }
 }
