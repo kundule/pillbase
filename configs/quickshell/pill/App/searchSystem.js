@@ -59,6 +59,8 @@ var entries = [
 
     { page: "updates", tab: "", group: "Updates", label: "Get updates", sub: "Turn Pillbase updates on or off", keywords: "stop disable pause turn off freeze updates automatic", key: "updates.enabled", advanced: false },
     { page: "updates", tab: "", group: "Wallpaper engine and Workshop helper", label: "Update the wallpaper engine", sub: "Rebuilds the engine or Workshop helper when a newer one is out", keywords: "linux-wallpaperengine engine workshop steam helper rebuild package pkgbuild", key: "updates.pkg.engine", advanced: false },
+    { page: "ai", tab: "", group: "AI", label: "AI features", sub: "Turn Ask AI and dictation on or off together", keywords: "artificial intelligence disable off low spec memory", key: "ai.all", advanced: false },
+    { page: "ai", tab: "", group: "Features", label: "Ask AI", sub: "The Super+R panel that answers and does things", keywords: "ollama model assistant chat llm disable off", key: "ai.ask", advanced: false },
     { page: "dictation", tab: "", group: "Set up", label: "Set up dictation", sub: "Download the speech models and build Whisper", keywords: "voice speech talk whisper parakeet transcribe speech-to-text stt install", key: "dictation.setup", advanced: false },
     { page: "dictation", tab: "", group: "Dictation", label: "Dictation", sub: "Hold a key and talk, the words are pasted where you type", keywords: "voice speech talk microphone transcribe speech-to-text stt right alt", key: "dictation.enabled", advanced: false },
     { page: "dictation", tab: "", group: "Dictation", label: "Dictation engine", sub: "Whisper on the graphics card or Parakeet on the processor", keywords: "whisper parakeet gpu cpu model", key: "dictation.engine", advanced: false },

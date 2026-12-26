@@ -294,10 +294,10 @@ Singleton {
     Process {
         id: highlightWatch
         property double since: 0
-        running: true
+        running: Flags.askAi
         command: ["wl-paste", "--primary", "--watch", "sh", "-c", "cat >/dev/null; echo"]
         onStarted: since = Date.now()
-        onExited: watchAgain.restart()
+        onExited: if (Flags.askAi) watchAgain.restart()
         stdout: SplitParser {
             // the first line is about what was highlighted before the pill started
             onRead: {
@@ -307,10 +307,20 @@ Singleton {
         }
     }
 
+    /** Set by hand as well: restarting the watch replaced its binding. */
+    Connections {
+        target: Flags
+        function onAskAiChanged() {
+            highlightWatch.running = Flags.askAi;
+            if (!Flags.askAi)
+                root.startOver();
+        }
+    }
+
     Timer {
         id: watchAgain
         interval: 5000
-        onTriggered: highlightWatch.running = true
+        onTriggered: highlightWatch.running = Flags.askAi
     }
 
     Process {

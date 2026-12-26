@@ -4,7 +4,8 @@ var sections = [
     { title: "Pill", pages: ["pill", "appearance", "clock", "notifications", "presets"] },
     { title: "Desktop", pages: ["windows", "workspaces", "animation", "wallpaper"] },
     { title: "Devices", pages: ["connections", "display", "input"] },
-    { title: "System", pages: ["users", "keybinds", "dictation", "idlelock", "recorder", "weather", "updates"] }
+    { title: "AI", pages: ["ai", "dictation"] },
+    { title: "System", pages: ["users", "keybinds", "idlelock", "recorder", "weather", "updates"] }
 ];
 
 var pages = {
@@ -22,6 +23,7 @@ var pages = {
     input:      { name: "Input",        kanji: "操", icon: "mouse",      file: "PageInput.qml",      preview: false, desc: "Pointer, keyboard and cursor" },
     users:      { name: "Users",        kanji: "人", icon: "users",      file: "PageUsers.qml",      preview: false, desc: "Your picture, name and password, and other accounts" },
     keybinds:   { name: "Keybinds",     kanji: "鍵", icon: "keyboard",   file: "PageKeybinds.qml",   preview: false, desc: "Every shortcut, searchable and editable" },
+    ai:         { name: "AI",           kanji: "文", icon: "sparkles",   file: "PageAi.qml",         preview: false, desc: "Turn the AI features on or off" },
     dictation:  { name: "Dictation",    kanji: "声", icon: "mic",        file: "PageDictation.qml",  preview: false, desc: "Hold a key, talk, and the words land where you type" },
     idlelock:   { name: "Idle & lock",  kanji: "錠", icon: "lock",       file: "PageIdleLock.qml",   preview: false, desc: "When the screen locks, blanks and sleeps" },
     recorder:   { name: "Recorder",     kanji: "録", icon: "video",      file: "PageRecorder.qml",   preview: false, desc: "Frame rate, quality, audio and where clips go" },

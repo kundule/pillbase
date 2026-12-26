@@ -89,11 +89,7 @@ def build_jobs():
     1.5 GB of RAM. The engine's C++ files take about that much each, and on a 16-thread laptop
     with 5.5 GB a -j16 build runs out of memory and the OOM killer takes the terminal with it.
     """
-    try:
-        with open("/proc/meminfo") as f:
-            kb = next(int(l.split()[1]) for l in f if l.startswith("MemTotal:"))
-    except (OSError, StopIteration, ValueError):
-        kb = 0
+    kb = ram_kb()
     by_ram = max(1, kb // (1536 * 1024)) if kb else 2
     return max(1, min(os.cpu_count() or 1, by_ram))
 
@@ -123,18 +119,27 @@ def package_script(repo, pkgname):
     ])
 
 
+def ram_kb():
+    """This machine's memory, 0 when it can't be read."""
+    try:
+        with open("/proc/meminfo") as f:
+            return next(int(l.split()[1]) for l in f if l.startswith("MemTotal:"))
+    except (OSError, StopIteration, ValueError):
+        return 0
+
+
+def low_spec():
+    """Under 8 GB of usable memory, which includes PCs sold with 8 GB: too little for the AI models beside everything else."""
+    return 0 < ram_kb() < 8 * 1024 * 1024
+
+
 def dictation_setup(config_root, shell, record, notes, dry):
     """
     Fetch the dictation models and build Whisper (no root): the deployed setup.sh, processor-only on a
     machine under 8 GB of RAM, where Whisper large would not fit beside everything else.
     """
     script = Path(config_root) / "hypr" / "scripts" / "dictate" / "setup.sh"
-    try:
-        with open("/proc/meminfo") as f:
-            kb = next(int(l.split()[1]) for l in f if l.startswith("MemTotal:"))
-    except (OSError, StopIteration, ValueError):
-        kb = 0
-    cpu_only = 0 < kb < 8 * 1024 * 1024
+    cpu_only = low_spec()
     ok, detail = shell(f"sh {shlex.quote(str(script))}" + (" --cpu-only" if cpu_only else ""))
     record(ok, detail, "Set up dictation", f"Run sh {script} yourself, or Settings > Dictation > Set up.")
     if ok and not dry:

@@ -49,7 +49,8 @@ Item {
         if (kind === "agent") {
             Agents.focus(Agents.top);
         } else if (kind === "timer") {
-            open("askai");
+            if (Flags.askAi)
+                open("askai");
         } else if (kind === "recording") {
             open("recorder");
         } else if (kind === "message") {

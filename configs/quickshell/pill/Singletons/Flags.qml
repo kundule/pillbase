@@ -110,6 +110,7 @@ Singleton {
     property alias osdTime: adapter.osdTime
     property alias notifSecs: adapter.notifSecs
     property alias notifMuted: adapter.notifMuted
+    property alias askAi: adapter.askAi
     property alias aiModel: adapter.aiModel
     property alias wsGenresOnly: adapter.wsGenresOnly
     property alias wsGenresHide: adapter.wsGenresHide
@@ -272,6 +273,8 @@ Singleton {
             property real notifSecs: 4
             /** App names whose notifications skip the pill and only land in the inbox. */
             property var notifMuted: []
+            /** The Ask AI panel (Super+R). Off: the key opens Settings > AI instead. The installer turns it off on low-spec machines. */
+            property bool askAi: true
             /** Ollama model Ask AI uses; empty or uninstalled falls back to the smallest one. */
             property string aiModel: ""
             /** Workshop genre filter (Wallpaper Engine's genre tags): results must carry every Only tag and none of the Hide tags. */

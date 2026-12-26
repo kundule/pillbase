@@ -6,7 +6,7 @@ import ".."
 import "../Singletons"
 import "pages.js" as Pages
 
-/** Left page list in its four sections; `picked(id)` on click, `current` is lit. */
+/** Left page list in its sections; `picked(id)` on click, `current` is lit. */
 Item {
     id: root
 

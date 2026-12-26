@@ -61,6 +61,12 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 
 <img src="assets/features/dictation.png" alt="Settings > Dictation: engine, microphone, key and word count" width="720">
 
+**AI, if you want it**
+- `Super` + `R` asks a local Ollama model about highlighted text or the screen, or has it open programs, find
+  files, set timers and play music. Commands only run after your yes.
+- Settings > AI turns Ask AI and dictation on or off. They start off on a fresh `--lite` install and on
+  machines with 8 GB of RAM or less.
+
 **Your fork, your updates**
 - The in-app updater pulls from this repo, not upstream, and Settings > Updates has a **Get updates**
   switch to freeze an install exactly as it is.
@@ -103,7 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
 --quickstart  defaults, no questions (extras included on Arch)
 --full        also the optional apps (OpenRGB, Steam, Spotify, Tailscale, dolphin, keepassxc, ...)
 --lite        for older or low-memory PCs: no live wallpaper engine, Workshop helper or dictation,
-              window and pill blur and shadows off (Settings turns them back on)
+              AI features, window and pill blur and shadows off (Settings turns them back on)
 --sddm        also the torii SDDM login theme
 --no-extras   skip the Pillbase extras
 --no-deps     skip packages, only deploy the configs
@@ -142,6 +148,7 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
 | `Super` + `L` | lock |
 | `Super` + `Home` / `Super` + `Shift` + `Home` | rishot: screenshot a region or window / a monitor and annotate it |
 | `Super` + `Ctrl` + `Home` / `Super` + `Ctrl` + `Shift` + `Home` | quick screenshot of a region or window / a monitor, then Copy text (OCR) or Pin it |
+| `Super` + `R` | Ask AI |
 | `Right Alt` (hold) | dictation; tap twice to lock it on |
 
 ## Credits

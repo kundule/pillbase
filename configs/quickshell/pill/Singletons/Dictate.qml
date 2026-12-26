@@ -549,6 +549,8 @@ Singleton {
         function onDictateEnabledChanged() {
             if (!Flags.dictateEnabled)
                 root.cancel();
+            // a relaunch or an engine switch has replaced the binding on running by now
+            svc.running = Flags.dictateEnabled && root.installed;
         }
     }
 

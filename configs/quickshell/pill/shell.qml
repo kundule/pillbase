@@ -125,7 +125,7 @@ ShellRoot {
         settings: "", appearance: "appearance", fontpicker: "appearance", look: "windows",
         connections: "connections", sendfile: "connections:Tailscale", display: "display", input: "input", animation: "animation", keybinds: "keybinds",
         workspaces: "workspaces", stash: "workspaces", spaceapps: "workspaces",
-        idlelock: "idlelock", users: "users", updates: "updates", weather: "weather", dictation: "dictation", vocab: "dictation:Vocabulary", livewall: "wallpaper:Live", wallcycle: "wallpaper:Cycling", wallpick: "wallpaper:Pick", workshop: "wallpaper:Workshop"
+        idlelock: "idlelock", users: "users", updates: "updates", weather: "weather", ai: "ai", dictation: "dictation", vocab: "dictation:Vocabulary", livewall: "wallpaper:Live", wallcycle: "wallpaper:Cycling", wallpick: "wallpaper:Pick", workshop: "wallpaper:Workshop"
     })
     property string appPage: ""
 
@@ -152,6 +152,9 @@ ShellRoot {
      * An empty monitor resolves to the focused one here so keybind scripts skip their own hyprctl+jq lookup.
      */
     function toggleSurface(mon, surface) {
+        // switched off: its key leads to the switch
+        if (surface === "askai" && !Flags.askAi)
+            surface = "ai";
         if (root.appRoutes[surface] !== undefined) {
             root.openApp(root.appRoutes[surface]);
             return;
@@ -241,6 +244,10 @@ ShellRoot {
         function askai(mon: string): void { root.toggleSurface(mon, "askai"); }
         /** Ask AI about a picture: "region" picks a part of the screen, "copied" takes the copied one. */
         function askLook(what: string): void {
+            if (!Flags.askAi) {
+                root.toggleSurface("", "askai");
+                return;
+            }
             if (what === "copied" && root.openSurface !== "askai")
                 root.toggleSurface("", "askai");
             else if (what === "region")

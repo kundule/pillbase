@@ -165,7 +165,7 @@ def _wizard(args, info, manifest):
 
     pidx = tui.select_one("Install profile", [
         ("Quick", "Core rice, sensible defaults, no questions", True),
-        ("Lite", "For older or low-memory PCs: no live wallpapers or dictation, blur and shadows off", False),
+        ("Lite", "For older or low-memory PCs: no live wallpapers; AI features, blur and shadows off", False),
         ("Full", "Everything, plus the daily apps", False),
         ("Custom", "Walk every choice yourself", False),
     ], default=2 if args.full else 1 if args.lite else 0)
@@ -386,6 +386,8 @@ def _summary_lines(info, choices, plan, args, do_pkgs):
     lines.extend(extras.summary_lines(choices.get("extras", set())))
     if choices["profile"] == "lite":
         lines.append("Lite: turn off window and pill blur and shadows (Settings > Windows and Pill turn them back on).")
+    if _ai_off(info, choices):
+        lines.append("Leave the AI features off on this low-spec machine (Settings > AI turns them on).")
     if choices["fish"]:
         lines.append("Set fish as your login shell.")
     if _is_update(info):
@@ -487,6 +489,31 @@ def seed_app_theme(dry):
         return True, ""
     except (OSError, ValueError) as exc:
         return False, f"{exc}: app theme flag"
+
+
+def _ai_off(info, choices):
+    """AI starts off on a fresh Lite or low-memory install. An update never changes what is on."""
+    return not _is_update(info) and (choices["profile"] == "lite" or extras.low_spec())
+
+
+def seed_ai_off(dry):
+    """
+    Start with Ask AI off; dictation already is until it is turned on in Settings. A choice that is
+    already there, restored from pillbase-personal, stays.
+    """
+    flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ricelin" / "flags.json"
+    if dry:
+        print(f"  would turn off the AI features in {flags}")
+        return True, ""
+    try:
+        data = json.loads(flags.read_text()) if flags.is_file() else {}
+        data.setdefault("askAi", False)
+        data.setdefault("dictateEnabled", False)
+        flags.parent.mkdir(parents=True, exist_ok=True)
+        flags.write_text(json.dumps(data, indent=2) + "\n")
+        return True, ""
+    except (OSError, ValueError) as exc:
+        return False, f"{exc}: AI flags"
 
 
 def bridge_wallpaper_binary(dry):
@@ -755,6 +782,7 @@ def run(args):
         except RuntimeError:
             tui.info(summary)
 
+    ai_off = _ai_off(info, choices)
     failures, notes = [], []
 
     def record(ok, detail, step, hint):
@@ -984,6 +1012,9 @@ def run(args):
             ok, detail = seed_app_theme(dry)
             record(ok, detail, "Turn on the app theme",
                    "Turn on App theme in Settings > Appearance.")
+        if ai_off:
+            ok, detail = seed_ai_off(dry)
+            record(ok, detail, "Turn off the AI features", "Turn them off in Settings > AI.")
         if choices["profile"] == "lite":
             ok, detail = apply_lite(deploy.CONFIG_ROOT, dry)
             record(ok, detail, "Turn off blur and shadows (Lite)",
@@ -1139,7 +1170,7 @@ def main():
                         help="Preselect the Full profile")
     parser.add_argument("--lite", action="store_true",
                         help="Preselect the Lite profile for older or low-memory PCs (no live wallpapers or "
-                             "dictation, blur and shadows off)")
+                             "dictation, AI features, blur and shadows off)")
     parser.add_argument("--sddm", action="store_true",
                         help="Preselect the torii SDDM login theme")
     parser.add_argument("--brave", action="store_true",
