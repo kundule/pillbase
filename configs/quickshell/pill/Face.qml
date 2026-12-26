@@ -32,6 +32,12 @@ Item {
         }
     }
 
+    /** Skips the fade when nobody saw this face, so it can't show up in the next arrival. */
+    function cut() {
+        fadeOut.stop();
+        exitFade = 0;
+    }
+
     NumberAnimation {
         id: fadeOut
         target: face

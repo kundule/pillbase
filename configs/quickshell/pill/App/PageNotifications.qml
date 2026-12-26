@@ -20,6 +20,7 @@ AppPage {
     function reset() {
         Flags.osdOff = [];
         Flags.osdTime = 1.0;
+        Flags.osdFullscreen = "apps";
         Flags.notifSecs = 4;
         Flags.notifMuted = [];
     }
@@ -96,6 +97,16 @@ AppPage {
                 options: [0.5, 0.75, 1, 1.5, 2].map(v => ({ label: v + "×", value: v }))
                 value: Flags.osdTime
                 onPicked: (v) => Flags.osdTime = v
+            }
+        }
+        AppRow {
+            label: "Over fullscreen"
+            sub: "Volume and brightness only. Over a game it may cause a brief stutter."
+            key: "notif.osdfullscreen"
+            AppSeg {
+                options: [{ label: "Off", value: "off" }, { label: "Apps", value: "apps" }, { label: "Apps and games", value: "all" }]
+                value: Flags.osdFullscreen
+                onPicked: (v) => Flags.osdFullscreen = v
             }
         }
         AppRow {

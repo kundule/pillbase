@@ -20,6 +20,24 @@ Item {
 
     /** False while auto-hide or a fullscreen window keeps this pill off the screen. */
     property bool onScreen: true
+    /** Behind a fullscreen window and fully faded out, so changes can happen at once. */
+    property bool unseen: false
+
+    /**
+     * The volume or brightness display is passing over a fullscreen window. Stays set until the pill has faded out, so it
+     * leaves in the shape it came in instead of turning back into the clock on the way.
+     */
+    property bool osdOver: false
+    function arriveOver() {
+        osdOver = true;
+        if (!unseen)
+            return;
+        springW.snap(targetW);
+        springH.snap(targetH);
+        springR.snap(targetRadius);
+        for (const f of [restFace, hoverFace, gameFace, toastFace])
+            f.cut();
+    }
 
     /**
      * Toast swipe offset and fade, written by Toast while dragging and applied by the host in shell.qml.
@@ -150,10 +168,10 @@ Item {
 
     readonly property string mode: dropFace.active ? "dragOver"
         : current ? surface
-        : Flags.gameMode ? "game"
+        : Flags.gameMode && !osdOver ? "game"
         : quickChoosing ? "quickChoose"
-        : quickCounting ? "quickCount"
-        : osdActive && !held ? "osd"
+        : quickCounting && !osdOver ? "quickCount"
+        : (osdActive || osdOver) && !held ? "osd"
         : toastActive && !held ? "toast"
         : expanded ? "hover" : "rest"
 
@@ -397,7 +415,7 @@ Item {
      * Corner flatness rides the morph curve, so docking into the game bar squares the corners smoothly.
      */
     property real gameFlat: mode === "game" ? 1 : 0
-    Behavior on gameFlat { NumberAnimation { duration: Motion.morph; easing.type: Motion.easeMorph; easing.bezierCurve: Motion.morphCurve } }
+    Behavior on gameFlat { enabled: !pill.unseen; NumberAnimation { duration: Motion.morph; easing.type: Motion.easeMorph; easing.bezierCurve: Motion.morphCurve } }
 
     PillBody {
         id: body
@@ -546,6 +564,7 @@ Item {
     }
 
     GameFace {
+        id: gameFace
         host: pill
         osd: osd
     }
@@ -611,6 +630,8 @@ Item {
             screenName: pill.screenName
             suppressed: pill.surfaceOpen || pill.held
             expanded: pill.expanded
+            unseen: pill.unseen
+            levelsOnly: pill.osdOver
         }
     }
 

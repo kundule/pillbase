@@ -13,6 +13,10 @@ Item {
     property bool suppressed: false
     property bool expanded: false
     property bool flashing: false
+    /** The pill is out of sight, so a new flash has nothing to fade over from. */
+    property bool unseen: false
+    /** Over a fullscreen window: volume and brightness only, whatever else happens meanwhile. */
+    property bool levelsOnly: false
     property string kind: "volume"
     property bool armed: false
     property bool dirty: false
@@ -122,6 +126,8 @@ Item {
             dirty = false;
             cooling = true;
             cooldownTimer.restart();
+        } else if (levelsOnly) {
+            dirty = false;
         }
     }
 
@@ -136,7 +142,7 @@ Item {
     function allowed(which) {
         if ((Flags.osdOff || []).indexOf(which) >= 0)
             return false;
-        return !Flags.dnd || which === "volume" || which === "brightness";
+        return !(Flags.dnd || levelsOnly) || which === "volume" || which === "brightness";
     }
 
     function flash(which) {
@@ -148,7 +154,7 @@ Item {
             return false;
         if (which === "track")
             holdExtends = 0;
-        const fresh = !flashing;
+        const fresh = !flashing || unseen;
         if (fresh || which !== kind)
             present(which, fresh);
         kind = which;

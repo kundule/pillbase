@@ -17,6 +17,11 @@ Singleton {
     readonly property bool watching: true
     readonly property var gameClass: /^(steam_app_\d+|gamescope)$/
 
+    /** The same test for a window as `hyprctl clients` describes it; native games may say so with their content type. */
+    function isGame(win) {
+        return gameClass.test(win.class || "") || win.contentType === "game";
+    }
+
     Connections {
         target: Hyprland
         function onRawEvent(event) {

@@ -108,6 +108,7 @@ Singleton {
     property alias appZoom: adapter.appZoom
     property alias osdOff: adapter.osdOff
     property alias osdTime: adapter.osdTime
+    property alias osdFullscreen: adapter.osdFullscreen
     property alias notifSecs: adapter.notifSecs
     property alias notifMuted: adapter.notifMuted
     property alias askAi: adapter.askAi
@@ -269,6 +270,8 @@ Singleton {
             property var osdOff: []
             /** Multiplier on how long every pill flash stays. */
             property real osdTime: 1.0
+            /** Volume and brightness over a fullscreen window: "off", "apps", or "all" to include games. */
+            property string osdFullscreen: "apps"
             /** Seconds a notification card stays in the pill; low urgency gets five eighths of it. */
             property real notifSecs: 4
             /** App names whose notifications skip the pill and only land in the inbox. */

@@ -351,6 +351,29 @@ ShellRoot {
                 return ws && ws.lastIpcObject ? !!ws.lastIpcObject.hasfullscreen : false;
             }
             readonly property bool summoned: modal || root.peekMon === modelData.name
+            /** Fullscreen with nothing called up: hidden, or only passing through, and never in the way of a click. */
+            readonly property bool fullscreenQuiet: monFullscreen && !summoned
+            onFullscreenQuietChanged: if (!fullscreenQuiet) pill.osdOver = false
+
+            /** The fullscreen window is a game, or game mode says so for one that can't be told apart. */
+            readonly property bool gameOver: {
+                if (Flags.gameMode)
+                    return true;
+                const ws = hyprMon ? hyprMon.activeWorkspace : null;
+                return !!ws && ws.toplevels.values.some(t => t.lastIpcObject && t.lastIpcObject.fullscreen > 0 && GameModels.isGame(t.lastIpcObject));
+            }
+            /**
+             * A volume or brightness change shows over the fullscreen window, and nothing else does. Games are left alone
+             * unless asked for: a layer on top can cost them tearing and direct scanout.
+             */
+            readonly property bool levelOver: fullscreenQuiet && pill.osdActive && (pill.osdKind === "volume" || pill.osdKind === "brightness")
+                && (Flags.osdFullscreen === "all" || (Flags.osdFullscreen === "apps" && !gameOver))
+            onLevelOverChanged: {
+                if (levelOver)
+                    pill.arriveOver();
+                else if (pill.opacity === 0)
+                    pill.osdOver = false;
+            }
 
             /**
              * Auto-hide (burn-in care): after a quiet spell at rest the pill collapses to a thin line and windows grow
@@ -364,7 +387,7 @@ ShellRoot {
              */
             readonly property bool pillBusy: modal || pill.hovered || pill.held || ScreenRec.recording
                 || (Dictate.active && Dictate.mon === pill.screenName)
-                || (pill.mode !== "rest" && !((pill.mode === "toast"
+                || (pill.mode !== "rest" && !pill.osdOver && !((pill.mode === "toast"
                         || (pill.mode === "osd" && (pill.osdKind === "track" || pill.osdKind === "battery")))
                     && idleCollapsed && !Flags.pillHideToasts))
             /** Auto-hide applies here: the master is on and this screen is not in Flags.pillHideSkip. */
@@ -378,7 +401,7 @@ ShellRoot {
                 onTriggered: overlay.idleCollapsed = true
             }
             readonly property bool autoHidden: hideHere && idleCollapsed && !summoned && !monFullscreen
-            readonly property bool pillHidden: (monFullscreen && !summoned) || autoHidden
+            readonly property bool pillHidden: (fullscreenQuiet && !levelOver) || autoHidden
 
             /** The collapsed line: what stays lit while hidden, and the strip to hover to bring the pill back. */
             readonly property real lineH: Math.max(2, Math.round(3 * s))
@@ -424,7 +447,7 @@ ShellRoot {
              */
             implicitHeight: modelData.height
 
-            mask: modal ? fullRegion : autoHidden ? lineRegion : (pillHidden ? hiddenRegion : pillRegion)
+            mask: modal ? fullRegion : autoHidden ? lineRegion : (fullscreenQuiet || pillHidden ? hiddenRegion : pillRegion)
             Region { id: hiddenRegion }
             /** Hover strip while auto-hidden: the line's width, from the screen edge down past the line. */
             Region {
@@ -532,6 +555,7 @@ ShellRoot {
                     height: pill.height + 2 * pad
 
                     Behavior on anchors.topMargin {
+                        enabled: !pill.unseen
                         NumberAnimation {
                             duration: Motion.morph
                             easing.type: Motion.easeMorph
@@ -579,6 +603,8 @@ ShellRoot {
                     barWindow: overlay
                     surface: overlay.surface
                     onScreen: !overlay.pillHidden
+                    unseen: overlay.monFullscreen && opacity === 0
+                    onOpacityChanged: if (opacity === 0 && !overlay.levelOver) osdOver = false
                     forcePinned: root.peekMon === overlay.modelData.name
 
                     opacity: overlay.pillHidden ? 0 : pill.swipeFade
