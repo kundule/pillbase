@@ -202,9 +202,14 @@ cmd_update() {
 
     ids=$(printf '%s' "$json" | jq -r '[.missingDeps[]?.id] | join(",")')
     if [ -n "$ids" ]; then
-        result=$(python3 "$ENGINE" apply --install-deps "$ids") || die "apply failed"
+        result=$(python3 "$ENGINE" apply --install-deps "$ids")
     else
-        result=$(python3 "$ENGINE" apply) || die "apply failed"
+        result=$(python3 "$ENGINE" apply)
+    fi
+    # The engine reports what went wrong in its JSON, so its exit code alone says nothing.
+    if [ "$(printf '%s' "$result" | jq -r '.applied' 2>/dev/null)" != true ]; then
+        why=$(printf '%s' "$result" | jq -r '.error // empty' 2>/dev/null)
+        die "update failed: ${why:-the update engine stopped early}"
     fi
 
     nfail=$(printf '%s' "$result" | jq -r '.depFailures | length')

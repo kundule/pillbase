@@ -262,6 +262,19 @@ def main():
     assert corrupt["modules"] == [] and corrupt["behind"] == 0, "must not masquerade as first run"
     print("M1 corrupt manifest -> error, not first run: ok")
 
+    """`pillbase update` only claims an update that was applied."""
+    cli_root = tmp / "cliconfig"
+    engine = cli_root / "hypr/scripts/pillbase-update.py"
+    for applied, error in ((False, "disk full"), (True, None)):
+        write(engine, "import json, sys\n"
+              "print(json.dumps({'status': 'ok', 'behind': 1, 'version': 'abc'} if 'check' in sys.argv else "
+              f"{{'status': 'ok', 'applied': {applied}, 'restartNeeded': False, 'error': {error!r}}}))\n")
+        out = subprocess.run(["sh", str(HERE / "pillbase"), "update"], input="y\n", capture_output=True, text=True,
+                             env=dict(os.environ, XDG_CONFIG_HOME=str(cli_root)))
+        assert ("updated to" in out.stdout) is applied, out
+        assert (out.returncode == 0) is applied and (error or "") in out.stderr, out
+    print("CLI reports a failed apply: ok")
+
     print("\nALL TESTS PASSED")
 
 
