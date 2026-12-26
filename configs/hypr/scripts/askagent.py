@@ -118,6 +118,10 @@ ABOUT_DELETING = re.compile(r"\b(delet|remov|clear|clean|get rid|free up|safe to
 DELETE_WARNING = "⚠ This is a guess: I can't tell what is safe to delete. Check what a file is, and that you have a copy, before removing it."
 
 
+# Refusals that a search lifts, so the same call may be tried again after one.
+NOT_YET = "Refused for now: only addresses the user gave or a search returned can be "
+
+
 def say(**kw):
     print(json.dumps(kw), flush=True)
 
@@ -548,8 +552,8 @@ def open_app(state, name):
 def open_path(state, target):
     target = target.strip()
     if re.match(r"https?://", target, re.I):
-        if not allowed(state, target):
-            return "Refused: only addresses the user gave or a search returned can be opened."
+        if not allowed(state, target) and not named_site(state, target):
+            return NOT_YET + "opened. Call web_search for it now, then open_path with the address it returns."
         shown = target
     else:
         real, why = local(target)
@@ -798,8 +802,38 @@ def addresses(text):
     return {u.rstrip(".,;:!?)]}>'\"") for u in re.findall(r"https?://[^\s<>\"]+", text)}
 
 
+def typed_addresses(text):
+    """Addresses in the user's own words, where "youtube.com" counts as well."""
+    bare = re.findall(r"(?<![\w@./:-])((?:[a-z0-9-]+\.)+[a-z]{2,}(?:/[^\s<>\"]*)?)(?![\w@])", text, re.I)
+    return addresses(text) | {"https://" + u.rstrip(".,;:!?)]}>'\"") for u in bare}
+
+
+def same_page(url):
+    """The address without what makes no difference: http or https, www and a last slash."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.netloc.lower().removeprefix("www."), parts.path.rstrip("/"), parts.query, parts.fragment
+
+
 def allowed(state, url):
-    return url.rstrip("/") in {u.rstrip("/") for u in state["urls"]}
+    try:
+        return same_page(url) in {same_page(u) for u in state["urls"]}
+    except ValueError:
+        return False
+
+
+def named_site(state, url):
+    """The front page of a site the user named, as in "open youtube". Nothing else may be in the address: a page or
+    log that talks the model into opening something could otherwise send data along in it."""
+    try:
+        host, path, query, fragment = same_page(url)
+    except ValueError:
+        return False
+    m = re.fullmatch(r"([a-z0-9-]{2,})\.(?:[a-z]{2,}|co\.[a-z]{2})", host)
+    if not m or path or query or fragment:
+        return False
+    words = re.findall(r"[a-z0-9]+", state.get("said", "").lower())
+    name = m[1].replace("-", "")
+    return any(name == "".join(words[i:i + n]) for n in (1, 2, 3) for i in range(len(words)))
 
 
 def public(url):
@@ -864,7 +898,7 @@ def web_search(state, query):
 def read_page(state, url):
     url = url.strip()
     if not allowed(state, url):
-        return "Refused: only addresses the user gave or a search returned can be read. Search first."
+        return NOT_YET + "read. Call web_search for it now, then read_page with the address it returns."
     if not public(url):
         return "Refused: that isn't a public web page."
     say(step=f"Read {urllib.parse.urlsplit(url).hostname}")
@@ -949,7 +983,8 @@ def chat(req, msgs, last):
 def run(req):
     if len(req.get("text", "")) > textai.MAX_CHARS:
         return say(error=f"That's too much text for the model. Select less than {textai.MAX_CHARS // 1000},000 characters")
-    state = {"urls": addresses(req.get("instruction", "")) | addresses(req.get("text", "")) | set(req.get("urls") or []), "manual": False}
+    said = "\n".join([str(t.get("q", "")) for t in (req.get("history") or [])[-4:]] + [req.get("instruction", "")])
+    state = {"said": said, "urls": typed_addresses(req.get("instruction", "")) | addresses(req.get("text", "")) | set(req.get("urls") or []), "manual": False}
     left = TOTAL_CHARS - len(req.get("text", ""))
     done, looked = set(), False
     try:
@@ -970,7 +1005,8 @@ def run(req):
                 same = json.dumps([f.get("name"), f.get("arguments")], sort_keys=True)
                 result = ("You already did exactly this, and the result is above. Try something else or answer now." if same in done
                           else act(state, f.get("name"), f.get("arguments")))[:max(400, min(RESULT_CHARS, left))]
-                done.add(same)
+                if not result.startswith(NOT_YET):
+                    done.add(same)
                 looked = looked or f.get("name") in ("search_files", "search_inside", "read_file", "system_status")
                 left -= len(result)
                 msgs.append({"role": "tool", "tool_name": f.get("name"), "content": result})
