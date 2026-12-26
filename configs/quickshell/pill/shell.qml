@@ -250,6 +250,8 @@ ShellRoot {
         }
         function sysmon(mon: string): void { root.toggleSurface(mon, "sysmon"); }
         function autoHideMenu(mon: string): void { root.toggleSurface(mon, "autohide"); }
+        /** Every workspace as a small screen with its windows in place. */
+        function wsmap(mon: string): void { root.toggleSurface(mon, "wsmap"); }
         function clipboard(mon: string): void { root.toggleSurface(mon, "clipboard"); }
         /** Ask AI about the text highlighted in the focused window. */
         function askai(mon: string): void { root.toggleSurface(mon, "askai"); }

@@ -97,7 +97,7 @@ var modules = [
     { id: "clock", label: "Clock", icon: "clock", note: "The time" },
     { id: "date", label: "Date", icon: "type", note: "Today in the date style" },
     { id: "clockdate", label: "Clock & date", icon: "clock", note: "Time over date; a click opens the calendar" },
-    { id: "workspaces", label: "Workspaces", icon: "layers", note: "Click one to go there" },
+    { id: "workspaces", label: "Workspaces", icon: "layers", note: "Click one to go there; right-click opens the map of all windows" },
     { id: "weather", label: "Weather", icon: "cloud", note: "Sky and temperature; a click opens the calendar" },
     { id: "battery", label: "Battery", icon: "bolt", note: "Charge left, only on laptops" },
     { id: "musicbars", label: "Music bars", icon: "waves", note: "Bars that move with the music" },

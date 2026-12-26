@@ -116,6 +116,7 @@ Item {
         bt:         { file: "BtSurface.qml", w: 286 },
         tailscale:  { file: "TailscaleSurface.qml", w: 320 },
         autohide:   { file: "AutohideSurface.qml", w: 272 },
+        wsmap:      { file: "WsMapSurface.qml", size: it => Qt.size(it.implicitWidth + (it.mLeft + it.mRight) * s, it.implicitHeight + (it.mTop + it.mBottom) * s) },
         battery:    { file: "BatterySurface.qml", w: 316, extra: -6 },
         recorder:   { file: "Recorder.qml", w: 384, extra: 7 },
         sysmon:     { file: "SysmonSurface.qml", w: 392, extra: 3 }

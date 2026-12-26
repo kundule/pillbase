@@ -35,19 +35,9 @@ Row {
     }
     readonly property int count: items.length
 
-    /** Window class to desktop-entry icon (the class often differs from the icon name), else a direct theme lookup. */
     function iconFor(t) {
-        var cls = (t && t.lastIpcObject && t.lastIpcObject.class) ? t.lastIpcObject.class
-            : (t && t.wayland && t.wayland.appId ? t.wayland.appId : "");
-        if (!cls)
-            return "";
-        var apps = DesktopEntries.applications.values;
-        for (var i = 0; i < apps.length; i++) {
-            var e = apps[i];
-            if (e && e.id && e.id.toLowerCase() === cls.toLowerCase() && e.icon)
-                return Quickshell.iconPath(e.icon, "application-x-executable");
-        }
-        return Quickshell.iconPath(cls, "application-x-executable");
+        return WindowIcons.forClass((t && t.lastIpcObject && t.lastIpcObject.class) ? t.lastIpcObject.class
+            : (t && t.wayland && t.wayland.appId ? t.wayland.appId : ""));
     }
 
     Repeater {

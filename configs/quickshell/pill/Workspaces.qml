@@ -29,30 +29,8 @@ Item {
     readonly property bool dots: style !== "numbers" && style !== "names"
 
     readonly property var range: {
-        var out = [];
-        var seen = ({});
-        var ruled = Workspacerules.byMonitor[screenName];
-        if (ruled && ruled.length) {
-            for (var r = 0; r < ruled.length; r++) {
-                if (!seen[ruled[r]]) {
-                    seen[ruled[r]] = true;
-                    out.push(ruled[r]);
-                }
-            }
-        }
-
-        var wss = Hyprland.workspaces.values;
-        for (var i = 0; i < wss.length; i++) {
-            var w = wss[i];
-            if (w.id >= 1 && w.monitor && w.monitor.name === screenName && !seen[w.id]) {
-                seen[w.id] = true;
-                out.push(w.id);
-            }
-        }
-        var a = activeId;
-        if (a >= 1 && !seen[a])
-            out.push(a);
-        out.sort(function (x, y) { return x - y; });
+        const ruled = Workspacerules.byMonitor[screenName];
+        const out = Workspacerules.idsOn(screenName, activeId);
         if (show === "all" && out.length > 0) {
             var full = [];
             for (var n = (ruled && ruled.length) ? out[0] : 1; n <= out[out.length - 1]; n++)
@@ -82,6 +60,16 @@ Item {
     }
 
     property int hoverIndex: -1
+
+    /** A right-click anywhere on the module. */
+    signal mapRequested()
+    TapHandler {
+        enabled: workspaces.actions
+        acceptedButtons: Qt.RightButton
+        margin: 8 * workspaces.s
+        gesturePolicy: TapHandler.WithinBounds
+        onTapped: workspaces.mapRequested()
+    }
 
     readonly property int activeIndex: range.indexOf(activeId)
 
@@ -164,6 +152,7 @@ Item {
 
             delegate: Item {
                 id: slot
+                objectName: "wsSlot" + wsId
 
                 required property var modelData
                 required property int index

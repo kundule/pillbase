@@ -157,6 +157,7 @@ QtObject {
             actions: mods.row.actions
             enabled: mods.row.live
             onHoverIndexChanged: mods.row.wsHover(hoverIndex)
+            onMapRequested: mods.row.open("wsmap")
             Component.onCompleted: mods.row.wsItem = w
         }
     }

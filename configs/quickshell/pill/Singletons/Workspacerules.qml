@@ -12,6 +12,17 @@ Singleton {
 
     property var byMonitor: ({})
 
+    /** The numbered workspaces of one monitor in order: the ones ruled to it, the live ones and the active one. */
+    function idsOn(monitor, activeId) {
+        const out = (byMonitor[monitor] || []).slice();
+        Hyprland.workspaces.values.forEach(w => {
+            if (w.monitor && w.monitor.name === monitor)
+                out.push(w.id);
+        });
+        out.push(activeId);
+        return out.filter((id, i) => id >= 1 && out.indexOf(id) === i).sort((a, b) => a - b);
+    }
+
     function refresh() {
         proc.running = true;
     }
