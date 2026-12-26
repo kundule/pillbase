@@ -14,6 +14,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import distro
@@ -47,13 +48,12 @@ def _in_build(name, cmd):
 
 # One shell prelude that guarantees cargo is on PATH: bootstrap rustup when cargo
 # is missing, then source ~/.cargo/env so the freshly installed cargo is reachable
-# in this very shell. The trailing source uses ';' (not '&&') on purpose, so a box
-# that already has cargo from its distro, with no ~/.cargo/env to source, still
-# falls through to the build instead of aborting on the missing file.
+# in this very shell. A box that has cargo from its distro has no ~/.cargo/env, and
+# sourcing a missing file ends a POSIX shell, so it is only sourced when it exists.
 _CARGO_PREP = (
     "command -v cargo >/dev/null 2>&1 || "
     "(curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y); "
-    '. "$HOME/.cargo/env"'
+    'if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi'
 )
 
 
@@ -385,6 +385,16 @@ def _selftest():
     assert len(matugen) == 1
     sh = matugen[0]["shell"]
     assert "rustup" in sh and '. "$HOME/.cargo/env"' in sh and sh.endswith("cargo install matugen")
+
+    # cargo from the distro, with no ~/.cargo/env, still gets to run
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = os.path.join(tmp, "cargo")
+        with open(stub, "w") as fh:
+            fh.write('#!/bin/sh\necho "$@" > "$HOME/ran"\n')
+        os.chmod(stub, 0o755)
+        subprocess.run(["sh", "-c", sh], env={"HOME": tmp, "PATH": tmp + ":/usr/bin:/bin"}, check=True)
+        with open(os.path.join(tmp, "ran")) as fh:
+            assert fh.read().strip() == "install matugen"
 
     # swww is the special case: no crate, so clone LGFae/swww, build a release, and
     # install both the swww and swww-daemon binaries instead of cargo install.
