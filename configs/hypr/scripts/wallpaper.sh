@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-flags_file="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/flags.json"
+sh "$(dirname "$0")/migrate-names.sh" || true
+
+flags_file="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase/flags.json"
 WPDIR=$(jq -r '.wallpaperDir // ""' "$flags_file" 2>/dev/null || echo "")
 if [ -z "$WPDIR" ]; then
     # No explicit folder set: adopt an existing collection in the usual spots.
@@ -12,20 +14,24 @@ if [ -z "$WPDIR" ]; then
         n=$(find "$cand" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.mp4' -o -iname '*.webm' -o -iname '*.mkv' -o -iname '*.mov' \) | head -2 | wc -l)
         if [ "$n" -ge 2 ]; then WPDIR="$cand"; break; fi
     done
-    [ -n "$WPDIR" ] || WPDIR="$HOME/Ricelin/wallpapers"
+    if [ -z "$WPDIR" ]; then
+        WPDIR="$HOME/Pillbase/wallpapers"
+        # installs from before the rename keep their pictures where they are
+        [ -d "$WPDIR" ] || [ ! -d "$HOME/Ricelin/wallpapers" ] || WPDIR="$HOME/Ricelin/wallpapers"
+    fi
 fi
-RESOLVED="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-dir"
+RESOLVED="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper-dir"
 printf '%s\n' "$WPDIR" > "$RESOLVED"
 # No-op mode for the QML side: re-resolve the folder and exit before touching any daemon state.
 [ "${1:-}" = "resolve" ] && exit 0
-STATE="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper"
-MAP="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-map"
-BAG="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-bag"
-STILL="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-still.png"
-WLOG="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/wallcolors.log"
-SCENES="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin-wallpaper-scenes"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper"
+MAP="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper-map"
+BAG="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper-bag"
+STILL="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper-still.png"
+WLOG="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase/wallcolors.log"
+SCENES="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper-scenes"
 WE="$(dirname "$0")/wallpaper-we.sh"
-LWE_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/wallpaperengine.log"
+LWE_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase/wallpaperengine.log"
 
 is_video() {
     case "${1##*.}" in
@@ -198,7 +204,7 @@ apply_visual() {
 # strip's sound button. Keys of .items are the exact paths the map holds (a
 # scene's project.json, a video's file), so one entry follows its wallpaper
 # onto whichever monitor shows it. A missing file means the old behaviour: muted.
-WECONF="${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/wallpaper-engine.json"
+WECONF="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase/wallpaper-engine.json"
 
 # Volume (0-100) a wallpaper plays at, or -1 when it should stay silent.
 we_volume() {
@@ -208,7 +214,7 @@ we_volume() {
           else -1 end' "$WECONF" 2>/dev/null || echo -1
 }
 
-LWE_PAUSE_FILE="${XDG_RUNTIME_DIR:-/tmp}/ricelin-wallpaper-paused"
+LWE_PAUSE_FILE="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-paused"
 
 # Whether the installed engine takes --pause-file (checked once per run).
 lwe_has_pause_file() {
@@ -294,7 +300,7 @@ sync_videos() {
         [ -n "$o" ] || continue
         vol=$(we_volume "$pic")
         if [ "$vol" -ge 0 ] 2>/dev/null && [[ "$heard" != *$'\n'"$pic"$'\n'* ]]; then
-            opts="$base volume=$vol audio-client-name=ricelin-wallpaper"
+            opts="$base volume=$vol audio-client-name=pillbase-wallpaper"
             heard+="$pic"$'\n'
         else
             opts="no-audio $base"

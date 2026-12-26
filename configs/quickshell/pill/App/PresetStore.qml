@@ -6,7 +6,7 @@ import Quickshell.Io
 Item {
     id: store
 
-    readonly property string path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/presets.json"
+    readonly property string path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/presets.json"
     property var data: ({ active: "", user: [] })
     readonly property var user: Array.isArray(data.user) ? data.user : []
     readonly property string active: typeof data.active === "string" ? data.active : ""

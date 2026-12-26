@@ -50,7 +50,7 @@ Singleton {
         for (const t of over) {
             const mins = Math.round(t.total / 60);
             const length = mins > 0 ? mins + " min are up" : "Time is up";
-            Quickshell.execDetached(["notify-send", "-a", "Ricelin", "-i", "alarm-clock", "--", t.name || "Timer done", length]);
+            Quickshell.execDetached(["notify-send", "-a", "Pillbase", "-i", "alarm-clock", "--", t.name || "Timer done", length]);
         }
     }
 
@@ -64,7 +64,7 @@ Singleton {
 
     FileView {
         id: store
-        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/timers.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/timers.json"
         blockLoading: true
         atomicWrites: true
         printErrors: false

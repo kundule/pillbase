@@ -439,7 +439,7 @@ Item {
     FileView {
         id: restFile
         property string written: ""
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ricelin-pill-" + pill.screenName
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-pill-" + pill.screenName
         printErrors: false
         blockLoading: false
     }

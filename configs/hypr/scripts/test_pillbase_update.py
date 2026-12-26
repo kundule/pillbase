@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Self-test for ricelin-update.py against throwaway git repos in a temp dir. No
+Self-test for pillbase-update.py against throwaway git repos in a temp dir. No
 network, no touching the user's real config. Builds a fake origin with a couple of
 commits (some carrying changelog: trailers, some not) and a fake live config, then
 drives check/apply through the engine and asserts the merge classes behave.
@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location("ricelin_update", HERE / "ricelin-update.py")
+spec = importlib.util.spec_from_file_location("pillbase_update", HERE / "pillbase-update.py")
 ru = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ru)
 
@@ -36,7 +36,7 @@ def write(path, text):
 def main():
     tmp = Path(tempfile.mkdtemp())
     origin = tmp / "origin"
-    data = tmp / "data" / "ricelin-update"
+    data = tmp / "data" / "pillbase-update"
     state = tmp / "state"
     config = tmp / "config"
 
@@ -55,11 +55,11 @@ def main():
     write(origin / monitors, "monitor A\nspacer\nspacer\nmonitor B\nspacer\nspacer\ntail\n")
     write(origin / pill, "code v1\n")
     write(origin / "configs/hypr/scripts/tool.sh", "#!/bin/sh\necho tool\n")
-    write(origin / "configs/quickshell/pill/App/ricelin-settings.desktop", "[Desktop Entry]\n")
+    write(origin / "configs/quickshell/pill/App/pillbase-settings.desktop", "[Desktop Entry]\n")
     write(origin / "configs/hypr/scripts/test_tool.py", "harness\n")
     write(origin / "configs/kde/kdeglobals", "[General]\n")
     write(origin / "configs/sddm/themes/torii/Main.qml", "greeter\n")
-    write(origin / "configs/grub/10_ricelin", "entry\n")
+    write(origin / "configs/grub/10_pillbase", "entry\n")
     write(origin / "configs/brave-theme/manifest.json", "{}\n")
     for name in ("distro.py", "pkg.py"):
         write(origin / "installer" / name, (HERE.parents[2] / "installer" / name).read_text())
@@ -113,8 +113,8 @@ def main():
     print("hypridle dpms migration: ok")
 
     entry = ru.settings_entry_link()
-    shipped = (config / "quickshell/pill/App/ricelin-settings.desktop").resolve()
-    assert entry == tmp / "data/applications/ricelin-settings.desktop", entry
+    shipped = (config / "quickshell/pill/App/pillbase-settings.desktop").resolve()
+    assert entry == tmp / "data/applications/pillbase-settings.desktop", entry
     assert entry.is_symlink() and entry.resolve() == shipped, "apply links the launcher entry"
     assert ru.link_settings_entry(config) is False and entry.resolve() == shipped, "a correct link is left alone"
     entry.unlink()

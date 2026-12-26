@@ -7,11 +7,11 @@ import "../Singletons"
 import "pages.js" as Pages
 import "app.js" as App
 
-/** Ricelin Settings: one floating window built on open and dropped on close; `present(page)` shows a page and raises it. */
+/** Pillbase Settings: one floating window built on open and dropped on close; `present(page)` shows a page and raises it. */
 FloatingWindow {
     id: win
 
-    title: "Ricelin Settings"
+    title: "Pillbase Settings"
     color: Theme.cardBot
 
     signal dismissed()
@@ -74,7 +74,7 @@ FloatingWindow {
     }
 
     function raise() {
-        Hyprland.dispatch('hl.dsp.focus({ window = "title:^(Ricelin Settings)$" })');
+        Hyprland.dispatch('hl.dsp.focus({ window = "title:^(Pillbase Settings)$" })');
     }
 
     function go(id, noPush) {

@@ -35,7 +35,7 @@ Singleton {
     }
 
     FileView {
-        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/update-guard.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/update-guard.json"
         watchChanges: true
         printErrors: false
         onLoaded: {

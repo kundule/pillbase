@@ -83,7 +83,7 @@ AppPage {
     property var security: ({})
     readonly property var wired: devices.filter(d => d.type === "ethernet")
     readonly property var wifiInfo: devices.find(d => d.type === "wifi") || null
-    readonly property var wifiSaved: profiles.filter(p => p.type === "802-11-wireless" && p.name !== "RicelinHotspot")
+    readonly property var wifiSaved: profiles.filter(p => p.type === "802-11-wireless" && p.name !== "PillbaseHotspot" && p.name !== "RicelinHotspot")
 
     /** Fields of one `nmcli -t` line, with its escaped colons and backslashes put back. */
     function fields(line) {

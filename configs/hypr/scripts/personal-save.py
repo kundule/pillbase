@@ -7,8 +7,8 @@ installer's "Restore my settings" extra. Settings > Updates drives it.
   personal-save.py save     pull, copy them in, commit and push; JSON result
 
 What it saves, at the paths the installer restores from:
-  ~/.local/state/ricelin/flags.json    -> state/ricelin/flags.json
-  ~/.local/state/ricelin/presets.json  -> state/ricelin/presets.json
+  ~/.local/state/pillbase/flags.json    -> state/pillbase/flags.json
+  ~/.local/state/pillbase/presets.json  -> state/pillbase/presets.json
   ~/.config/hypr/modules/monitors.lua  -> hosts/<hostname>/config/hypr/modules/monitors.lua
 
 The repo lives in ~/.local/share/pillbase-personal, the same clone the installer uses; it is
@@ -45,8 +45,8 @@ def items():
     """(key, label, local file, path in the repo) for everything a save writes."""
     h = host()
     return [
-        ("flags", "Pill flags", STATE / "ricelin" / "flags.json", "state/ricelin/flags.json"),
-        ("presets", "Presets", STATE / "ricelin" / "presets.json", "state/ricelin/presets.json"),
+        ("flags", "Pill flags", STATE / "pillbase" / "flags.json", "state/pillbase/flags.json"),
+        ("presets", "Presets", STATE / "pillbase" / "presets.json", "state/pillbase/presets.json"),
         ("monitors", "Monitor layout", CONFIG / "hypr" / "modules" / "monitors.lua",
          f"hosts/{h}/config/hypr/modules/monitors.lua"),
     ]
@@ -174,6 +174,12 @@ def save():
         git("rebase", "--abort")
         tail = out.splitlines()[-1] if out else ""
         return report("error", error=("Couldn't pull the latest copy first. " + tail).strip())
+
+    # the folder's name before the rename: move it, so a restore never finds two copies
+    if (CLONE / "state" / "ricelin").is_dir() and not (CLONE / "state" / "pillbase").exists():
+        ok, out = git("mv", "state/ricelin", "state/pillbase")
+        if not ok:
+            return report("error", error="Couldn't rename state/ricelin in the repo: " + out)
 
     paths = []
     for _, _, local, rel in items():

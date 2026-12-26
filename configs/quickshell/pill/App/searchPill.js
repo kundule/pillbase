@@ -56,10 +56,10 @@ var entries = [
     { page: "clock", tab: "", group: "Date", label: "Language", sub: "English or German day and month names", keywords: "german deutsch english language locale", key: "clock.lang", advanced: false },
     { page: "clock", tab: "", group: "Date", label: "Week starts", sub: "Monday or Sunday first in the calendar", keywords: "calendar week monday sunday first day", key: "clock.weekStart", advanced: true },
 
-    { page: "presets", tab: "", group: "Built in", label: "Built-in presets", sub: "Ricelin, Minimal and Info", keywords: "presets looks themes apply default ricelin minimal info", key: "presets.builtin", advanced: false },
+    { page: "presets", tab: "", group: "Built in", label: "Built-in presets", sub: "Pillbase, Minimal and Info", keywords: "presets looks themes apply default pillbase minimal info", key: "presets.builtin", advanced: false },
     { page: "presets", tab: "", group: "Built in", label: "Minimal preset", sub: "Just the clock, a little lower", keywords: "minimal clean simple clock only", key: "presets.builtin", advanced: false },
     { page: "presets", tab: "", group: "Built in", label: "Info preset", sub: "Workspaces, date and weather, opens on click", keywords: "info workspaces date weather click", key: "presets.builtin", advanced: false },
-    { page: "presets", tab: "", group: "Built in", label: "Ricelin preset", sub: "The shipped look", keywords: "ricelin default original factory", key: "presets.builtin", advanced: false },
+    { page: "presets", tab: "", group: "Built in", label: "Pillbase preset", sub: "The shipped look", keywords: "pillbase default original factory", key: "presets.builtin", advanced: false },
     { page: "presets", tab: "", group: "Yours", label: "Save current as preset", sub: "Keep the current look under a name", keywords: "save store keep my preset name", key: "presets.save", advanced: false },
     { page: "presets", tab: "", group: "Yours", label: "Your presets", sub: "Apply, rename or delete saved looks", keywords: "saved my presets rename delete apply", key: "presets.user", advanced: false }
 ];

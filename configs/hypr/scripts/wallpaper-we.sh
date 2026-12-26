@@ -32,7 +32,7 @@ item_dirs() {
     done
 }
 
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/ricelin-wp-thumbs"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/pillbase-wp-thumbs"
 
 # Thumb for an item dir, built once from its preview image (first frame for gifs).
 thumb_for() {

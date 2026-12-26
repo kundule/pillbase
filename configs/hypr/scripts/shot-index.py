@@ -5,7 +5,7 @@ screenshots folder with tesseract and prints
 
   {"clip": {"<cliphist id>": "<text>"}, "shots": [{"path", "name", "text"}]}
 
-Each image is read once; the text is kept in ~/.cache/ricelin/shot-index.json, readable by this user only, and
+Each image is read once; the text is kept in ~/.cache/pillbase/shot-index.json, readable by this user only, and
 dropped when its clipboard entry or file goes away. A screenshot that is also in the clipboard history is listed
 there only. Without tesseract the texts are empty.
 """
@@ -21,7 +21,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ricelin" / "shot-index.json"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "pillbase" / "shot-index.json"
 SHOTS = Path(os.environ.get("PILLBASE_SHOT_DIR")
              or Path(os.environ.get("XDG_PICTURES_DIR") or Path.home() / "Pictures") / "Screenshots")
 IMAGE = re.compile(r"^(\d+)\t(\[\[ binary data .*\b(?:png|jpe?g|bmp|webp)\b.* \]\])$")

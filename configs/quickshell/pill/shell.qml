@@ -22,7 +22,7 @@ ShellRoot {
      */
     FileView {
         id: heartbeat
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ricelin-pill-alive"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-pill-alive"
         printErrors: false
         blockLoading: false
     }
@@ -32,6 +32,16 @@ ShellRoot {
         repeat: true
         triggeredOnStart: true
         onTriggered: heartbeat.setText(String(Date.now()))
+    }
+
+    /** Settings saved under the old Ricelin names, when an updater from before the rename started this shell: move them, then start again with them. */
+    Process {
+        running: true
+        command: ["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/migrate-names.sh"]
+        onExited: code => {
+            if (code === 10)
+                Quickshell.execDetached(["setsid", "-f", "sh", Quickshell.env("HOME") + "/.config/hypr/scripts/pillbase", "restart", "pill"]);
+        }
     }
 
     property string openMon: ""
@@ -64,12 +74,12 @@ ShellRoot {
     Process {
         id: updatedToast
         command: ["sh", "-c",
-            "m=\"${XDG_STATE_HOME:-$HOME/.local/state}/ricelin/updated\"; [ -f \"$m\" ] || exit 0; "
+            "m=\"${XDG_STATE_HOME:-$HOME/.local/state}/pillbase/updated\"; [ -f \"$m\" ] || exit 0; "
             + "b=$(cat \"$m\"); rm -f \"$m\"; "
             + "gdbus call --session --dest org.freedesktop.Notifications "
             + "--object-path /org/freedesktop/Notifications "
             + "--method org.freedesktop.Notifications.Notify "
-            + "Ricelin 0 '' 'Ricelin updated' \"$b\" '[]' '{}' 5000 >/dev/null 2>&1"]
+            + "Pillbase 0 '' 'Pillbase updated' \"$b\" '[]' '{}' 5000 >/dev/null 2>&1"]
     }
 
     /**
@@ -77,7 +87,7 @@ ShellRoot {
      */
     Process {
         running: Flags.keepAwake
-        command: ["systemd-inhibit", "--what=idle:sleep", "--who=Ricelin",
+        command: ["systemd-inhibit", "--what=idle:sleep", "--who=Pillbase",
                   "--why=keep awake", "--mode=block", "sleep", "infinity"]
     }
 
@@ -232,7 +242,7 @@ ShellRoot {
         function autoHideOn(mon: string): void { Screens.setHide(mon, !Screens.hidesOn(mon)); }
         function keepAwake(mon: string): void {
             Flags.keepAwake = !Flags.keepAwake;
-            awakeNote.command = ["notify-send", "-a", "Ricelin", "-t", "2500",
+            awakeNote.command = ["notify-send", "-a", "Pillbase", "-t", "2500",
                 Flags.keepAwake ? "Keep awake on" : "Keep awake off",
                 Flags.keepAwake ? "Screen won't lock, blank or sleep" : "Normal lock and sleep restored"];
             awakeNote.running = true;

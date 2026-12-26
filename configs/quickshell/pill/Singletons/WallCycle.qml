@@ -14,7 +14,7 @@ Singleton {
     id: root
 
     readonly property string setScript: Quickshell.env("HOME") + "/.config/hypr/scripts/wallpaper.sh"
-    readonly property string mapFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin-wallpaper-map"
+    readonly property string mapFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase-wallpaper-map"
 
     /** Pool entries that still exist in the wallpaper list (a deleted file or unsubscribed item drops out). */
     readonly property var pool: {

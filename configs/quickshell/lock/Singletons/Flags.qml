@@ -18,7 +18,7 @@ Singleton {
     readonly property real pillRounding: adapter.pillRounding
 
     FileView {
-        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/flags.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/flags.json"
         blockLoading: true
         watchChanges: true
         printErrors: false

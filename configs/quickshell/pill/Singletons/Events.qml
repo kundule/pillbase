@@ -4,12 +4,12 @@ import Quickshell
 import Quickshell.Io
 
 /**
- * Local calendar events in ~/.local/state/ricelin/events.json, read only at startup because watching our own writes raced FileView and dropped new events.
+ * Local calendar events in ~/.local/state/pillbase/events.json, read only at startup because watching our own writes raced FileView and dropped new events.
  */
 Singleton {
     id: root
 
-    readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin"
+    readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase"
 
     property var events: []
     property int nextId: 1

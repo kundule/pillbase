@@ -7,7 +7,7 @@
 # distro family (so it knows the package manager), make sure git and python3
 # are present, fetch the rice, then hand the whole flow to the Python installer.
 # The wizard, the package logic and the config deploy all live in
-# installer/ricelin_install.py, not here.
+# installer/pillbase_install.py, not here.
 
 set -e
 
@@ -92,7 +92,7 @@ ensure_deps() {
 }
 
 fetch() {
-	if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/installer/ricelin_install.py" ] && [ -d "$SELF_DIR/configs" ]; then
+	if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/installer/pillbase_install.py" ] && [ -d "$SELF_DIR/configs" ]; then
 		DIR="$SELF_DIR"
 		step "Installing from the checkout in $DIR"
 		return 0
@@ -123,12 +123,13 @@ main() {
 	# A box that already carries the managed deploy updates through the in-app
 	# updater, not through a full re-install; re-running the one-liner is almost
 	# always someone looking for "how do I update". --reinstall forces the wizard.
-	if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/.ricelin-managed" ] \
+	hypr="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+	if { [ -f "$hypr/.pillbase-managed" ] || [ -f "$hypr/.ricelin-managed" ]; } \
 		&& ! has_flag --reinstall "$@" && ! has_flag --uninstall "$@"; then
 		say "Pillbase (or Ricelin) is already installed."
-		say "  Update:       open Settings > Updates in the pill, or run: ricelin update"
+		say "  Update:       open Settings > Updates in the pill, or run: pillbase update"
 		say "  Re-install:   curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | sh -s -- --reinstall"
-		say "  Uninstall:    ricelin uninstall"
+		say "  Uninstall:    pillbase uninstall"
 		exit 0
 	fi
 
@@ -141,7 +142,7 @@ main() {
 	ensure_deps "$fam"
 	fetch
 
-	exec python3 "$DIR/installer/ricelin_install.py" --source "$DIR/configs" "$@"
+	exec python3 "$DIR/installer/pillbase_install.py" --source "$DIR/configs" "$@"
 }
 
 main "$@"

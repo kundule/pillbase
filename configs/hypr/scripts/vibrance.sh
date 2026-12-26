@@ -6,7 +6,7 @@ set -u
 raw=${1:-0}
 ver=$(cat /sys/module/nvidia/version 2>/dev/null) && [ -e /dev/nvidia-modeset ] || exit 3
 
-dir=${XDG_CACHE_HOME:-$HOME/.cache}/ricelin/nvibrant
+dir=${XDG_CACHE_HOME:-$HOME/.cache}/pillbase/nvibrant
 bin=$dir/nvibrant-$ver
 failed=$dir/failed-$ver
 ref=v1.3.1

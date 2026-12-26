@@ -1096,7 +1096,7 @@ def pick_engine():
 
 # ── tray icon ──
 
-FLAGS = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "ricelin", "flags.json")
+FLAGS = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "pillbase", "flags.json")
 ICONS = os.path.join(HERE, "icons")
 
 

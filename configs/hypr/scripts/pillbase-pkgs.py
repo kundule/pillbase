@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Updates for the packages Pillbase builds itself, which the config updater (ricelin-update.py) never
+Updates for the packages Pillbase builds itself, which the config updater (pillbase-update.py) never
 touches: the patched wallpaper engine and the Steam Workshop helper. Settings > Updates drives it.
 
   pillbase-pkgs.py check          JSON: installed vs. latest version of each package
@@ -12,7 +12,7 @@ with makepkg, installs it through pkexec (one password prompt, plus one if build
 and for the engine restarts the live wallpapers so they run the new build. "quickshell" can be started
 too: that rebuilds the distro's own version against the Qt installed now, for update-guard.py, and
 restarts the pill. Progress is written to
-~/.local/state/ricelin/pkg-update.json, which the page watches, so closing Settings never stops it.
+~/.local/state/pillbase/pkg-update.json, which the page watches, so closing Settings never stops it.
 """
 
 import json
@@ -30,7 +30,7 @@ PKG_BASE = os.environ.get("PILLBASE_PKG_BASE", "https://github.com/kundule")
 RAW_BASE = os.environ.get("PILLBASE_RAW_BASE", "https://raw.githubusercontent.com/kundule")
 HOME = Path.home()
 DATA = Path(os.environ.get("XDG_DATA_HOME") or (HOME / ".local" / "share"))
-STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or (HOME / ".local" / "state")) / "ricelin"
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or (HOME / ".local" / "state")) / "pillbase"
 PKG_DIR = DATA / "pillbase-pkgs"
 STATUS = STATE_DIR / "pkg-update.json"
 LOG = STATE_DIR / "pkg-update.log"
@@ -303,7 +303,7 @@ def run(key):
     elif key == "quickshell":
         # only the pill: the lock may be holding the screen, and it moves over at the next login
         write_status(phase="restarting")
-        step(["sh", str(HOME / ".config" / "hypr" / "scripts" / "ricelin"), "restart", "pill"])
+        step(["sh", str(HOME / ".config" / "hypr" / "scripts" / "pillbase"), "restart", "pill"])
     write_status(phase="done", error="", version=installed_version(p["pkg"]), finished=time.time())
     return 0
 

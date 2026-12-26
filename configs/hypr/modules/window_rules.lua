@@ -64,8 +64,8 @@ hl.window_rule({
 })
 
 hl.window_rule({
-    name   = "float-ricelin-settings",
-    match  = { class = "org.quickshell", title = "Ricelin Settings" },
+    name   = "float-pillbase-settings",
+    match  = { class = "org.quickshell", title = "Pillbase Settings" },
     float  = true,
     center = true,
 })

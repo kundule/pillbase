@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The Ricelin installer orchestrator: the thin top layer that ties distro
+The Pillbase installer orchestrator: the thin top layer that ties distro
 detection, the package planner, the fallback handlers, the config deploy and the
 terminal UI into one real install flow.
 
@@ -191,7 +191,7 @@ def _wizard(args, info, manifest):
             "Enable the GURU and hyproverlay overlays and accept their ~amd64 "
             "packages. (Recommended)",
             "Hyprland and quickshell only exist there. This writes two files named "
-            "ricelin under /etc/portage and touches nothing else of yours.",
+            "pillbase under /etc/portage and touches nothing else of yours.",
         ])
 
     services = True
@@ -371,7 +371,7 @@ def _summary_lines(info, choices, plan, args, do_pkgs):
             lines.append("Build via fallback: " + names + ".")
         if info["family"] == "gentoo":
             if pkg.portage_config_argv(plan["atom_repos"]):
-                lines.append("Write package.accept_keywords/ricelin and package.use/ricelin "
+                lines.append("Write package.accept_keywords/pillbase and package.use/pillbase "
                              "under /etc/portage.")
             if plan["manual"]:
                 lines.append("Overlays skipped, install yourself: emerge -av "
@@ -399,7 +399,7 @@ def _summary_lines(info, choices, plan, args, do_pkgs):
 
 def _is_update(info):
     """
-    True when this run lands on top of an earlier Ricelin deploy, spotted by the
+    True when this run lands on top of an earlier Pillbase deploy, spotted by the
     managed marker on the two dirs that always deploy. That flips the messaging
     from "back up and deploy" to "update, your files are kept", since a managed
     replace makes no backup and carries the protected user files across.
@@ -411,23 +411,25 @@ def _is_update(info):
 def seed_wallpapers(dry):
     """
     Give a fresh box a wallpaper to show. Every wallpaper consumer reads
-    ~/Ricelin/wallpapers (wallpaper.sh, the picker, the search, the palette), but
+    ~/Pillbase/wallpapers (wallpaper.sh, the picker, the search, the palette), but
     that dir is gitignored and untracked, so a clone ships none: no background, an
     empty picker, the palette never fires. Create the dir plus the downloads
-    subfolder and the ricelin cache, and when it holds no images yet, copy the
+    subfolder and the pillbase cache, and when it holds no images yet, copy the
     tracked starter set in so swww, the picker and the palette all light up.
     Fail-soft like every other step: an OSError comes back as (ok, detail) for
     the report instead of aborting the run.
     """
     home = Path.home()
-    wp = home / "Ricelin" / "wallpapers"
+    wp = home / "Pillbase" / "wallpapers"
+    if not wp.exists() and (home / "Ricelin" / "wallpapers").is_dir():
+        wp = home / "Ricelin" / "wallpapers"  # from before the rename
     starters = Path(__file__).resolve().parent / "starter-wallpapers"
     if dry:
-        print("  would seed wallpapers -> ~/Ricelin/wallpapers")
+        print("  would seed wallpapers -> ~/Pillbase/wallpapers")
         return True, ""
     try:
         (wp / "downloads").mkdir(parents=True, exist_ok=True)
-        (home / ".cache" / "ricelin").mkdir(parents=True, exist_ok=True)
+        (home / ".cache" / "pillbase").mkdir(parents=True, exist_ok=True)
         exts = (".jpg", ".jpeg", ".png")
         has_image = any(p.is_file() and p.suffix.lower() in exts for p in wp.iterdir())
         if has_image:
@@ -455,7 +457,7 @@ def apply_lite(config_root, dry):
     blur and shadow in flags.json (Settings > Pill). Fail-soft like the other seeds.
     """
     deco = Path(config_root) / "hypr" / "modules" / "decoration.lua"
-    flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ricelin" / "flags.json"
+    flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pillbase" / "flags.json"
     if dry:
         print(f"  would turn off blur and shadows in {deco} and {flags}")
         return True, ""
@@ -477,7 +479,7 @@ def apply_lite(config_root, dry):
 
 def seed_app_theme(dry):
     """Fresh boxes start with GTK apps on the palette; the first palette run at login applies it."""
-    flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ricelin" / "flags.json"
+    flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pillbase" / "flags.json"
     if dry:
         print(f"  would turn on the app theme in {flags}")
         return True, ""
@@ -501,7 +503,7 @@ def seed_ai_off(dry):
     Start with Ask AI off; dictation already is until it is turned on in Settings. A choice that is
     already there, restored from pillbase-personal, stays.
     """
-    flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ricelin" / "flags.json"
+    flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pillbase" / "flags.json"
     if dry:
         print(f"  would turn off the AI features in {flags}")
         return True, ""
@@ -553,17 +555,17 @@ def bridge_wallpaper_binary(dry):
     return True, "", True
 
 
-def link_ricelin_cli(dry):
+def link_pillbase_cli(dry):
     """
-    Put the `ricelin` control CLI on PATH. The script ships inside the deployed
-    config at ~/.config/hypr/scripts/ricelin, so symlink it into ~/.local/bin where
+    Put the `pillbase` control CLI on PATH. The script ships inside the deployed
+    config at ~/.config/hypr/scripts/pillbase, so symlink it into ~/.local/bin where
     the wallpaper bridge already lives. Returns (ok, detail, linked) so the caller
     folds it into record() and flags the PATH note only when a fresh link was made.
     """
-    target = deploy.CONFIG_ROOT / "hypr" / "scripts" / "ricelin"
-    link = Path.home() / ".local" / "bin" / "ricelin"
+    target = deploy.CONFIG_ROOT / "hypr" / "scripts" / "pillbase"
+    link = Path.home() / ".local" / "bin" / "pillbase"
     if dry:
-        print(f"  would link: ricelin -> {target}")
+        print(f"  would link: pillbase -> {target}")
         return True, "", False
     if not target.exists():
         return True, "", False
@@ -573,22 +575,22 @@ def link_ricelin_cli(dry):
             link.unlink()
         link.symlink_to(target)
     except OSError as exc:
-        return False, f"{exc}: link ricelin CLI", False
-    print(f"  linked: ricelin -> {target}")
+        return False, f"{exc}: link pillbase CLI", False
+    print(f"  linked: pillbase -> {target}")
     return True, "", True
 
 
 def _update_engine():
     import importlib.util
     spec = importlib.util.spec_from_file_location(
-        "_ricelin_update", deploy.REPO_ROOT / "configs" / "hypr" / "scripts" / "ricelin-update.py")
+        "_pillbase_update", deploy.REPO_ROOT / "configs" / "hypr" / "scripts" / "pillbase-update.py")
     engine = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(engine)
     return engine
 
 
 def link_settings_entry(dry):
-    """Link Ricelin Settings into the launcher through the update engine, so updates restore it the same way."""
+    """Link Pillbase Settings into the launcher through the update engine, so updates restore it the same way."""
     engine = _update_engine()
     link = engine.settings_entry_link()
     if dry:
@@ -651,7 +653,7 @@ def _seed_update_baseline(source, config_root, dry):
             capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return True, ""
-    engine = Path(config_root) / "hypr" / "scripts" / "ricelin-update.py"
+    engine = Path(config_root) / "hypr" / "scripts" / "pillbase-update.py"
     if not head or not engine.exists():
         return True, ""
     try:
@@ -952,6 +954,8 @@ def run(args):
         #    that hits an OSError mid-iteration is recorded and stepped past,
         #    so a real run still finishes with a report instead of a traceback.
         try:
+            if not dry:
+                subprocess.run(["sh", str(Path(args.source) / "hypr" / "scripts" / "migrate-names.sh")])
             for action in deploy.deploy(src=args.source, config_root=deploy.CONFIG_ROOT,
                                         apply=not dry):
                 if action["action"] == "skip":
@@ -990,24 +994,24 @@ def run(args):
         if "dictation" in choices["extras"]:
             extras.dictation_setup(deploy.CONFIG_ROOT, lambda cmd: _shell(cmd, dry), record, notes, dry)
 
-        # k2. put the ricelin control CLI on PATH now that the script is deployed.
-        ok, detail, linked = link_ricelin_cli(dry)
-        record(ok, detail, "Link ricelin CLI",
-               "Symlink ~/.local/bin/ricelin to ~/.config/hypr/scripts/ricelin yourself.")
+        # k2. put the pillbase control CLI on PATH now that the script is deployed.
+        ok, detail, linked = link_pillbase_cli(dry)
+        record(ok, detail, "Link pillbase CLI",
+               "Symlink ~/.local/bin/pillbase to ~/.config/hypr/scripts/pillbase yourself.")
         if linked:
-            notes.append("Linked the ricelin CLI into ~/.local/bin. With it on PATH "
-                         "you can run: ricelin status, ricelin restart, ricelin update.")
+            notes.append("Linked the pillbase CLI into ~/.local/bin. With it on PATH "
+                         "you can run: pillbase status, pillbase restart, pillbase update.")
 
         ok, detail = link_settings_entry(dry)
         record(ok, detail, "Link the settings launcher entry",
-               "Symlink ~/.local/share/applications/ricelin-settings.desktop to "
-               "~/.config/quickshell/pill/App/ricelin-settings.desktop yourself.")
+               "Symlink ~/.local/share/applications/pillbase-settings.desktop to "
+               "~/.config/quickshell/pill/App/pillbase-settings.desktop yourself.")
 
         # l. seed a starter wallpaper so the first boot has a background, a
         #    populated picker and a palette to render.
         ok, detail = seed_wallpapers(dry)
         record(ok, detail, "Seed wallpapers",
-               "Copy any image into ~/Ricelin/wallpapers yourself.")
+               "Copy any image into ~/Pillbase/wallpapers yourself.")
         if not _is_update(info):
             ok, detail = seed_app_theme(dry)
             record(ok, detail, "Turn on the app theme",
@@ -1094,7 +1098,7 @@ def run(args):
 
 def run_uninstall(args):
     """
-    Remove every Ricelin-managed config and put the pre-install backups back.
+    Remove every Pillbase-managed config and put the pre-install backups back.
     Packages stay; only the deployed files go. Confirms interactively before
     touching anything, and refuses to run headless, since a piped one-liner
     should never be able to wipe a config unattended.
@@ -1144,15 +1148,15 @@ def run_uninstall(args):
         ok, _ = _run([_root_cmd(), "rm", "-f", f], dry)
         print(f"  removed: {f}" if ok else f"  could not remove {f}, delete it yourself")
 
-    for link in (Path.home() / ".local" / "bin" / "ricelin", _update_engine().settings_entry_link()):
+    for link in (Path.home() / ".local" / "bin" / "pillbase", Path.home() / ".local" / "bin" / "ricelin", _update_engine().settings_entry_link()):
         if link.is_symlink():
             try:
                 link.unlink()
                 print(f"  removed: {link}")
             except OSError:
                 pass
-    tui.info(["The repo clone in ~/.local/share/ricelin and your wallpapers in "
-              "~/Ricelin are left for you to delete."])
+    tui.info(["The repo clone in ~/.local/share/pillbase and your wallpapers in "
+              "~/Pillbase are left for you to delete."])
     tui.outro("Pillbase removed")
     return 0
 

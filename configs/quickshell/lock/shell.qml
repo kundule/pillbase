@@ -14,7 +14,7 @@ ShellRoot {
      */
     FileView {
         id: heartbeat
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ricelin-lock-alive"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-lock-alive"
         printErrors: false
         blockLoading: false
     }
@@ -108,13 +108,13 @@ ShellRoot {
      */
     FileView {
         id: lockedFlag
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ricelin-locked"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-locked"
         printErrors: false
         onLoaded: if (text().length > 0 && !sessionLock.secure)
             setText("")
     }
     FileView {
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ricelin-lock-trigger"
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-lock-trigger"
         watchChanges: true
         printErrors: false
         onLoadFailed: setText("0")

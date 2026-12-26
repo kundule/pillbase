@@ -122,7 +122,7 @@ Singleton {
 
     FileView {
         id: file
-        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/flags.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/flags.json"
         blockLoading: true
         /** Synchronous writes: an async write in flight gets joined by the next one, which reloads its older text over values set since. */
         blockWrites: true
@@ -151,7 +151,7 @@ Singleton {
             property bool appTheme: false
             /** OpenRGB devices (not the mouse) fade to the palette accent; off hands them back to the OpenRGB "main" profile. */
             property bool rgbTheme: true
-            /** Explicit wallpaper folder override. Empty means autodetect: the dir wallpaper.sh last resolved (ricelin-wallpaper-dir state file), then ~/Ricelin/wallpapers. Lives in user state so an in-app update never clobbers a custom folder. */
+            /** Explicit wallpaper folder override. Empty means autodetect: the dir wallpaper.sh last resolved (pillbase-wallpaper-dir state file), then ~/Pillbase/wallpapers. Lives in user state so an in-app update never clobbers a custom folder. */
             property string wallpaperDir: ""
             /** Super+B random target: "all" repaints every monitor, "cursor" only the one under the pointer. */
             property string randomScope: "all"

@@ -9,7 +9,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/ricelin"
+    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/pillbase"
 
     property int codeNow: 0
     property int humidity: 0
@@ -327,7 +327,7 @@ Singleton {
     /** Names a point picked by coordinates, from OpenStreetMap; the forecast never waits for it. */
     Process {
         id: revProc
-        command: ["curl", "-s", "--max-time", "8", "-A", "ricelin-pill/1.0", "-G",
+        command: ["curl", "-s", "--max-time", "8", "-A", "pillbase-pill/1.0", "-G",
             "https://nominatim.openstreetmap.org/reverse",
             "--data-urlencode", "format=jsonv2",
             "--data-urlencode", "zoom=12",

@@ -225,7 +225,7 @@ def fix(key):
 def rescue():
     found = [p for p in check()["problems"] if p["id"] == "quickshell"]
     why = found[0]["title"] if found else "The pill keeps closing right after it starts"
-    how = "ricelin doctor" if found else "ricelin log pill"
+    how = "pillbase doctor" if found else "pillbase log pill"
     out("hyprctl", "notify", "3", "60000", "0", f"{why}. Open a terminal and run: {how}")
 
 

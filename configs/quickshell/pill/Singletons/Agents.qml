@@ -10,7 +10,7 @@ import Quickshell.Hyprland
 Singleton {
     id: root
 
-    readonly property string dir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ricelin-agents"
+    readonly property string dir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-agents"
     readonly property int doneSeconds: 8
     property var sessions: []
     readonly property var waiting: sessions.filter(a => a.status === "wait")

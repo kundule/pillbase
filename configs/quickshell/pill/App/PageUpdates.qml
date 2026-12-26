@@ -7,13 +7,13 @@ import ".."
 import "../Singletons"
 import "app.js" as App
 
-/** A thin reader of ricelin-update.py's JSON: `check` is a dry run, `apply` updates and only overwrites the conflicts the user opted into. */
+/** A thin reader of pillbase-update.py's JSON: `check` is a dry run, `apply` updates and only overwrites the conflicts the user opted into. */
 AppPage {
     id: page
     pageId: "updates"
     resettable: false
 
-    readonly property string engine: Quickshell.env("HOME") + "/.config/hypr/scripts/ricelin-update.py"
+    readonly property string engine: Quickshell.env("HOME") + "/.config/hypr/scripts/pillbase-update.py"
 
     /**
      * The packages Pillbase builds itself (wallpaper engine, Workshop helper): pillbase-pkgs.py compares the
@@ -410,7 +410,7 @@ AppPage {
     /** The detached job's progress; a finished job re-checks the versions. */
     FileView {
         id: pkgStatusFile
-        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/pkg-update.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/pkg-update.json"
         watchChanges: true
         printErrors: false
         onLoaded: {
@@ -436,7 +436,7 @@ AppPage {
 
     FileView {
         id: manifestFile
-        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/update.json"
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/update.json"
         watchChanges: true
         printErrors: false
         onLoaded: page.readManifest()
@@ -503,7 +503,7 @@ AppPage {
     /** setsid lets the relaunch outlive the instance it ends. */
     Process {
         id: restartProc
-        command: ["setsid", "-f", "sh", Quickshell.env("HOME") + "/.config/hypr/scripts/ricelin", "restart", "pill"]
+        command: ["setsid", "-f", "sh", Quickshell.env("HOME") + "/.config/hypr/scripts/pillbase", "restart", "pill"]
     }
 
     /** One-shot marker the restarted shell toasts; the body rides as a positional arg so the shell never re-parses it. */
@@ -511,7 +511,7 @@ AppPage {
         id: markerProc
         property string body: ""
         command: ["sh", "-c",
-            "d=\"${XDG_STATE_HOME:-$HOME/.local/state}/ricelin\"; mkdir -p \"$d\"; printf '%s' \"$1\" > \"$d/updated\"",
+            "d=\"${XDG_STATE_HOME:-$HOME/.local/state}/pillbase\"; mkdir -p \"$d\"; printf '%s' \"$1\" > \"$d/updated\"",
             "sh", body]
     }
 

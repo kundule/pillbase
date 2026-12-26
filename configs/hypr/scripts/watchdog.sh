@@ -1,10 +1,11 @@
 #!/bin/sh
 name="$1"
 run="${XDG_RUNTIME_DIR:-/tmp}"
-beat="$run/ricelin-$name-alive"
-ref="$run/ricelin-$name-check"
+beat="$run/pillbase-$name-alive"
+ref="$run/pillbase-$name-check"
 exec 9>"$run/${name}-${HYPRLAND_INSTANCE_SIGNATURE}-watchdog.lock"
 flock -n 9 || exit 0
+sh "$(dirname "$0")/migrate-names.sh" 9>&-
 
 quick=0
 while :; do
@@ -22,7 +23,7 @@ while :; do
         else
             misses=$((misses + 1))
             if [ "$misses" -ge 2 ]; then
-                echo "$(date '+%F %T') $name hung, restarted" >> "$run/ricelin-watchdog.log"
+                echo "$(date '+%F %T') $name hung, restarted" >> "$run/pillbase-watchdog.log"
                 kill -9 "$pid"
             fi
         fi

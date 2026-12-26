@@ -15,16 +15,19 @@ import sys
 import time
 from pathlib import Path
 
-CACHE = Path.home() / ".cache" / "ricelin"
-STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ricelin"
+CACHE = Path.home() / ".cache" / "pillbase"
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pillbase"
 GTK4 = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "gtk-4.0"
 GTK3 = GTK4.parent / "gtk-3.0"
 THEMES = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "themes"
 OVERRIDES = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "flatpak" / "overrides" / "global"
 FLATPAK_FS = ["xdg-config/gtk-4.0:ro", "xdg-data/themes:ro"]
 IFACE = "org.gnome.desktop.interface"
-MARK = "/** Ricelin app theme, turn it off in Settings > Appearance */\n"
-RICELIN_THEMES = ["Ricelin-a", "Ricelin-b", "Ricelin-base", "Ricelin-base-dark"]
+MARK = "/** Pillbase app theme, turn it off in Settings > Appearance */\n"
+PILLBASE_THEMES = ["Pillbase-a", "Pillbase-b", "Pillbase-base", "Pillbase-base-dark"]
+# What earlier versions wrote, so it is recognised as ours and cleaned up.
+OLD_MARK = MARK.replace("Pillbase", "Ricelin")
+OLD_THEMES = [n.replace("Pillbase", "Ricelin") for n in PILLBASE_THEMES]
 STATIC = {"surface": "#211711", "surface_container_low": "#221813", "surface_container": "#2c2118",
           "surface_container_high": "#2e231b", "outline_variant": "#3a2a22", "primary": "#e0563b",
           "cream": "#e6d6cb", "bright": "#fff6f0"}
@@ -319,7 +322,7 @@ def render_fastfetch(pill):
     tmpl = ff / "config.jsonc.in"
     if not tmpl.is_file():
         print("wallcolors: config.jsonc.in missing in ~/.config/fastfetch, skipping "
-              "fastfetch recolour (apply the Ricelin update or re-run the installer)",
+              "fastfetch recolour (apply the Pillbase update or re-run the installer)",
               file=sys.stderr)
         return
     seq = lambda h: "%d;%d;%d" % tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
@@ -349,7 +352,7 @@ def flags():
 
 
 def palette_mode():
-    return os.environ.get("RICELIN_PALETTE") or flags().get("paletteMode", "static")
+    return os.environ.get("PILLBASE_PALETTE") or flags().get("paletteMode", "static")
 
 
 def gget(key):
@@ -375,7 +378,7 @@ def notify(summary, body):
     return subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
                            "--object-path", "/org/freedesktop/Notifications",
                            "--method", "org.freedesktop.Notifications.Notify",
-                           "Ricelin", "0", "", summary, body, "[]", "{}", "8000"],
+                           "Pillbase", "0", "", summary, body, "[]", "{}", "8000"],
                           capture_output=True).returncode == 0
 
 
@@ -445,7 +448,7 @@ def base_theme(light):
     src = find_theme("adw-gtk3" if light else "adw-gtk3-dark")
     if not src:
         return None
-    dst = THEMES / ("Ricelin-base" if light else "Ricelin-base-dark")
+    dst = THEMES / ("Pillbase-base" if light else "Pillbase-base-dark")
     css = dst / "gtk-3.0" / "gtk.css"
     if not css.is_file() or (src / "gtk-3.0" / "gtk.css").stat().st_mtime > css.stat().st_mtime:
         shutil.rmtree(dst, ignore_errors=True)
@@ -458,7 +461,7 @@ def enable_apps():
              "backups": [], "flatpak": [], "notified": False}
     for d in [GTK4] + ([GTK3] if find_theme("adw-gtk3-dark") else []):
         css = d / "gtk.css"
-        if css.is_file() and not css.read_text(errors="ignore").startswith(MARK):
+        if css.is_file() and not css.read_text(errors="ignore").startswith((MARK, OLD_MARK)):
             bak = next(b for b in [d / "gtk.css.bak"] + [d / f"gtk.css.bak.{n}" for n in range(1, 100)]
                        if not b.exists())
             css.rename(bak)
@@ -486,26 +489,27 @@ def remind_backups():
 
 
 def apply_apps(p):
-    """Theme GTK3 and GTK4 apps from the pill palette; the alternating Ricelin-a/b name makes running GTK3 apps reload."""
+    """Theme GTK3 and GTK4 apps from the pill palette; the alternating Pillbase-a/b name makes running GTK3 apps reload."""
     if not (STATE / "apptheme.json").is_file():
         enable_apps()
     r, g, b = (int(p["surface"][i:i + 2], 16) / 255 for i in (1, 3, 5))
     light = colorsys.rgb_to_hls(r, g, b)[1] > 0.5
     colors = gtk_colors(p)
     root = ":root { --accent-bg-color: @accent_bg_color; --accent-fg-color: @accent_fg_color; --accent-color: %s; }\n"
-    changed = write_if_changed(GTK4 / "ricelin.css", colors + root % p["primary"])
-    if not (GTK4 / "gtk.css").exists():
-        write_if_changed(GTK4 / "gtk.css", MARK + '@import url("ricelin.css");\n')
+    changed = write_if_changed(GTK4 / "pillbase.css", colors + root % p["primary"])
+    css4 = GTK4 / "gtk.css"
+    if not css4.exists() or css4.read_text(errors="ignore").startswith(OLD_MARK):
+        write_if_changed(GTK4 / "gtk.css", MARK + '@import url("pillbase.css");\n')
     base = base_theme(light)
     if base:
         css3 = MARK + f'@import url("../../{base}/gtk-3.0/gtk.css");\n' + colors
         current = gget("gtk-theme")
         try:
-            same = current in RICELIN_THEMES[:2] and (THEMES / current / "gtk-3.0" / "gtk.css").read_text() == css3
+            same = current in PILLBASE_THEMES[:2] and (THEMES / current / "gtk-3.0" / "gtk.css").read_text() == css3
         except OSError:
             same = False
         if not same:
-            target = "Ricelin-b" if current == "Ricelin-a" else "Ricelin-a"
+            target = "Pillbase-b" if current == "Pillbase-a" else "Pillbase-a"
             write_if_changed(THEMES / target / "gtk-3.0" / "gtk.css", css3)
             write_if_changed(THEMES / target / "gtk-4.0" / "gtk.css", f'@import url("../../{base}/gtk-4.0/gtk.css");\n')
             gset("gtk-theme", target)
@@ -521,22 +525,23 @@ def disable_apps():
     except (OSError, ValueError):
         state = None
     css = GTK4 / "gtk.css"
-    if css.is_file() and css.read_text(errors="ignore").startswith(MARK):
+    if css.is_file() and css.read_text(errors="ignore").startswith((MARK, OLD_MARK)):
         css.unlink()
+    (GTK4 / "pillbase.css").unlink(missing_ok=True)
     (GTK4 / "ricelin.css").unlink(missing_ok=True)
-    if state is None and gget("gtk-theme") not in RICELIN_THEMES:
+    if state is None and gget("gtk-theme") not in PILLBASE_THEMES + OLD_THEMES:
         return
     state = state or {}
     for bak in map(Path, state.get("backups", [])):
         if bak.is_file() and not (bak.parent / "gtk.css").exists():
             bak.rename(bak.parent / "gtk.css")
     theme = state.get("gtk-theme", "")
-    if theme in ("", "Adwaita", *RICELIN_THEMES):
+    if theme in ("", "Adwaita", *PILLBASE_THEMES, *OLD_THEMES):
         theme = "adw-gtk3-dark" if find_theme("adw-gtk3-dark") else "Adwaita-dark"
     gset("gtk-theme", theme)
     scheme = state.get("color-scheme", "")
     set_scheme("prefer-dark" if scheme in ("", "default") else scheme, True)
-    for name in RICELIN_THEMES:
+    for name in PILLBASE_THEMES + OLD_THEMES:
         shutil.rmtree(THEMES / name, ignore_errors=True)
     if state.get("flatpak"):
         try:
@@ -592,7 +597,7 @@ class OpenRGB:
 
     def __init__(self, timeout=0.5):
         self.sock = socket.create_connection(RGB_ADDR, timeout=timeout)
-        self.send(0, 50, b"ricelin\0")
+        self.send(0, 50, b"pillbase\0")
 
     def close(self):
         self.sock.close()
@@ -683,7 +688,7 @@ def mode_with_colour(mode, colour):
 RGB_PROFILE = "main"  # what the switch restores when RGB theming is turned off
 RGB_FADE = 0.8
 RGB_FPS = 30
-RGB_TOKEN = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "ricelin-rgb.token"
+RGB_TOKEN = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "pillbase-rgb.token"
 
 
 def rgb_server_up():
@@ -846,21 +851,32 @@ def spotify_scheme(pill):
 
 
 def render_comfy(scheme):
-    """Rewrite only the [Ricelin] section of Comfy's color.ini, then refresh Spicetify in the background so the next launch starts in it."""
+    """Rewrite only the [Pillbase] section of Comfy's color.ini, then refresh Spicetify in the background so the next launch starts in it."""
     if not COMFY_INI.is_file():
         return False
     lines = COMFY_INI.read_text().splitlines()
-    block = ["[Ricelin]"] + ["%-18s = %s" % (k, v.lstrip("#").upper()) for k, v in scheme.items()]
-    start = next((i for i, l in enumerate(lines) if l.strip() == "[Ricelin]"), None)
+    block = ["[Pillbase]"] + ["%-18s = %s" % (k, v.lstrip("#").upper()) for k, v in scheme.items()]
+    start = next((i for i, l in enumerate(lines) if l.strip() == "[Pillbase]"), None)
     if start is None:
         lines += [""] + block
     else:
         end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("[")), len(lines))
         lines[start:end] = block + ([""] if end < len(lines) else [])
-    if write_if_changed(COMFY_INI, "\n".join(lines) + "\n") is False:
+    changed = write_if_changed(COMFY_INI, "\n".join(lines) + "\n")
+    conf = COMFY_INI.parents[2] / "config-xpui.ini"
+    try:
+        # the scheme's name before the rename
+        text = conf.read_text()
+        fixed = re.sub(r"(?m)^(color_scheme\s*=\s*)Ricelin[ \t]*$", r"\1Pillbase", text)
+        if fixed != text:
+            conf.write_text(fixed)
+            changed = True
+    except OSError:
+        pass
+    if changed is False:
         return True
     if shutil.which("spicetify"):
-        lock = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "ricelin-spicetify.lock"
+        lock = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "pillbase-spicetify.lock"
         try:
             subprocess.Popen(["flock", str(lock), "spicetify", "refresh", "-n", "-q"], start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -898,8 +914,8 @@ def spotify_live(scheme, timeout=0.5):
         return
     css = ":root{" + "".join("--spice-%s:%s;--spice-rgb-%s:%s;" % (
         k, v, k, ",".join(str(int(v[i:i + 2], 16)) for i in (1, 3, 5))) for k, v in scheme.items()) + "}"
-    js = ("(()=>{let s=document.getElementById('ricelin-live');if(!s){s=document.createElement('style');"
-          "s.id='ricelin-live'}s.textContent=%s;document.body.appendChild(s);return 1})()" % json.dumps(css))
+    js = ("(()=>{let s=document.getElementById('pillbase-live');if(!s){s=document.createElement('style');"
+          "s.id='pillbase-live'}s.textContent=%s;document.body.appendChild(s);return 1})()" % json.dumps(css))
     try:
         with socket.create_connection(SPOTIFY_DEBUG, timeout=timeout) as s:
             key = base64.b64encode(os.urandom(16)).decode()

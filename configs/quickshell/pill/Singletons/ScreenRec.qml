@@ -11,7 +11,7 @@ Singleton {
 
     readonly property string home: Quickshell.env("HOME")
     readonly property string defaultDir: home + "/Videos/Recordings"
-    readonly property string thumbDir: (Quickshell.env("XDG_CACHE_HOME") || (home + "/.cache")) + "/ricelin/rec-thumbs/"
+    readonly property string thumbDir: (Quickshell.env("XDG_CACHE_HOME") || (home + "/.cache")) + "/pillbase/rec-thumbs/"
     readonly property string thumbScript: home + "/.config/hypr/scripts/rec-thumbs.sh"
     readonly property string outDir: {
         var d = Flags.recordDir;
@@ -385,7 +385,7 @@ Singleton {
             root.forcedStop = false;
             if (exitCode !== 0 && !forced) {
                 var msg = recErr.text.trim();
-                failProc.command = ["notify-send", "-a", "Ricelin", "-u", "critical",
+                failProc.command = ["notify-send", "-a", "Pillbase", "-u", "critical",
                     "Recording failed", msg.length > 0 ? msg : "gpu-screen-recorder exited " + exitCode];
                 failProc.running = true;
             } else {
@@ -405,7 +405,7 @@ Singleton {
 
     Process {
         id: savedProc
-        command: ["notify-send", "-a", "Ricelin", "Recording saved",
+        command: ["notify-send", "-a", "Pillbase", "Recording saved",
             root.currentFiles.map(function(f) { return f.substring(f.lastIndexOf("/") + 1); }).join("\n")]
     }
 

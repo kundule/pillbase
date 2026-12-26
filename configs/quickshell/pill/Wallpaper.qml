@@ -37,7 +37,7 @@ PillSurface {
 
     readonly property string home: Quickshell.env("HOME")
 
-    /** "/home/erik/Ricelin/wallpapers/" reads "~/Ricelin/wallpapers". */
+    /** "/home/erik/Pillbase/wallpapers/" reads "~/Pillbase/wallpapers". */
     function shortPath(p) {
         var out = String(p);
         if (home.length > 0 && out.indexOf(home) === 0)
@@ -288,7 +288,7 @@ PillSurface {
                 return;
             prevFetch.url = root.focusedPreviewUrl;
             prevFetch.command = ["bash", "-c",
-                "f=\"/tmp/ricelin-wp-preview-$(printf %s \"$1\" | md5sum | cut -d' ' -f1).webm\"; [ -s \"$f\" ] || curl -fsL --max-time 25 -A 'Mozilla/5.0' -o \"$f\" \"$1\" || { rm -f \"$f\"; exit 1; }; printf %s \"$f\"",
+                "f=\"/tmp/pillbase-wp-preview-$(printf %s \"$1\" | md5sum | cut -d' ' -f1).webm\"; [ -s \"$f\" ] || curl -fsL --max-time 25 -A 'Mozilla/5.0' -o \"$f\" \"$1\" || { rm -f \"$f\"; exit 1; }; printf %s \"$f\"",
                 "_", root.focusedPreviewUrl];
             prevFetch.running = true;
         }

@@ -14,7 +14,7 @@ Item {
     signal reverted()
 
     readonly property string hypr: Quickshell.env("HOME") + "/.config/hypr/"
-    readonly property string flagsPath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/ricelin/flags.json"
+    readonly property string flagsPath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/flags.json"
 
     /** Runtime toggles and the app's own zoom, not settings: Undo leaves them alone. */
     readonly property var sessionKeys: ["appZoom", "dnd", "keepAwake", "gameMode", "gamePrevDnd", "gamePrevViz", "gamePrevAwake", "gamePrevProfile", "powerPrevProfile", "recordClearedBefore"]

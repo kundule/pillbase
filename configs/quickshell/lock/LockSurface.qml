@@ -34,7 +34,7 @@ Item {
      */
     FileView {
         id: pillRest
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ricelin-pill-" + surface.screenName
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-pill-" + surface.screenName
         printErrors: false
         watchChanges: true
         onFileChanged: reload()
@@ -67,7 +67,7 @@ Item {
         if (surface.screenName.length === 0)
             return "";
         var dir = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-        return "file://" + dir + "/ricelin-lock-" + surface.screenName + ".png";
+        return "file://" + dir + "/pillbase-lock-" + surface.screenName + ".png";
     }
 
     clip: true

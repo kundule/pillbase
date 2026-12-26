@@ -161,7 +161,7 @@ def runnable(command):
     if prog == "systemctl":
         ok = (len(args) >= 3 and first == "--user" and args[1] in ("start", "stop", "restart", "enable", "disable", "reset-failed")
               and all(re.fullmatch(r"[\w@.:-]+", a) and not a.startswith("-") for a in args[2:]))
-    elif prog == "ricelin":
+    elif prog in ("pillbase", "ricelin"):
         ok = args in (["restart"], ["restart", "pill"])
     elif prog == "hyprctl":
         ok = args == ["reload"]
@@ -200,7 +200,7 @@ def suggest_command(state, command, why=""):
     if listen().get("ok") is not True:
         return "The user said no, so nothing was run. Say that nothing was changed, and don't suggest it again."
     say(step=f"Ran {shown}")
-    if argv[0] == "ricelin":
+    if argv[0] in ("pillbase", "ricelin"):
         subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return "Started."
     try:

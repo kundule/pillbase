@@ -15,7 +15,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string pauseFile: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/ricelin-wallpaper-paused"
+    readonly property string pauseFile: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-wallpaper-paused"
     readonly property bool enabled: WallEngine.pauseCovered
     readonly property real threshold: 0.9
 

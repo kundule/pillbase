@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Update engine for the Ricelin rice. The in-app Settings updater shells out to
+Update engine for the Pillbase rice. The in-app Settings updater shells out to
 this and parses the single JSON object it prints on stdout.
 
 The model: keep a dedicated pristine clone that the user never touches, so a pull
@@ -63,12 +63,12 @@ COPY_IGNORE = ("test_*.py", "__pycache__", "*.pyc", "hypridle.conf")
 
 def data_dir():
     base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "ricelin-update"
+    return Path(base) / "pillbase-update"
 
 
 def manifest_path():
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "ricelin" / "update.json"
+    return Path(base) / "pillbase" / "update.json"
 
 
 def git(repo, *args, check=True):
@@ -130,7 +130,7 @@ def backup_protected(config_root):
     was live to back up.
     """
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    dest_root = data_dir().parent / "ricelin-update-backup" / stamp
+    dest_root = data_dir().parent / "pillbase-update-backup" / stamp
     made = None
     for rel in PROTECTED:
         live = config_root / rel
@@ -389,12 +389,12 @@ def migrate_hypridle(config_root):
 
 def settings_entry_link():
     base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "applications" / "ricelin-settings.desktop"
+    return Path(base) / "applications" / "pillbase-settings.desktop"
 
 
 def link_settings_entry(config_root):
     """Shared with the installer: a symlink here is ours and gets repointed, a regular file is the user's and stays."""
-    target = Path(config_root) / "quickshell" / "pill" / "App" / "ricelin-settings.desktop"
+    target = Path(config_root) / "quickshell" / "pill" / "App" / "pillbase-settings.desktop"
     link = settings_entry_link()
     if not target.is_file():
         return False
@@ -412,7 +412,10 @@ def link_settings_entry(config_root):
 def migrate(config_root):
     """Fix up live state that a plain file sync can't carry."""
     migrate_hypridle(config_root)
+    old = settings_entry_link().with_name("ricelin-settings.desktop")
     try:
+        if old.is_symlink():
+            old.unlink()
         link_settings_entry(config_root)
     except OSError:
         pass
@@ -451,7 +454,7 @@ def baseline(config_root, sha):
 
 # ── Missing dependencies ──────────────────────────────────────────────────────
 #
-# A Ricelin update can introduce a new package the rice now needs (cava did once).
+# A Pillbase update can introduce a new package the rice now needs (cava did once).
 # The engine reads the upstream package manifest from the clone, works out which
 # core packages are not installed on this machine, and offers to install the chosen
 # ones on apply.

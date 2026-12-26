@@ -171,7 +171,7 @@ var liveSources = [
 var dateStyles = ["ddd d", "d MMM", "ddd d MMM", "dd.MM."];
 
 var builtins = [
-    { id: "ricelin", name: "Ricelin", desc: "Today's look: glyph, clock and whatever is running", values: {} },
+    { id: "pillbase", name: "Pillbase", desc: "Today's look: glyph, clock and whatever is running", values: {} },
     { id: "minimal", name: "Minimal", desc: "Just the clock. A little lower, no glyphs, no sheen line",
         values: { idleModules: ["clock"], showGlyphs: false, pillHeight: 34, pillSheen: false, idleWidth: 140 } },
     { id: "info", name: "Info", desc: "Workspaces, clock, what's running and the date at a glance",

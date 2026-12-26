@@ -160,7 +160,7 @@ Singleton {
     property string setupLine: ""
     property string setupStep: ""
     property bool setupFailed: false
-    readonly property string setupLog: (Quickshell.env("XDG_STATE_HOME") || (home + "/.local/state")) + "/ricelin/dictate-setup.log"
+    readonly property string setupLog: (Quickshell.env("XDG_STATE_HOME") || (home + "/.local/state")) + "/pillbase/dictate-setup.log"
 
     function runSetup(cpuOnly) {
         if (root.setupRunning)

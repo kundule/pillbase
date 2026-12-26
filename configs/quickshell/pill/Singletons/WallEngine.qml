@@ -5,7 +5,7 @@ import Quickshell.Io
 
 /**
  * Live wallpaper settings: sound, engine performance switches and each Wallpaper Engine scene's own options.
- * Stored in ricelin/wallpaper-engine.json, which wallpaper.sh reads when it spawns linux-wallpaperengine and mpvpaper;
+ * Stored in pillbase/wallpaper-engine.json, which wallpaper.sh reads when it spawns linux-wallpaperengine and mpvpaper;
  * every change is written, then `wallpaper.sh media` respawns only the outputs it touches.
  * Item keys are the exact paths the wallpaper map holds: a scene's project.json, a video's file.
  */
@@ -13,8 +13,8 @@ Singleton {
     id: root
 
     readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state"))
-    readonly property string confPath: stateDir + "/ricelin/wallpaper-engine.json"
-    readonly property string mapPath: stateDir + "/ricelin-wallpaper-map"
+    readonly property string confPath: stateDir + "/pillbase/wallpaper-engine.json"
+    readonly property string mapPath: stateDir + "/pillbase-wallpaper-map"
     readonly property string setScript: Quickshell.env("HOME") + "/.config/hypr/scripts/wallpaper.sh"
 
     readonly property var defaults: ({
@@ -400,7 +400,7 @@ Singleton {
     property var mutedByUs: ({})
 
     /** Stream names of wallpaper audio: the engine's SDL stream, and mpvpaper's (wallpaper.sh sets audio-client-name). */
-    readonly property var wallNames: ["linux-wallpaperengine", "ricelin-wallpaper"]
+    readonly property var wallNames: ["linux-wallpaperengine", "pillbase-wallpaper"]
     /** Never counts as something else playing: notification blips, the shell's own sounds. */
     readonly property var ignoredRoles: ["event", "notification", "a11y", "accessibility"]
     readonly property var ignoredBins: ["quickshell", "qs", "canberra-gtk-play", "pw-play", "paplay"]

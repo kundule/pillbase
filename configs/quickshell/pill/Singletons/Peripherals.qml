@@ -75,7 +75,7 @@ Singleton {
             if (p <= lowAt && !charging(d)) {
                 if (!notified[key]) {
                     notified[key] = true;
-                    Quickshell.execDetached(["notify-send", "-a", "Ricelin", "-i", "battery-caution",
+                    Quickshell.execDetached(["notify-send", "-a", "Pillbase", "-i", "battery-caution",
                         (d.model || "Device") + " at " + p + "%", "Charge it soon"]);
                 }
             } else {

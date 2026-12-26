@@ -128,8 +128,8 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
   `gh` signed in, the installer finds it on its own (or set `PILLBASE_PERSONAL`).
 - **Hack on it live.** Clone the repo and symlink `~/.config/{hypr,quickshell,ghostty,fish,fastfetch}`
   to its `configs/` folders: every edit is then a git change, and the updater stays out of the way.
-- Internally a lot is still named `ricelin` (the `ricelin` CLI, `~/.local/state/ricelin`, IPC names),
-  inherited from upstream so its tools keep working.
+- Settings live in `~/.local/state/pillbase`. Installs from before the rename are moved over by themselves,
+  with links left at the old `ricelin` names; the `ricelin` command still works too.
 
 ## Keybinds
 

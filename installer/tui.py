@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Ricelin installer terminal UI, the widget layer the orchestrator imports.
+Pillbase installer terminal UI, the widget layer the orchestrator imports.
 
 This is a clack-style sequential prompt flow, not a full-screen TUI. The terminal
 keeps scrolling: every answered question stays on screen, collapsed to a single
@@ -10,7 +10,7 @@ gave. The screen is never cleared. Only the one currently active prompt redraws 
 place while you move the arrows; the moment you submit it freezes into scrollback
 and the next prompt prints under it.
 
-The skin is the locked Ricelin Hanko: the vermilion edge marker that echoes the
+The skin is the locked Pillbase Hanko: the vermilion edge marker that echoes the
 pill's hanko stamps and the torii, corner-bracketed answers, square seals for
 multiselect and round dots for single choice, all in the rice's ember palette.
 

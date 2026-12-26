@@ -42,7 +42,7 @@ def main():
     git("init", "-q", "--bare", "-b", "main", str(remote))
     seed = tmp / "seed"
     git("clone", "-q", str(remote), str(seed))
-    write(seed / "state/ricelin/flags.json", '{"a": 1}\n')
+    write(seed / "state/pillbase/flags.json", '{"a": 1}\n')
     write(seed / "README.md", "personal\n")
     git("add", "-A", cwd=seed)
     git("commit", "-qm", "seed", cwd=seed)
@@ -53,7 +53,7 @@ def main():
                PILLBASE_PERSONAL=str(remote), PILLBASE_PERSONAL_DIR="")
     for k in GIT_ID:
         env.pop(k, None)
-    state = home / ".local/state/ricelin"
+    state = home / ".local/state/pillbase"
     write(state / "flags.json", '{"a": 1}\n')
     write(state / "presets.json", '{"user": []}\n')
     write(home / ".config/hypr/modules/monitors.lua", "hl.monitor({})\n")
@@ -100,7 +100,7 @@ def main():
     hook.unlink()
     d = run(env, "save")
     assert d["status"] == "saved" and d["unpushed"] == 0, d
-    assert git("--git-dir", str(remote), "show", "main:state/ricelin/presets.json") == '{"user": [1]}'
+    assert git("--git-dir", str(remote), "show", "main:state/pillbase/presets.json") == '{"user": [1]}'
 
     print("personal-save: all checks passed")
 

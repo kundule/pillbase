@@ -1,5 +1,5 @@
 """
-The parts Pillbase adds on top of upstream Ricelin, run by ricelin_install.py:
+The parts Pillbase adds on top of upstream Ricelin, run by pillbase_install.py:
 
 - engine:   the patched linux-wallpaperengine package, built with makepkg from its own repo
 - steam:    the Workshop helper (ricelin-steam), built the same way
@@ -194,12 +194,12 @@ def _host():
         return socket.gethostname()
 
 
-def _copy_missing(src, dest_root, dry, copied):
+def _copy_missing(src, dest_root, dry, copied, skip=None):
     """Copy every file under src into dest_root at the same relative path, skipping existing ones."""
     if not src.is_dir():
         return
     for f in sorted(src.rglob("*")):
-        if not f.is_file():
+        if not f.is_file() or f.relative_to(src).parts[0] == skip:
             continue
         dest = Path(dest_root) / f.relative_to(src)
         if dest.exists():
@@ -230,7 +230,9 @@ def restore_personal(config_root, shell, dry):
     copied = []
     state = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
     try:
-        _copy_missing(d / "state", state, dry, copied)
+        _copy_missing(d / "state", state, dry, copied, skip="ricelin")
+        # a personal repo last saved before the rename
+        _copy_missing(d / "state" / "ricelin", state / "pillbase", dry, copied)
         _copy_missing(d / "common" / "config", config_root, dry, copied)
         _copy_missing(d / "hosts" / _host() / "config", config_root, dry, copied)
     except OSError as exc:

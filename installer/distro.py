@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Distro detection and package-name resolution for the Ricelin installer. This is
+Distro detection and package-name resolution for the Pillbase installer. This is
 the contract the rest of the installer builds on: it turns a manifest entry plus
 the detected distro family into a concrete action, either install a native
 package, run a fallback handler, or skip because another package already

@@ -8,8 +8,8 @@
 verb=$1
 out=$2
 
-old_file="${XDG_RUNTIME_DIR:-/tmp}/ricelin-display-$out.old"
-pending_file="${XDG_RUNTIME_DIR:-/tmp}/ricelin-display-$out.pending"
+old_file="${XDG_RUNTIME_DIR:-/tmp}/pillbase-display-$out.old"
+pending_file="${XDG_RUNTIME_DIR:-/tmp}/pillbase-display-$out.pending"
 
 run() {
     hyprctl eval "$1 return \"ok\"" >/dev/null 2>&1
