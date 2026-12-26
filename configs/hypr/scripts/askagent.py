@@ -249,7 +249,7 @@ GAMES = ("steamapps", "Games", "drive_c")
 def number(value):
     try:
         return max(0, int(float(value)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -1007,7 +1007,15 @@ def read_page(state, url):
     # no proxy: what one connects to can't be checked
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), OpenHttp, OpenHttps, Redirects)
     with opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=20) as r:
-        kind, data = r.headers.get_content_type(), r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "replace")
+        kind, charset = r.headers.get_content_type(), r.headers.get_content_charset() or "utf-8"
+        try:
+            data = r.read(1_500_000)
+        except http.client.IncompleteRead as exc:
+            data = exc.partial
+    try:
+        data = data.decode(charset, "replace")
+    except LookupError:
+        data = data.decode("utf-8", "replace")
     if not kind.startswith("text/") and "json" not in kind and "xml" not in kind:
         return f"That is not a page but a file ({kind})."
     if "html" in kind:
@@ -1020,20 +1028,25 @@ def read_page(state, url):
 DO = {f.__name__: f for f in (search_files, search_inside, read_file, read_log, system_status, open_app, play_music, music_control, open_path, set_timer, web_search, read_page, suggest_command)}
 
 
+KINDS_OF = {t["function"]["name"]: {k: p["type"] for k, p in t["function"]["parameters"]["properties"].items()} for t in TOOLS}
+
+
 def act(state, name, args):
     if name not in DO:
         return "There is no such tool."
     if name in PRIVATE:
         state["private"] = True
     try:
-        return DO[name](state, **{k: v if isinstance(v, int) else str(v) for k, v in (args or {}).items() if v is not None})
+        # a model may give the album 1989 as a number
+        number_for = lambda k, v: KINDS_OF[name].get(k) == "integer" and isinstance(v, (int, float))
+        return DO[name](state, **{k: v if number_for(k, v) else str(v) for k, v in (args or {}).items() if v is not None})
     except TypeError:
         return "Wrong or missing arguments."
     except (urllib.error.URLError, TimeoutError):
         return "The web didn't answer. Say so."
     except subprocess.TimeoutExpired:
         return "That took too long and was stopped."
-    except (OSError, ValueError, KeyError) as exc:
+    except Exception as exc:  # noqa: BLE001  whatever a model or a page comes up with, the user gets an answer
         return f"That didn't work: {str(exc)[:200]}"
 
 
@@ -1127,6 +1140,8 @@ def run(req):
         return say(error=str(exc))
     except (OSError, ValueError) as exc:
         return say(error="The model took too long to answer" if "timed out" in str(exc) else "Ollama isn't running on this computer")
+    except Exception as exc:  # noqa: BLE001
+        return say(error=f"Something went wrong: {str(exc)[:200] or type(exc).__name__}")
 
 
 # --- Claude -------------------------------------------------------------------------------------------------------

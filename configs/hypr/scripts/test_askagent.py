@@ -89,13 +89,14 @@ def moved(to):
 
 def read_pages():
     read = lambda url: quiet(a.act, {"urls": {url}, "typed": {url}}, "read_page", {"url": url})[0]
-    with Web({"/": page(b"<p>hello"), "/away": moved("http://other.example/"), "/in": moved("http://inside.example/")}) as web:
+    with Web({"/": page(b"<p>hello"), "/odd": page(b"<p>hello", "text/html; charset=nope"), "/cut": page(b"<p>hello", length=99), "/away": moved("http://other.example/"), "/in": moved("http://inside.example/")}) as web:
         web.dns = {"site.example": ["8.8.8.8"], "other.example": ["8.8.8.8"], "inside.example": ["8.8.8.8", "127.0.0.1"], "turns.example": ["8.8.8.8", "127.0.0.1"]}
         assert read("http://site.example/") == "hello" and read("http://site.example/away") == "hello"
         assert web.hosts == ["site.example", "site.example", "other.example"], web.hosts
         for url in ("http://turns.example/", "http://site.example/in"):
             assert "hello" not in read(url), "a name that turns private after it was checked"
         assert set(web.ips) == {"8.8.8.8"}
+        assert read("http://site.example/odd") == "hello" and read("http://site.example/cut") == "hello"
     if not shutil.which("openssl"):
         return print("no openssl: https not tested")
     with tempfile.TemporaryDirectory() as d:
@@ -287,6 +288,9 @@ def main():
     assert "CPU: " in status and "Memory (RAM): " in status and "Disk: " in status and out[-1]["step"], status
     assert a.act(st, "nope", {}) == "There is no such tool."
     assert a.act(st, "open_app", {"wrong": 1}).startswith("Wrong")
+    for name, args in (("open_app", {"name": 1989}), ("read_file", {"path": 1989}), ("search_files", {"words": "x", "larger_than_mb": "1e999"}),
+                       ("search_files", {"words": 1989, "newer_than_days": 1.5}), ("set_timer", {"seconds": "1e999", "label": 7}), ("open_app", ["x"]), ("open_app", "x")):
+        assert isinstance(quiet(a.act, st, name, args)[0], str), (name, args)
     assert {f["function"]["name"] for f in a.TOOLS} == set(a.DO), "every tool the model sees exists"
     asked, listen = [], a.listen
     song = lambda name, by="", kind="song": {"uri": f"{kind}:{name}:{by}", "name": name, "by": by, "kind": kind}
@@ -311,6 +315,7 @@ def main():
     text, pick, played, st = music({"what": "bohemiam rapsodee"}, queen)
     assert "Now playing Bohemian Rhapsody by Queen" in text and pick is None, "misspelled, but clear"
     assert "by Pentatonix" in music({"what": "bohemian rapsody", "artist": "pentatonics"}, queen)[0], "the artist decides"
+    assert "Now playing 1989" in music({"what": 1989}, [song("1989", "Taylor Swift", "album")])[0], "a name given as a number"
     hello = [song("Hello", "Cardi B"), song("Hello", "Adele"), song("Hello", "Lionel Richie")]
     text, pick, played, st = music({"what": "hello"}, hello, reply={"pick": 1})
     assert [p["by"] for p in pick] == ["Cardi B", "Adele", "Lionel Richie"] and "by Adele" in text, text
@@ -332,6 +337,9 @@ def main():
         a.chat = lambda *_: turns.pop(0)
         _, out = quiet(a.run, {"instruction": "x", "model": "m"})
         assert any(a.DELETE_WARNING in e.get("t", "") for e in out) == warned, reply
+    for broken in (lambda *_: {}["x"], lambda *_: (_ for _ in ()).throw(a.http.client.IncompleteRead(b""))):
+        a.chat = broken
+        assert quiet(a.run, {"instruction": "x", "model": "m"})[1][-1].get("error"), "always ends with an answer or an error"
     a.chat = chat
     print("ok")
 

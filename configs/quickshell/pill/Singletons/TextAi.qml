@@ -55,6 +55,9 @@ Singleton {
     /** Whether this conversation has seen files, logs or selected text: then nothing goes to the web without a yes. */
     property bool seenPrivate: false
 
+    /** Whether the running request came to an end by itself: an answer, an error or a stop. If not, it crashed. */
+    property bool ended: false
+
     readonly property bool busy: runProc.running
     readonly property bool loading: grabProc.running
     readonly property string model: {
@@ -149,6 +152,7 @@ Singleton {
     function stop() {
         confirm = "";
         picks = [];
+        ended = true;
         runProc.running = false;
     }
 
@@ -169,6 +173,7 @@ Singleton {
         clear();
         action = act;
         instruction = text || "";
+        ended = false;
         runProc.agent = act === "custom";
         runProc.running = true;
         return true;
@@ -260,9 +265,11 @@ Singleton {
             why = d.why || "";
             manual = d.manual;
         } else if (d.error) {
+            ended = true;
             confirm = "";
             error = d.error;
         } else if (d.done) {
+            ended = true;
             result = result.trim();
             if (action === "custom") {
                 history = history.concat([{ q: instruction, a: result }]).slice(-4);
@@ -342,6 +349,8 @@ Singleton {
         onExited: {
             root.confirm = "";
             root.picks = [];
+            if (!root.ended)
+                root.error = "Something went wrong and there is no answer. Try again.";
         }
         stdout: SplitParser {
             onRead: (line) => {
