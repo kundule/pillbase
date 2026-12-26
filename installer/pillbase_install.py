@@ -809,6 +809,8 @@ def run(args):
                     ok, detail = _run(step_argv, dry)
                     record(ok, detail, "Bootstrap yay",
                            "Install yay or paru by hand, then re-run.")
+                    if not ok:
+                        break
 
             # c. enable any extra repos the native packages need.
             for repo in plan["repos"]:

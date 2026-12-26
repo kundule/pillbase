@@ -268,19 +268,21 @@ def ensure_aur_helper_steps():
     the build deps as root; the git clone and makepkg steps stay un-wrapped because
     they must run as the user (makepkg refuses to build under root).
 
-    The build dir is a fixed path string, not a live mkdtemp, so merely composing
-    the step list (a dry-run preview does exactly that) creates nothing on disk; the
-    git clone is what brings the directory into being when the steps actually run.
-    The clone step wipes any leftover from an earlier failed attempt first, so a
-    retry never dies on "destination path already exists".
+    The build dir is a fixed path string, so merely composing the step list (a
+    dry-run preview does exactly that) creates nothing on disk. It sits in the
+    user's cache like the source builds, never in /tmp, where another account could
+    put its own PKGBUILD first. The clone step wipes any leftover from an earlier
+    failed attempt, so a retry never dies on "destination path already exists".
+    The caller stops at the first step that fails.
     """
     if aur_helper() is not None:
         return []
-    build_dir = shlex.quote(os.path.join(tempfile.gettempdir(), "pillbase-yay-build"))
+    build_root = os.path.expanduser("~/.cache/pillbase/build")
+    build_dir = shlex.quote(os.path.join(build_root, "yay-bin"))
     return [
         [distro.ROOT, "pacman", "-S", "--needed", "--noconfirm", "git", "base-devel"],
         ["sh", "-c",
-         f"rm -rf {build_dir} && git clone https://aur.archlinux.org/yay-bin.git {build_dir}"],
+         f"mkdir -p {shlex.quote(build_root)} && rm -rf {build_dir} && git clone https://aur.archlinux.org/yay-bin.git {build_dir}"],
         ["sh", "-c", f"cd {build_dir} && makepkg -si --noconfirm"],
     ]
 
@@ -325,6 +327,14 @@ def _selftest():
         assert install_argv(["dotool"], "arch", aur=True) == [
             helper, "-S", "--needed", "--noconfirm", "dotool"]
         checks += 1
+
+    real_helper = globals()["aur_helper"]
+    globals()["aur_helper"] = lambda: None
+    clone, build = [s[2] for s in ensure_aur_helper_steps()[1:]]
+    globals()["aur_helper"] = real_helper
+    assert os.path.expanduser("~/.cache/pillbase/build/yay-bin") in clone
+    assert build.startswith("cd " + os.path.expanduser("~/.cache/")), "yay builds in the user's own folder"
+    checks += 1
 
     copr = enable_repo_argv("copr:solopasha/hyprland", "fedora")
     assert copr == [
