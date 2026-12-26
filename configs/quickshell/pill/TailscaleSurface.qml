@@ -41,8 +41,20 @@ PillSurface {
         return true;
     }
 
+    /** This surface's share of Tailscale.watchers while it is open. */
+    property bool watching: false
+    function syncWatch() {
+        if (active !== watching) {
+            Tailscale.watchers += active ? 1 : -1;
+            watching = active;
+        }
+    }
+    Component.onCompleted: syncWatch()
+    Component.onDestruction: if (watching) Tailscale.watchers--
+
     /** The base owns onOpenChanged, so derived surfaces hook the mirrored `active` instead. */
     onActiveChanged: {
+        syncWatch();
         if (active) {
             Tailscale.refreshNodes();
         } else {
