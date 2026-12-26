@@ -770,6 +770,550 @@ def second_screen(r):
     r.ipc("pill", "hide")
 
 
+# Checks for volume and brightness over fullscreen windows. Paste above `def inside(names)` in test_pill_ui.py.
+# Everything they need is in here: a window with a class of its own that counts clicks, and a second IPC door ("film").
+
+FILM = """//@ pragma AppId %s
+import QtQuick
+import Quickshell
+import Quickshell.Io
+ShellRoot {
+    id: root
+    property int clicks: 0
+    property bool open: false
+    IpcHandler {
+        target: "app"
+        function present(on: bool): void { root.open = on; }
+        function clicked(): int { return root.clicks; }
+    }
+    Variants {
+        model: root.open ? ["Film"] : []
+        FloatingWindow {
+            required property var modelData
+            title: modelData
+            color: "#203040"
+            MouseArea { anchors.fill: parent; onPressed: root.clicks++ }
+        }
+    }
+}
+"""
+
+# Watches the pill on every frame: pictures and polling miss a wrong frame or two.
+DOOR = DOOR.rstrip()[:-1] + r"""
+    QtObject {
+        id: filmEye
+        property var frames: []
+        /** How strongly the items `pick` accepts are lit, their parents' opacity included. */
+        function lit(item: var, o: real, pick: var): real {
+            if (!item || !item.visible || o * item.opacity < 0.02)
+                return 0;
+            const here = o * item.opacity;
+            let most = pick(item) ? here : 0;
+            for (let i = 0; i < item.children.length; i++)
+                most = Math.max(most, filmEye.lit(item.children[i], here, pick));
+            return most;
+        }
+        function sample(): void {
+            const w = testDoor.windows()[0];
+            let pill = null;
+            const find = it => { if (it.osdKind !== undefined && it.surfaceDefs !== undefined) pill = it; return false; };
+            filmEye.lit(w.item, 1, find);
+            filmEye.frames.push({ mode: pill ? pill.mode : "", kind: pill ? pill.osdKind : "", opacity: pill ? pill.opacity : 0,
+                w: pill ? pill.width : 0, h: pill ? pill.height : 0, zone: w.overlay.exclusiveZone, focus: w.overlay.WlrLayershell.keyboardFocus,
+                clock: filmEye.lit(w.item, 1, it => typeof it.text === "string" && /^\d+:\d\d/.test(it.text)) });
+        }
+    }
+    IpcHandler {
+        target: "film"
+        function start(): void { filmEye.frames = []; filmFrames.running = true; }
+        function stop(): string { filmFrames.running = false; return JSON.stringify(filmEye.frames); }
+        function song(): void { Players.announce(null, "song"); }
+        function brightness(level: real): void { Backlight.brightness = level; Backlight.changed(); }
+    }
+    FrameAnimation { id: filmFrames; onTriggered: filmEye.sample() }
+}
+"""
+
+
+class Film:
+    """A fullscreen window with a class of its own, on the focused workspace, with the pill already gone."""
+
+    def __init__(self, r, app_id="test-film"):
+        self.r, self.dir = r, RUN + "/" + app_id
+        r.write(self.dir + "/shell.qml", FILM % app_id)
+        r.start(app_id, ["qs", "-p", self.dir, "--no-color"])
+        r.until(lambda: self.call("clicked"), "the film's app")
+
+    def call(self, *args):
+        return self.r.run("qs", "ipc", "-p", self.dir, "call", "app", *args).strip()
+
+    def __enter__(self):
+        r = self.r
+        self.call("present", "true")
+        win = r.until(lambda: [c for c in r.hypr("clients") if c["title"] == "Film" and c["mapped"]], "the film")[0]
+        # a game is put on its own workspace, fullscreen, by window_rules.lua
+        r.dispatch('hl.dsp.focus({ window = "address:%s" })' % win["address"])
+        if not win["fullscreen"]:
+            r.dispatch("hl.dsp.window.fullscreen()")
+        r.until(lambda: r.pill()["fullscreen"] and r.pill()["opacity"] == 0, "the pill to leave")
+        time.sleep(0.5)
+        return self
+
+    def __exit__(self, *_):
+        self.r.ipc("test", "setFlag", "osdFullscreen", '"apps"')
+        self.call("present", "false")
+        self.r.procs.pop().terminate()
+
+    def box(self):
+        c = [c for c in self.r.hypr("clients") if c["title"] == "Film"][0]
+        return c["at"], c["size"], c["fullscreen"]
+
+    def frames(self, act, seconds=3.2):
+        self.r.ipc("film", "start")
+        act()
+        time.sleep(seconds)
+        return json.loads(self.r.ipc("film", "stop"))
+
+
+def turn(r, level):
+    return lambda: r.run("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", level)
+
+
+def passed_over(frames, kind):
+    """The display came at full strength and left, alone and in one shape."""
+    seen = [f for f in frames if f["opacity"] > 0]
+    need(seen and max(f["opacity"] for f in seen) == 1, "%s never showed" % kind)
+    need(frames[-1]["opacity"] == 0, "%s stayed" % kind)
+    need({(f["mode"], f["kind"]) for f in seen} == {("osd", kind)}, "something else showed: %s" % {(f["mode"], f["kind"]) for f in seen})
+    need(max(f["clock"] for f in seen) == 0, "the clock showed through")
+    need(len({(round(f["w"]), round(f["h"])) for f in seen}) == 1, "it changed shape on the way")
+    need(len({f["zone"] for f in frames}) == 1, "the space kept for the pill changed")
+    need({f["focus"] for f in frames} == {0}, "it took the keyboard")
+
+
+def stayed_away(frames, what):
+    need(frames and max(f["opacity"] for f in frames) == 0, "%s showed over the fullscreen window" % what)
+
+
+@check
+def film_volume(r):
+    """Volume and brightness pass over a fullscreen window, which keeps its size and its clicks."""
+    if not r.has_sound:
+        return "no sound server"
+    with Film(r) as film:
+        before = film.box()
+        passed_over(film.frames(turn(r, "31%")), "volume")
+        passed_over(film.frames(lambda: r.ipc("film", "brightness", "0.6")), "brightness")
+        r.move(960, 30)
+        turn(r, "52%")()
+        r.until(lambda: r.pill()["opacity"] == 1, "the volume display")
+        r.click(960, 30)
+        r.until(lambda: film.call("clicked") == "1", "the click to reach the film")
+        need(not r.pill()["hovered"], "the pill took the mouse")
+        need(film.box() == before, "the film moved: %s, was %s" % (film.box(), before))
+        r.until(lambda: r.pill()["opacity"] == 0, "it to leave with the mouse there")
+        need(film.box() == before, "the film moved afterwards")
+
+
+@check
+def film_pictures(r):
+    """Arrival and leaving over a fullscreen window, as pictures."""
+    if not r.has_sound:
+        return "no sound server"
+    with Film(r):
+        turn(r, "64%")()
+        for i in range(8):
+            r.picture("film-in-%d" % i)
+        r.until(lambda: r.pill()["opacity"] == 1, "it to arrive")
+        r.until(lambda: r.pill()["opacity"] < 1, "it to leave")
+        for i in range(6):
+            r.picture("film-out-%d" % i)
+
+
+@check
+def film_quiet(r):
+    """Songs and notifications stay away from a fullscreen window, also right behind a volume change."""
+    if not r.has_sound:
+        return "no sound server"
+
+    def song():
+        r.ipc("film", "song")
+
+    def notify():
+        r.run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+              "--method", "org.freedesktop.Notifications.Notify", "Tester", "0", "", "Kettle", "The water is hot", "[]", "{}", "1500")
+
+    def all_at_once():
+        song()
+        notify()
+        turn(r, "45%")()
+        time.sleep(0.5)
+        song()
+        notify()
+        r.until(lambda: r.pill()["opacity"] < 1, "the volume to leave")
+        song()  # while it is on its way out
+
+    song()
+    r.until(lambda: r.pill()["osdKind"] == "track" and r.pill()["opacity"] == 1, "the song to show on the desktop")
+    with Film(r) as film:
+        stayed_away(film.frames(song, 1), "a song")
+        stayed_away(film.frames(notify, 1), "a notification")
+        passed_over(film.frames(all_at_once, 1.5), "volume")
+        r.ipc("test", "setFlag", "osdFullscreen", '"off"')
+        stayed_away(film.frames(turn(r, "35%"), 1), "with the setting off, the volume")
+    r.until(lambda: r.pill()["mode"] == "rest" and not r.pill()["hidden"], "the pill to come back", 12)
+
+
+@check
+def film_game(r):
+    """A fullscreen game is left alone until asked for, in game mode too."""
+    if not r.has_sound:
+        return "no sound server"
+    with Film(r, "steam_app_480") as game:
+        need([c for c in r.hypr("clients") if c["title"] == "Film"][0]["class"] == "steam_app_480", "the game has the wrong class")
+        stayed_away(game.frames(turn(r, "33%"), 1), "the volume")
+        time.sleep(1.5)
+        r.ipc("test", "setFlag", "osdFullscreen", '"all"')
+        passed_over(game.frames(turn(r, "36%")), "volume")
+        r.ipc("test", "setFlag", "gameMode", "true")
+        try:
+            time.sleep(1)
+            passed_over(game.frames(turn(r, "39%")), "volume")
+        finally:
+            r.ipc("test", "setFlag", "gameMode", "false")
+            time.sleep(1)
+
+
+@check
+def film_auto_hide(r):
+    """A folded-away pill is still folded away after the film, and the volume shows there as well."""
+    if not r.has_sound:
+        return "no sound server"
+    r.ipc("test", "setFlag", "pillHideDelay", "1")
+    r.ipc("test", "setFlag", "pillAutoHide", "true")
+    try:
+        r.until(lambda: r.pill()["autoHidden"], "the pill to hide")
+        r.ipc("test", "setFlag", "pillHideDelay", "60")  # long enough that it can't fold away a second time
+        with Film(r) as film:
+            passed_over(film.frames(turn(r, "57%")), "volume")
+            r.dispatch("hl.dsp.window.fullscreen()")
+            r.until(lambda: not r.pill()["fullscreen"], "the film to leave fullscreen")
+            time.sleep(0.2)
+            need(r.pill()["autoHidden"], "the pill came back")
+    finally:
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+        r.ipc("test", "setFlag", "pillHideDelay", "4")
+
+
+@check
+def film_setting(r):
+    """The choice in Settings > Notifications is there and works by click."""
+    r.ipc("pill", "page", r.MON, "settings")
+    r.until(lambda: r.state()["page"], "Settings", 10)
+    r.ipc("test", "openPage", "notifications")
+    r.click_on(r"^Apps and games$")
+    time.sleep(0.6)
+    r.picture("film-setting")
+
+    def saved():
+        return json.load(open(HOME + "/.local/state/pillbase/flags.json"))["osdFullscreen"]
+    r.until(lambda: saved() == "all", "the choice to be saved")
+    r.click_on(r"^Off$")
+    r.until(lambda: saved() == "off", "Off to be saved")
+    r.ipc("test", "setFlag", "osdFullscreen", '"apps"')
+
+
+def map_open(r, mon=None):
+    mon = mon or r.MON
+    r.ipc("pill", "wsmap", mon)
+    r.until(lambda: r.pill(mon)["mode"] == "wsmap", "the map to open")
+    r.settled(mon)
+    time.sleep(0.4)  # its second reading of the windows
+
+
+def map_wrong(r, on=None):
+    """What on the map is not where Hyprland has it, or None. `on` is the monitor the panel is on."""
+    mons = {m["id"]: m for m in r.hypr("monitors")}
+    drawn = 0
+    for c in r.hypr("clients"):
+        if c["workspace"]["id"] < 1:
+            continue
+        m = mons[c["monitor"]]
+        turned = m["transform"] % 2 == 1
+        mw, mh = [v / m["scale"] for v in ((m["height"], m["width"]) if turned else (m["width"], m["height"]))]
+        screen = r.find(name="wsmapScreen%d" % c["workspace"]["id"])
+        box = r.find(name="wsmapWin" + c["address"])
+        if not screen or not box:
+            return "%s is missing" % c["title"]
+        screen, box = screen[0], box[0]
+        if abs(screen["w"] / screen["h"] - mw / mh) > 0.03:
+            return "workspace %d has the wrong shape: %s" % (c["workspace"]["id"], screen)
+        zoom = screen["w"] / mw
+        want = ((c["at"][0] - m["x"]) * zoom, (c["at"][1] - m["y"]) * zoom, c["size"][0] * zoom, c["size"][1] * zoom)
+        got = (box["x"] - screen["x"], box["y"] - screen["y"], box["w"], box["h"])
+        if any(abs(a - b) > 1 for a, b in zip(want, got)):
+            return "%s is at %s, not %s" % (c["title"], [round(v, 1) for v in got], [round(v, 1) for v in want])
+        drawn += 1
+    return None if drawn else "no windows"
+
+
+def map_right(r, what):
+    try:
+        r.until(lambda: map_wrong(r) is None, what, 3)
+    except Failed:
+        raise Failed("%s: %s" % (what, map_wrong(r)))
+
+
+def map_closed(r, why):
+    # not "at rest": with a still mouse the pill may stay in its hover form
+    r.until(lambda: not r.state()["openSurface"], why)
+
+
+def active(r):
+    return (r.hypr("activewindow") or {}).get("address")
+
+
+def workspace(r):
+    return r.hypr("activeworkspace")["id"]
+
+
+@check
+def map_places(r):
+    """The map draws every window in its real place, floating ones on top, and follows changes while open."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")  # the first check starts on 2
+    r.window("One")
+    r.window("Two")
+    r.window("Three")
+    r.window("Mail", 2)
+    r.window("Notes", 2)
+    loose = r.window("Loose", 3)
+    under = r.window("Under", 3)
+    r.dispatch('hl.dsp.window.float({ action = "on", window = "address:%s" })' % loose)
+    r.dispatch('hl.dsp.window.resize({ x = 700, y = 420, window = "address:%s" })' % loose)
+    map_open(r)
+    map_right(r, "windows on three workspaces")
+    r.picture("map")
+    late = r.window("Late")
+    map_right(r, "a window opened meanwhile")
+    r.dispatch('hl.dsp.window.move({ workspace = 2, window = "address:%s", follow = false })' % late)
+    map_right(r, "a window moved meanwhile")
+    r.dispatch('hl.dsp.window.resize({ x = 300, y = 0, relative = true, window = "address:%s" })' % under)
+    r.dispatch('hl.dsp.window.resize({ x = 500, y = 600, window = "address:%s" })' % loose)
+    r.key("Down")
+    map_right(r, "a resize, which has no event")
+    r.dispatch('hl.dsp.window.close({ window = "address:%s" })' % late)
+    r.until(lambda: not r.find(name="wsmapWin" + late), "a closed window to leave")
+    map_right(r, "the rest after a close")
+
+
+@check
+def map_click(r):
+    """A click on a workspace goes there, one on a window focuses it, and the map closes."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")  # the first check starts on 2
+    r.window("Here")
+    mail, notes = r.window("Mail", 2), r.window("Notes", 2)
+    for want in (mail, notes, mail):
+        r.dispatch("hl.dsp.focus({ workspace = 1 })")
+        map_open(r)
+        r.click_on(name="wsmapWin" + want)
+        r.until(lambda: active(r) == want, "the clicked window to have the focus")
+        need(not r.state()["openSurface"], "the map stayed open")
+        time.sleep(0.4)
+        need(active(r) == want and workspace(r) == 2, "the focus did not stay")
+    map_open(r)
+    card, screen = r.find(name="wsmapCard1")[0], r.find(name="wsmapScreen1")[0]
+    r.click(card["x"] + card["w"] / 2, (screen["y"] + screen["h"] + card["y"] + card["h"]) / 2)
+    r.until(lambda: workspace(r) == 1 and not r.state()["openSurface"], "the clicked workspace")
+    time.sleep(0.4)
+    need(workspace(r) == 1, "it went back")
+
+
+@check
+def map_keys(r):
+    """Arrows, Tab, Enter, a number and Escape work on the map."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")  # the first check starts on 2
+    r.window("Here")
+    mail, notes = r.window("Mail", 2), r.window("Notes", 2)
+    map_open(r)
+    r.key("Right")
+    r.until(lambda: any("Workspace 2" in t for t in r.texts()), "the arrow to pick workspace 2")
+    r.key("Return")
+    r.until(lambda: workspace(r) == 2 and not r.state()["openSurface"], "Enter to go there")
+    other = notes if active(r) == mail else mail
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")
+    map_open(r)
+    r.key("Right")
+    for _ in range(3):
+        r.key("Tab")
+        if ("Mail" if other == mail else "Notes") in r.texts():
+            break
+        time.sleep(0.1)
+    r.picture("map-keys")
+    r.key("Return")
+    r.until(lambda: active(r) == other, "Tab and Enter to focus a window")
+    map_closed(r, "the map to close")
+    map_open(r)
+    r.key("7")
+    r.until(lambda: workspace(r) == 7 and not r.state()["openSurface"], "a number to go there")
+    map_open(r)
+    r.key("Escape")
+    map_closed(r, "Escape to close it")
+    need(workspace(r) == 7, "Escape changed the workspace")
+
+
+@check
+def map_covered(r):
+    """Windows under a fullscreen one and the other tabs of a group stay reachable."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")  # the first check starts on 2
+    film, chat = r.window("Film", 2), r.window("Chat", 2)
+    a, b = r.window("Tab A", 3), r.window("Tab B", 3)
+    r.dispatch('hl.dsp.focus({ window = "address:%s" })' % a)
+    r.dispatch("hl.dsp.group.toggle()")
+    r.dispatch('hl.dsp.focus({ window = "address:%s" })' % b)
+    for way in "lrud":
+        r.dispatch('hl.dsp.window.move({ into_group = "%s" })' % way)
+        if any(len(c["grouped"]) > 1 for c in r.hypr("clients")):
+            break
+    r.dispatch('hl.dsp.focus({ window = "address:%s" })' % film)
+    r.dispatch("hl.dsp.window.fullscreen()")
+    grouped = any(len(c["grouped"]) > 1 for c in r.hypr("clients"))
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")
+    map_open(r)
+    r.picture("map-covered")
+    for want in [chat] + ([a, b] if grouped else []):
+        if want != chat:
+            map_open(r)
+        r.click_on(name="wsmapWin" + want)
+        r.until(lambda: active(r) == want, "a covered window to have the focus")
+        time.sleep(0.4)
+        need(active(r) == want, "the focus did not stay")
+        r.dispatch("hl.dsp.focus({ workspace = 1 })")
+    if not grouped:
+        return "windows did not group"
+
+
+@check
+def map_empty(r):
+    """An empty desktop shows its one workspace."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")  # the first check starts on 2
+    map_open(r)
+    p = r.settled()
+    need(len(r.find(name="wsmapScreen1")) == 1 and any("empty" in t for t in r.texts()), "no empty workspace")
+    r.picture("map-empty")
+    need(p["w"] < 500, "too wide for one workspace: %s" % p)
+
+
+@check
+def map_ten(r):
+    """Ten and then sixteen workspaces fit on the screen."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")  # the first check starts on 2
+    for i in range(1, 17):
+        r.window("App %d" % i, i)
+        if i in (10, 16):
+            map_open(r)
+            p = r.settled()
+            need(p["x"] >= 0 and p["x"] + p["w"] <= 1920 and p["y"] + p["h"] <= 1080, "%d run off the screen: %s" % (i, p))
+            map_right(r, "%d workspaces" % i)
+            r.picture("map-%d" % i)
+            r.key("Escape")
+            map_closed(r, "Escape to close it")
+
+
+@check
+def map_rotated(r):
+    """An upright second screen to the left is drawn upright, on its own row, from either screen."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")  # the first check starts on 2
+    r.lua('hl.monitor({ output = "%s", mode = "2560x1440@60", position = "-1440x0", scale = 1, transform = 3 })' % r.SECOND)
+    r.run("hyprctl", "output", "create", "headless", r.SECOND)
+    r.until(lambda: r.SECOND in r.state()["pills"], "a second pill")
+    try:
+        there = r.hypr("monitors")[1]["activeWorkspace"]["id"]
+        need(r.hypr("monitors")[1]["transform"] == 3, "it is not turned")
+        r.window("Here")
+        for i in (3, 4, 5):
+            r.window("Mail %d" % i, i)
+        for name in ("Tall A", "Tall B", "Tall C"):
+            r.window(name, there)
+        # another workspace of that screen, not the one it shows
+        r.lua('hl.workspace_rule({ workspace = "8", monitor = "%s" })' % r.SECOND)
+        r.window("Away", 8)
+        r.lua('hl.workspace_rule({ workspace = "9", monitor = "%s" })' % r.SECOND)
+        r.window("Away too", 9)
+        map_open(r)
+        map_right(r, "windows on two screens")
+        r.picture("map-two-screens")
+        away = [c for c in r.hypr("clients") if c["title"] == "Away"][0]
+        need(away["monitor"] != 0, "Away is not on the second screen")
+        r.click_on(name="wsmapWin" + away["address"])
+        r.until(lambda: active(r) == away["address"], "a window on the other screen to have the focus")
+        time.sleep(0.4)
+        need(active(r) == away["address"], "the focus did not stay")
+        map_open(r, r.SECOND)
+        p = r.settled(r.SECOND)
+        need(p["x"] >= 0 and p["x"] + p["w"] <= 1440, "it runs off the upright screen: %s" % p)
+        map_right(r, "the same from the upright screen")
+        r.picture("map-on-upright", r.SECOND)
+        r.ipc("pill", "hide")
+    finally:
+        r.run("hyprctl", "output", "remove", r.SECOND)
+        r.until(lambda: list(r.state()["pills"]) == [r.MON], "its pill to go")
+
+
+@check
+def map_right_click(r):
+    """A right-click on the pill's workspaces opens the map; a left click still switches."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")  # the first check starts on 2
+    r.window("Mail", 2)
+    p = r.settled()
+    r.move(960, p["y"] + p["h"] / 2)
+    r.until(lambda: r.pill()["mode"] == "hover", "hover")
+    r.settled()
+    dot = r.until(lambda: r.find(name="wsSlot2"), "the workspace dots")[0]
+    r.click(*r.point(dot), 0x111)
+    r.until(lambda: r.pill()["mode"] == "wsmap", "the right-click to open the map")
+    r.settled()
+    need(workspace(r) == 1, "the right-click switched the workspace")
+    r.key("Escape")
+    map_closed(r, "Escape to close it")
+    r.settled()
+    r.click(*r.point(r.find(name="wsSlot2")[0]))
+    r.until(lambda: workspace(r) == 2, "the left click to switch")
+
+
+@check
+def map_shortcut(r):
+    """Super+Tab opens and closes the map, and a tiling shortcut used meanwhile shows on it."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")
+    r.window("One")
+    r.window("Two")
+    r.key("Tab", "logo")
+    r.until(lambda: r.pill()["mode"] == "wsmap", "Super+Tab to open the map")
+    r.settled()
+    map_right(r, "two windows")
+    before = [c["at"] for c in r.hypr("clients")]
+    r.key("j", "logo")
+    r.until(lambda: [c["at"] for c in r.hypr("clients")] != before, "Super+J to turn the split")
+    map_right(r, "the turned split")
+    r.key("Tab", "logo")
+    map_closed(r, "Super+Tab to close it")
+
+
+@check
+def map_auto_hide(r):
+    """Opened from a hidden pill, which takes its space back from the windows, the map is still right."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")
+    r.window("Editor")
+    r.ipc("test", "setFlag", "pillHideDelay", "1")
+    r.ipc("test", "setFlag", "pillAutoHide", "true")
+    try:
+        r.until(lambda: r.pill()["autoHidden"], "the pill to hide")
+        time.sleep(0.5)
+        map_open(r)
+        map_right(r, "the window pushed down again")
+    finally:
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+
+
 def inside(names):
     sys.stderr = sys.stdout  # the other one goes to a log
     unknown = set(names) - {c.__name__ for c in CHECKS}
