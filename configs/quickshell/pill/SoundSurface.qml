@@ -407,7 +407,16 @@ PillSurface {
                 onPressed: (e) => setFromY(e.y)
                 onPositionChanged: (e) => { if (pressed) setFromY(e.y); }
                 onDoubleClicked: Sound.setBand(band.index, 0)
-                onWheel: (w) => Sound.setBand(band.index, Math.max(-Sound.range, Math.min(Sound.range, band.db + (w.angleDelta.y > 0 ? 0.5 : -0.5))))
+                /** A touchpad sends many small steps, so they add up to a wheel notch before the band moves. */
+                property real acc: 0
+                onWheel: (w) => {
+                    acc += w.angleDelta.y / 120;
+                    const notches = Math.trunc(acc);
+                    if (notches === 0)
+                        return;
+                    acc -= notches;
+                    Sound.setBand(band.index, Math.max(-Sound.range, Math.min(Sound.range, band.db + notches * 0.5)));
+                }
             }
         }
 
