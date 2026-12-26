@@ -273,6 +273,18 @@ def main():
                  "Dec 26 12:00:01 pc kernel: usb 1-2: device descriptor read/64, error -71", "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
                  "DB_PASS=\nHOST=example"):
         assert a.hide(text) in (text, "DB_PASS=\nHOST=example"), (text, a.hide(text))
+    for text in ("mysql --password hunter2 -h x", "tool --api-key 'hunter2 x'", "sshpass -p hunter2 ssh me@host", "curl -u bob:hunter2 https://x.y", "credentials: hunter2",
+                 "<password>hunter2</password>", '<db:Password type="x">hunter2</db:Password>', r'{\"password\": \"hunter2\"}', "machine x login bob password hunter2",
+                 "machine x\n  login bob\n  password hunter2\n", 'password = """\nhunter2\n"""\nx = 1', "db_pw=hunter2", "Bearer hunter2hunter2", "sent ghp_hunter2" + "a" * 30,
+                 "key is sk-proj-hunter2" + "b" * 20):
+        assert "hunter2" not in a.hide(text) and a.hide(a.hide(text)) == a.hide(text), (text, a.hide(text))
+    for text in ("the task-manager-with-a-very-long-name started", "password required for user", "docker run -u 1000:1000 image", "--no-password --verbose", "bearer of bad news",
+                 "Failed password for root from 10.0.0.1 port 22", "a <password> b", "gpg --passphrase-fd 0", "pwm fan at 40%", "reading --password-file next"):
+        assert a.hide(text) == text, (text, a.hide(text))
+    for piece in ("password ", "-u a:", "<password>", '"""', "login x ", "eyJaaaaaaaa.", "bearer x", "--password", "pw", "sk-"):
+        began = time.time()
+        a.hide(piece * (200_000 // len(piece)))
+        assert time.time() - began < 2, piece
     assert a.hide("level=info token=abc msg=started") == "level=info token=[hidden] msg=started"
     assert a.hide('{"token": "abc", "user": "x"}') == '{"token": [hidden], "user": "x"}'
 
@@ -389,6 +401,11 @@ def main():
     assert "Now playing Bohemian Rhapsody by Queen" in text and pick is None, "misspelled, but clear"
     assert "by Pentatonix" in music({"what": "bohemian rapsody", "artist": "pentatonics"}, queen)[0], "the artist decides"
     assert "Now playing 1989" in music({"what": 1989}, [song("1989", "Taylor Swift", "album")])[0], "a name given as a number"
+    for said, ok, sent in (("play it", False, False), ("play it", True, True), ("Play Bohemian Rhapsody!", False, True)):
+        asked.clear()
+        a.spotify, a.listen = (lambda js, t=0: asked.append(js) or (json.dumps(queen) if "searchModalResults" in js else True)), lambda: {"ok": ok}
+        text, out = quiet(a.act, {"private": True, "said": said}, "play_music", {"what": "bohemian rhapsody"})
+        assert bool(asked) is sent and any("confirm" in e for e in out) is (said == "play it"), (said, ok, text)
     hello = [song("Hello", "Cardi B"), song("Hello", "Adele"), song("Hello", "Lionel Richie")]
     text, pick, played, st = music({"what": "hello"}, hello, reply={"pick": 1})
     assert [p["by"] for p in pick] == ["Cardi B", "Adele", "Lionel Richie"] and "by Adele" in text, text

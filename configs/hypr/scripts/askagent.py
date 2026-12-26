@@ -119,10 +119,17 @@ SECRET = re.compile(r"(^|/)(\.ssh|\.gnupg|\.password-store|\.aws|\.kube|\.docker
 # What follows a name like these in a file or a log is not for the model, nor for a web search it may write. It is hidden up
 # to its closing quote, or else to the end of the line, since a passphrase has spaces. Only a tight a=b stops at the next c=d,
 # as logs write them. Left readable: sudo's PWD=/folder, "bypass", "author", "unexpected token" and a count of tokens.
-QUOTED = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')(?=[\s,;)\]}&]|\Z)"""
-VALUE = re.compile(r"""((?:(?<!by)(?<!com)pass(?:word|wd|phrase|code|(?![a-z]))|pwd(?!=/)|psk|secret|(?<!expected )token(?!s["']?\s*[=:]\s*\d{1,6}\b)"""
-                   r"""|(?:api|access|private|secret|signing|encryption)[ _-]?key|auth(?!or(?!iz)|entic)|cookie|session[ _-]?id)["'\w-]{0,60})"""
+QUOTED = r"""(?:\"{3}[\s\S]{0,4000}?\"{3}|'{3}[\s\S]{0,4000}?'{3}|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')(?=[\s,;)\]}&]|\Z)"""
+VALUE = re.compile(r"""((?:(?<!by)(?<!com)pass(?:word|wd|phrase|code|(?![a-z]))|pwd(?!=/)|(?<![a-z])pw(?![a-z])|psk|credentials?|secret|(?<!expected )token(?!s["']?\s*[=:]\s*\d{1,6}\b)"""
+                   r"""|(?:api|access|private|secret|signing|encryption)[ _-]?key|auth(?!or(?!iz)|entic)|cookie|session[ _-]?id)[\\"'\w-]{0,60})"""
                    rf"""(?:(=)(?:{QUOTED}|\S[^\n]*?(?=\s[\w.-]{{1,60}}=|\n|\Z))|(\s*=[ \t]*|\s*:\s*)(?:{QUOTED}|[^\s][^\n]*))""", re.I)
+# The same without = or :, as commands, .netrc and XML have them.
+SPACED = re.compile(rf"""((?<![\w-])--?(?!no-)[\w-]{{0,40}}(?:pass(?:word|wd|phrase)?|token|secret|api-?key)\s+|\bsshpass\s+-p\s*|(?<!\S)(?:-u|--user)\s+(?=['"]?[^\s:]{{1,80}}:(?!\d+\b))"""
+                    rf"""|\blogin\s+\S{{1,80}}\s+password\s+|^[ \t]*password[ \t]+(?=\S+[ \t]*$))(?:{QUOTED}|[^\s-]\S*)""", re.I | re.M)
+TAG = re.compile(r"(<([\w:.-]{0,40}(?:pass(?:word|wd|phrase)?|secret|token|api-?key)[\w.-]{0,40})(?:\s[^<>]{0,200})?>)[^<]+(?=</\2>)", re.I)
+# Tokens that give themselves away, whatever is around them.
+TOKEN = re.compile(r"\b(?:gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-[\w-]{20,}|xox[a-z]-[\w-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)"
+                   r"|(?<=\bbearer )(?=[^\s\d]{0,200}\d)[\w.~+/=-]{8,}", re.I)
 LOGIN = re.compile(r"""://(?:[^\s/@:"'<>]{0,200}:(?!\d+[/?#])[^\s"'<>]{1,300}|[^\s/@:"'<>]{16,300})@""")  # ://user:password@ or ://token@
 # A private key, also one whose first or last line fell outside the text.
 KEY = re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY[^-\n]*-----.*?(?:-----END [^-\n]*-----|\Z)"
@@ -167,7 +174,8 @@ def tilde(path):
 
 def hide(text):
     """The text without passwords, keys and logins."""
-    text = LOGIN.sub("://[hidden]@", KEY.sub("[hidden]", text))
+    text = TOKEN.sub("[hidden]", LOGIN.sub("://[hidden]@", KEY.sub("[hidden]", text)))
+    text = SPACED.sub(r"\1[hidden]", TAG.sub(r"\1[hidden]", text))
     return VALUE.sub(lambda m: f"{m[1]}{m[2] or m[3]}[hidden]", text)
 
 
@@ -807,6 +815,11 @@ def play_music(state, what, artist="", kind=""):
                 return "Spotify was opened, but it can't be controlled from here. The user has to pick the music themselves."
             time.sleep(0.5)
         time.sleep(1.5)
+    # words the user said themselves tell Spotify nothing it wasn't meant to hear
+    said = plain_words(state.get("said", ""))
+    if not all(w in said for w in plain_words(f"{what} {artist}")) and not may_send(state, f"{what} {artist}".strip(), "Search Spotify for this?", "Search"):
+        state["stop"] = True
+        return SAID_NO
     ranked = look_up(what, artist, kind)
     offer = choices(ranked)
     if not offer:
