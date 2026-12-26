@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """Self-test for askagent.py's limits. Never talks to a model, the web or the user's session."""
+import http.server
 import io
 import json
+import os
+import shutil
+import socket
+import ssl
+import subprocess
 import sys
 import tempfile
+import threading
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -16,6 +23,99 @@ def quiet(fn, *args):
     with redirect_stdout(out):
         r = fn(*args)
     return r, [json.loads(l) for l in out.getvalue().splitlines()]
+
+
+class Web:
+    """A local web server that stands in for the internet: the names in `dns` give their addresses in turn, and a connection
+    to 8.8.8.8 ends up at the server. Any other connection fails the test."""
+
+    def __init__(self, pages, context=None):
+        self.pages, self.dns, self.hosts, self.ips = pages, {}, [], []
+        web = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                web.hosts.append(self.headers["Host"])
+                web.pages[self.path](self)
+
+            def log_message(self, *_):
+                pass
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        if context:
+            self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.real = a.socket.getaddrinfo, a.socket.create_connection
+        a.socket.getaddrinfo, a.socket.create_connection = self.lookup, self.connect
+        return self
+
+    def __exit__(self, *_):
+        a.socket.getaddrinfo, a.socket.create_connection = self.real
+        self.server.shutdown()
+        self.server.server_close()
+
+    def lookup(self, host, port, *_, **__):
+        ips = self.dns[host]
+        return [(2, 1, 6, "", (ips.pop(0) if len(ips) > 1 else ips[0], port))]
+
+    def connect(self, address, timeout=None, *_, **__):
+        self.ips.append(address[0])
+        assert address[0] == "8.8.8.8", address
+        s = socket.socket()
+        s.settimeout(timeout)
+        s.connect(self.server.server_address)
+        return s
+
+
+def page(body, kind="text/html", length=None):
+    def send(h):
+        h.send_response(200)
+        h.send_header("Content-Type", kind)
+        h.send_header("Content-Length", str(length or len(body)))
+        h.end_headers()
+        h.wfile.write(body)
+    return send
+
+
+def moved(to):
+    def send(h):
+        h.send_response(302)
+        h.send_header("Location", to)
+        h.end_headers()
+    return send
+
+
+def read_pages():
+    read = lambda url: quiet(a.act, {"urls": {url}, "typed": {url}}, "read_page", {"url": url})[0]
+    with Web({"/": page(b"<p>hello"), "/away": moved("http://other.example/"), "/in": moved("http://inside.example/")}) as web:
+        web.dns = {"site.example": ["8.8.8.8"], "other.example": ["8.8.8.8"], "inside.example": ["8.8.8.8", "127.0.0.1"], "turns.example": ["8.8.8.8", "127.0.0.1"]}
+        assert read("http://site.example/") == "hello" and read("http://site.example/away") == "hello"
+        assert web.hosts == ["site.example", "site.example", "other.example"], web.hosts
+        for url in ("http://turns.example/", "http://site.example/in"):
+            assert "hello" not in read(url), "a name that turns private after it was checked"
+        assert set(web.ips) == {"8.8.8.8"}
+    if not shutil.which("openssl"):
+        return print("no openssl: https not tested")
+    with tempfile.TemporaryDirectory() as d:
+        cert, key = d + "/cert", d + "/private"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", "/CN=site.example",
+                        "-addext", "subjectAltName=DNS:site.example"], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        names = []
+        context.sni_callback = lambda s, name, c: names.append(name)
+        with Web({"/": page(b"<p>hello")}, context) as web:
+            web.dns = {"site.example": ["8.8.8.8"], "wrong.example": ["8.8.8.8"]}
+            assert read("https://site.example/") != "hello", "a certificate nobody vouches for"
+            os.environ["SSL_CERT_FILE"] = cert
+            try:
+                assert read("https://site.example/") == "hello"
+                assert read("https://wrong.example/") != "hello", "a certificate for another name"
+            finally:
+                del os.environ["SSL_CERT_FILE"]
+            assert web.hosts == ["site.example"] and names == ["site.example", "site.example", "wrong.example"], (web.hosts, names)
 
 
 def main():
@@ -171,6 +271,8 @@ def main():
         a.chat = chat
     finally:
         a.urllib.request.urlopen, a.subprocess.Popen, a.public, a.listen = real_open, real_popen, real_public, real_listen
+
+    read_pages()
 
     apps = {"org.gnome.Nautilus": ("Files", "File Manager", "nautilus"), "spotify": ("Spotify", "", "spotify"),
             "steam": ("Steam", "", "steam"), "code": ("VSCodium", "Text Editor", "codium")}

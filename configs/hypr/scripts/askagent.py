@@ -22,6 +22,7 @@ What keeps it safe is this file, never the model or its prompt, since a log or a
 import datetime
 import difflib
 import html.parser
+import http.client
 import ipaddress
 import json
 import mimetypes
@@ -895,16 +896,54 @@ def named_site(state, url):
     return f"https://{host}/" if named else None
 
 
+def web_ips(host, port):
+    """The addresses behind a name, or none when any of them is this computer or the home network, which are not the web."""
+    ips = [a[4][0].split("%")[0] for a in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)]
+    return ips if all(ipaddress.ip_address(ip).is_global for ip in ips) else []
+
+
 def public(url):
-    """Pages on this computer or the home network are not the web."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return False
     try:
-        found = socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP)
+        return bool(web_ips(parts.hostname, parts.port or 443))
     except (OSError, ValueError):
         return False
-    return all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in found)
+
+
+def connect(address, *args, **kw):
+    """Looks the name up once and connects to that very address: a second lookup could give a private one."""
+    failed = OSError("leads to a private address")
+    for ip in web_ips(*address):
+        try:
+            return socket.create_connection((ip, address[1]), *args, **kw)
+        except OSError as exc:
+            failed = exc
+    raise failed
+
+
+class Http(http.client.HTTPConnection):
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._create_connection = connect
+
+
+class Https(http.client.HTTPSConnection):
+    """The certificate is still checked against the name, only the connection goes to the address."""
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._create_connection = connect
+
+
+class OpenHttp(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(Http, req)
+
+
+class OpenHttps(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(Https, req, context=self._context)
 
 
 class Redirects(urllib.request.HTTPRedirectHandler):
@@ -965,7 +1004,9 @@ def read_page(state, url):
     if not typed(state, url) and not may_send(state, url, "Read this page?", "Read"):
         return SAID_NO
     say(step=f"Read {urllib.parse.urlsplit(url).hostname}")
-    with urllib.request.build_opener(Redirects).open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=20) as r:
+    # no proxy: what one connects to can't be checked
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), OpenHttp, OpenHttps, Redirects)
+    with opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=20) as r:
         kind, data = r.headers.get_content_type(), r.read(1_500_000).decode(r.headers.get_content_charset() or "utf-8", "replace")
     if not kind.startswith("text/") and "json" not in kind and "xml" not in kind:
         return f"That is not a page but a file ({kind})."
