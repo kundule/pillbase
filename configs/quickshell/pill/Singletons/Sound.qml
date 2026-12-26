@@ -516,6 +516,7 @@ Singleton {
             + '    systemctl --user is-active --quiet "$u" || systemd-run --user --unit="$u" --collect --quiet pipewire -c "$c"; '
             + '  else pgrep -f "pipewire -c $c" >/dev/null || setsid -f pipewire -c "$c"; fi; '
             + 'else systemctl --user stop "$u" 2>/dev/null; pkill -f "pipewire -c $c" 2>/dev/null; fi; }; '
+            + 'systemctl --user stop ricelin-eq ricelin-mic 2>/dev/null; '  // from before the rename, they would play along
             + 'run pillbase-eq "$1" "$2"; run pillbase-mic "$3" "$4"; true',
             "sh", root.conf, root.eq ? "1" : "0", root.micConf, root.denoise && root.denoiseAvailable ? "1" : "0"];
         engineProc.running = true;
