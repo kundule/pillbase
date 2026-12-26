@@ -74,6 +74,24 @@ function logicalSize(w, h, scale, transform) {
 }
 
 /**
+ * The scale Hyprland really uses when asked for `scale`: it works in steps of 1/120 and takes the nearest one that leaves
+ * whole pixels both ways. Asked for another, it warns at every reload and falls back to this.
+ */
+function fitScale(w, h, scale) {
+    var whole = function (n) {
+        return n > 0 && (w * 120) % n === 0 && (h * 120) % n === 0;
+    };
+    var want = Math.round(scale * 120);
+    for (var i = 0; i <= 90; i++) {
+        if (whole(want + i))
+            return (want + i) / 120;
+        if (whole(want - i))
+            return (want - i) / 120;
+    }
+    return scale;
+}
+
+/**
  * Finds the `hl.monitor({ ... })` block whose output is `output`: `{ start, end }` with end on the closing `})`, or null.
  */
 function findBlock(luaText, output) {
@@ -404,6 +422,6 @@ function fullSpec(output, lua, d) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { parseMode, parse, logicalSize, readMonitor, setFields, spec, setMonitor, appendMonitor,
+    module.exports = { parseMode, parse, logicalSize, fitScale, readMonitor, setFields, spec, setMonitor, appendMonitor,
         snapPosition, replaceField, setWorkspaceLoops, exactRate, draftFrom, luaFields, diffFields, fullSpec };
 }

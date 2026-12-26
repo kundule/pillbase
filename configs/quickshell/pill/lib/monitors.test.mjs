@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const { parse, setMonitor, setWorkspaceLoops, setFields, readMonitor, spec, logicalSize, snapPosition, draftFrom, diffFields, fullSpec, exactRate } = require("./monitors.js");
+const { parse, setMonitor, setWorkspaceLoops, setFields, readMonitor, spec, logicalSize, fitScale, snapPosition, draftFrom, diffFields, fullSpec, exactRate } = require("./monitors.js");
 
 let failed = 0;
 function eq(actual, expected, msg) {
@@ -132,4 +132,7 @@ const off = draftFrom(parse(JSON.stringify([{ name: "DP-9", width: 0, height: 0,
     availableModes: ["1920x1080@60.00Hz", "3840x2160@60.00Hz", "3840x2160@30.00Hz"] }]))[0], null);
 eq([off.w, off.h, off.hz, off.scale, off.disabled], [3840, 2160, 60, 1, true], "disabled screen starts on its largest mode");
 eq(logicalSize(2560, 1440, 1, 3), { w: 1440, h: 2560 }, "portrait screen is tall on the map");
+eq([1, 1.25, 1.5, 2].map(v => Number(fitScale(2240, 1400, v).toFixed(4))), [1, 1.25, 1.4583, 2], "a scale that leaves part pixels becomes the one Hyprland falls back to");
+eq([1.25, 1.5].map(v => Number(fitScale(2560, 1440, v).toFixed(4))), [1.25, 1.6], "the same at 2560x1440");
+eq(fitScale(1920, 1080, 1.5), 1.5, "a scale that fits stays");
 process.exit(failed === 0 ? 0 : 1);

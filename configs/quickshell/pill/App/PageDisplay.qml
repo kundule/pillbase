@@ -74,11 +74,16 @@ AppPage {
     readonly property bool dirty: Object.keys(pendingDiff).length > 0
     readonly property bool applyReady: changes.length > 0
 
+    /** Only scales this resolution can have, each at most once, and the one in use as it is. */
     readonly property var scaleOptions: {
-        const base = [1, 1.25, 1.5, 2];
         const cur = draft ? draft.scale : 1;
-        const list = base.indexOf(cur) < 0 ? base.concat([cur]).sort((a, b) => a - b) : base;
-        return list.map(v => ({ label: Math.round(v * 100) + "%", value: v }));
+        const list = [cur];
+        for (const v of [1, 1.25, 1.5, 2]) {
+            const fit = draft ? Number(Mon.fitScale(draft.w, draft.h, v).toFixed(6)) : v;
+            if (!list.some(o => Math.abs(o - fit) < 0.004))
+                list.push(fit);
+        }
+        return list.sort((a, b) => a - b).map(v => ({ label: Math.round(v * 100) + "%", value: v }));
     }
 
     readonly property var transformOptions: [
@@ -197,7 +202,8 @@ AppPage {
         if (!r || !selMon)
             return;
         const hz = r.rates.indexOf(draft.hz) >= 0 ? draft.hz : r.rates[0];
-        setDraft({ w: r.w, h: r.h, hz: hz, exact: Mon.exactRate(selMon, r.w, r.h, hz) });
+        setDraft({ w: r.w, h: r.h, hz: hz, exact: Mon.exactRate(selMon, r.w, r.h, hz),
+            scale: Number(Mon.fitScale(r.w, r.h, draft.scale).toFixed(6)) });
     }
 
     function pickRate(hz) {
