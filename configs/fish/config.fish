@@ -1,3 +1,6 @@
+# The pillbase command lives here. --path leaves your own fish_add_path settings alone.
+fish_add_path --path $HOME/.local/bin
+
 zoxide init fish | source
 
 abbr -a ff fastfetch
