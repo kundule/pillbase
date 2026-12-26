@@ -335,6 +335,13 @@ ShellRoot {
         }
     }
 
+    /** Quickshell looks for the apps when first asked, so ask before the launcher needs them. */
+    Timer {
+        interval: 2000
+        running: true
+        onTriggered: DesktopEntries.applications
+    }
+
     Variants {
         model: Quickshell.screens
 

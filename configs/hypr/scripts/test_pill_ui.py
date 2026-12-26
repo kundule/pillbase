@@ -611,6 +611,22 @@ def shortcut_launcher(r):
 
 
 @check
+def launcher_new_app(r):
+    """An app installed while the launcher is open turns up in it."""
+    r.ipc("pill", "launcher", r.MON)
+    r.opened("launcher")
+    r.until(lambda: "Zebra Painter" in r.texts() or any(" / " in t and not t.endswith(" / 0") for t in r.texts()), "the apps")
+    new = HOME + "/.local/share/applications/late-app.desktop"
+    r.write(new, "[Desktop Entry]\nType=Application\nName=Quokka Notes\nExec=true\n")
+    try:
+        r.type("quokka")
+        r.until(lambda: "Quokka Notes" in r.texts(), "the new app")
+    finally:
+        os.remove(new)
+        r.key("Escape")
+
+
+@check
 def click_outside(r):
     """A click beside an open panel closes it, one inside does not."""
     r.ipc("pill", "page", r.MON, "calendar")

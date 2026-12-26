@@ -79,12 +79,14 @@ PillSurface {
 
     readonly property string usageFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/launcher-usage.json"
 
-    readonly property var allEntries: {
-        var src = DesktopEntries.applications.values;
-        var out = [];
-        for (var i = 0; i < src.length; i++)
-            if (src[i] && !src[i].noDisplay) out.push(src[i]);
-        return out;
+    property var allEntries: []
+    /** Apps arrive one by one, so a change is read once they are all in: a new list each time froze the first opening. */
+    function readApps() {
+        allEntries = DesktopEntries.applications.values.filter(e => e && !e.noDisplay);
+    }
+    Connections {
+        target: DesktopEntries.applications
+        function onValuesChanged() { Qt.callLater(root.readApps); }
     }
     readonly property int totalCount: allEntries.length
     readonly property var results: Fuzzy.rank(allEntries, query, usage)
@@ -164,6 +166,7 @@ PillSurface {
     }
 
     Component.onCompleted: {
+        readApps();
         var raw = usageStore.text();
         try {
             root.usage = raw && raw.length ? JSON.parse(raw) : ({});
