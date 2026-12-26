@@ -269,6 +269,20 @@ Singleton {
         });
     }
 
+    /**
+     * Apps keep their notifications open until told otherwise, and some wait for the answer, so past `maxLive` the oldest
+     * move to the closed history. Urgent ones and those still showing in the pill stay.
+     */
+    readonly property int maxLive: 50
+    function trim() {
+        const over = tracked.length - maxLive;
+        if (over <= 0)
+            return;
+        tracked.filter(n => n.urgency !== NotificationUrgency.Critical && popups.indexOf(n) < 0)
+            .sort((a, b) => (arrivalMs[a.id] || 0) - (arrivalMs[b.id] || 0))
+            .slice(0, over).forEach(n => n.expire());
+    }
+
     function ageLabel(n) {
         void root.tick;
         var t = arrivalMs[n.id] || n.ts;
@@ -306,6 +320,7 @@ Singleton {
         onNotification: function(n) {
             n.tracked = true;
             root.hookClosed(n);
+            Qt.callLater(root.trim);
             /**
              * A reload hands every kept notification back; they stay in the inbox but never pop up again.
              */

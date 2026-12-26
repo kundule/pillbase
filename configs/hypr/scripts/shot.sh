@@ -14,7 +14,8 @@
 #        shot.sh act <ocr|pin> <file> [geometry]   (run one follow-up directly)
 #
 # notify-send -A blocks until the toast is answered or dismissed, so this script
-# lives as long as the toast does. That is what lets the toast buttons work.
+# lives as long as the toast does, an hour at most. That is what lets the toast
+# buttons work.
 
 set -u
 
@@ -93,7 +94,7 @@ wl-copy --type image/png <"$file"
 geom="$(hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused)
 	| "\((.x + .width / .scale / 2) | floor),\((.y + .height / .scale / 2) | floor) 0x0"' | head -n1)"
 
-picked="$(notify-send -a Screenshot -i "$file" \
+picked="$(timeout 1h notify-send -a Screenshot -i "$file" \
 	-A ocr="Copy text" -A pin=Pin \
 	"Screenshot copied" "Saved to ${file/#$HOME/\~}")"
 
