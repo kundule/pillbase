@@ -197,6 +197,12 @@ ShellRoot {
     }
 
 
+    /** A changed file reloads this shell, and the fresh copy starts out unlocked: Quickshell would hand the desktop back without a password. */
+    Binding {
+        target: Quickshell
+        property: "watchFiles"
+        value: !sessionLock.locked
+    }
 
     WlSessionLock {
         id: sessionLock
