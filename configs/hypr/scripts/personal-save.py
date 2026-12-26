@@ -169,10 +169,49 @@ def ensure_identity():
     git("config", "user.email", f"{user}@{host()}")
 
 
+OLD, NEW = "state/ricelin", "state/pillbase"
+
+
+def unstick():
+    """
+    Undo what an earlier version left behind: it staged the move below without committing it, and once another machine had
+    saved too, that ended in a conflict no later save could get past. What this machine saves is written again from its live
+    files, and git keeps the other changes in the clone in its stash.
+    """
+    git("rebase", "--abort")
+    if git("ls-files", "--unmerged")[1]:
+        git("reset", "-q", "--hard")
+    elif not git("diff", "--cached", "--quiet", "--", OLD)[0]:
+        for folder in (OLD, NEW):  # one by one, as a name git doesn't know fails the whole call
+            git("restore", "--staged", "--worktree", "--", folder)
+
+
+def move_old_folder():
+    """
+    The folder's name before the rename. In a commit of its own, as the one for the settings names only their files. A
+    machine from before the rename may still save to the old folder, so what the new one already has stays where it is.
+    """
+    moved = False
+    for f in git("ls-files", "--", OLD)[1].splitlines():
+        dest = NEW + f[len(OLD):]
+        if (CLONE / dest).exists():
+            continue
+        (CLONE / dest).parent.mkdir(parents=True, exist_ok=True)
+        ok, out = git("mv", f, dest)
+        if not ok:
+            return False, out
+        moved = True
+    if not moved:
+        return True, ""
+    ensure_identity()
+    return git("commit", "-q", "-m", f"Move {OLD} to {NEW}", "--", OLD, NEW)
+
+
 def save():
     ok, err = ensure_clone()
     if not ok:
         return report("error", error=err)
+    unstick()
 
     ok, out = (True, "") if has_upstream() else git("ls-remote", "--heads", "origin")
     if has_upstream() or not ok or out:  # an empty repo has nothing to pull yet
@@ -182,11 +221,9 @@ def save():
         tail = out.splitlines()[-1] if out else ""
         return report("error", error=("Couldn't pull the latest copy first. " + tail).strip())
 
-    # the folder's name before the rename: move it, so a restore never finds two copies
-    if (CLONE / "state" / "ricelin").is_dir() and not (CLONE / "state" / "pillbase").exists():
-        ok, out = git("mv", "state/ricelin", "state/pillbase")
-        if not ok:
-            return report("error", error="Couldn't rename state/ricelin in the repo: " + out)
+    ok, out = move_old_folder()
+    if not ok:
+        return report("error", error=f"Couldn't rename {OLD} in the repo: {out}")
 
     paths = []
     for _, _, local, rel in items():

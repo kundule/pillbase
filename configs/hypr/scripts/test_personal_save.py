@@ -119,6 +119,45 @@ def main():
     d = run(env, "save")
     assert d["status"] == "saved" and d["unpushed"] == 0, d
 
+    # The folder from before the rename, with a machine that still saves there. `half` is a clone an earlier version left
+    # with the move staged but never committed; `stuck` is one where that already ended in a conflict.
+    for case in ("clean", "half", "stuck"):
+        bare, old, clone = tmp / f"{case}.git", tmp / f"{case}-old", tmp / f"{case}-clone"
+        git("init", "-q", "--bare", "-b", "main", str(bare))
+        git("clone", "-q", str(bare), str(old))
+        write(old / "state/ricelin/flags.json", "old\n")
+        write(old / "state/ricelin/mine.json", "only in the repo\n")
+
+        def old_saves(content):
+            if content != "old\n":
+                git("pull", "-q", "--rebase", "origin", "main", cwd=old)
+            write(old / "state/ricelin/flags.json", content)
+            git("add", "-A", cwd=old)
+            git("commit", "-qm", "old machine", cwd=old)
+            git("push", "-q", "origin", "HEAD:main", cwd=old)
+        old_saves("old\n")
+        env.update(PILLBASE_PERSONAL=str(bare), PILLBASE_PERSONAL_DIR=str(clone))
+        if case != "clean":
+            git("clone", "-q", str(bare), str(clone))
+            git("mv", "state/ricelin", "state/pillbase", cwd=clone)
+            write(clone / "state/pillbase/flags.json", "first save\n")
+            git("add", "state/pillbase/flags.json", cwd=clone)
+            git("commit", "-qm", "Save", "--", "state/pillbase/flags.json", cwd=clone)
+            git("push", "-q", cwd=clone)
+        if case == "stuck":
+            old_saves("changed on the old machine\n")
+            subprocess.run(["git", "pull", "-q", "--rebase", "--autostash"], cwd=clone, capture_output=True, env=dict(os.environ, **GIT_ID))
+            assert git("ls-files", "--unmerged", cwd=clone), "the clone is stuck as it was for real"
+        for n in range(3):
+            write(state / "flags.json", f"{case} {n}\n")
+            d = run(env, "save")
+            assert d["status"] == "saved" and d["unpushed"] == 0, (case, n, d)
+            assert not git("status", "--porcelain", cwd=clone), (case, n, git("status", "--porcelain", cwd=clone))
+            show = lambda path: git("--git-dir", str(bare), "show", f"main:{path}")
+            assert show("state/pillbase/flags.json") == f"{case} {n}"
+            assert show("state/pillbase/mine.json") == "only in the repo"
+            old_saves(f"old machine {n}\n")
+
     print("personal-save: all checks passed")
 
 
