@@ -38,10 +38,8 @@ ShellRoot {
         user: root.currentUser
         onSucceeded: {
             root.unlocking = true;
-            root.kickThen(1, () => {
-                root.revealed = false;
-                collapse.restart();
-            });
+            root.revealed = false;
+            collapse.restart();
         }
     }
 
@@ -72,8 +70,6 @@ ShellRoot {
             if (root.unlocking) {
                 root.unlocking = false;
                 collapse.stop();
-                renderKick.stop();
-                renderKick.after = null;
                 Pw.text = "";
                 root.revealed = true;
             }
@@ -84,7 +80,7 @@ ShellRoot {
         root.revealed = false;
         sessionLock.locked = true;
         Cava.enabled = true;
-        root.kickThen(2, () => reveal.restart());
+        reveal.restart();
     }
 
     /** How many locks in a row crashed or hung before this one; pillbase-locked carries it over as this number plus one. */
@@ -99,7 +95,8 @@ ShellRoot {
         Pw.text = "";
         sessionLock.locked = true;
         Cava.enabled = true;
-        root.kickThen(2, null);
+        renderKick.left = 2;
+        renderKick.restart();
     }
 
     /** A lock that stays up this long is healthy again, so only crashes in quick succession add up. */
@@ -138,27 +135,17 @@ ShellRoot {
             stillLocked.running = true
     }
 
-    /** Hyprland leaves the lock surface's frame callback unanswered (hyprwm/Hyprland#16105), so forced repaints run before an animation starts, never during it. */
+    /** Hyprland can leave the lock surface's frame callback unanswered (hyprwm/Hyprland#16105), so taking over from a dead lock forces a few repaints. */
     Timer {
         id: renderKick
         property int left: 0
-        property var after: null
         interval: 80
         repeat: true
         onTriggered: {
-            if (left-- > 0) {
-                Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.force_renderer_reload()"]);
-                return;
-            }
-            stop();
-            if (after)
-                after();
+            Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.force_renderer_reload()"]);
+            if (--left <= 0)
+                stop();
         }
-    }
-    function kickThen(times: int, after: var): void {
-        renderKick.left = times;
-        renderKick.after = after;
-        renderKick.restart();
     }
 
     /**
