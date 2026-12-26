@@ -127,6 +127,10 @@ def main():
               "hyprctl dispatch 'hl.dsp.exec_cmd(1)'", "nmcli connection delete x", "mkdir a\nrm b", "pactl load-module x", "", "env rm x", "/bin/rm x"):
         assert not a.runnable(c)[0], c
 
+    for c in ("mkdir -p $HOME/x", "mkdir ~someone/x", "mkdir ~/{a,b}", "mkdir `pwd`/x"):
+        assert not a.runnable(c)[0], c
+    assert a.runnable("mkdir -p ~/Music/new 'a~b' ~")[0] == ["mkdir", "-p", f"{a.HOME}/Music/new", "a~b", str(a.HOME)]
+
     st = {"urls": {"https://ok.example/a"}, "manual": False}
     for c in ("rm -rf ~/x", "sudo rm x", "find . -delete", "ls; rm x", "git clean -fd", "/usr/bin/rm x"):
         r, out = quiet(a.suggest_command, st, c, "")
@@ -141,6 +145,11 @@ def main():
         quiet(a.suggest_command, st, "playerctl next", "")
         assert len(ran) == count, answer
     a.output = real
+    with tempfile.TemporaryDirectory() as d:
+        a.HOME, home, a.listen = Path(d), a.HOME, lambda: {"ok": True}
+        r, out = quiet(a.suggest_command, st, "mkdir -p '~/Music/my new'", "")
+        assert out[0]["confirm"] == f"mkdir -p '{d}/Music/my new'" and (a.HOME / "Music/my new").is_dir(), "the folder made is the one shown"
+        a.HOME = home
 
     assert a.allowed(st, "https://ok.example/a/") and not a.allowed(st, "https://ok.example/a?leak=1")
     for u in ("http://127.0.0.1:11434/", "http://192.168.0.1/", "http://localhost/", "file:///etc/passwd", "http://[::1]/"):

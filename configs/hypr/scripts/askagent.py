@@ -190,6 +190,10 @@ def runnable(command):
     elif prog in ("pkill", "killall"):
         ok = len(args) == 1 and re.fullmatch(r"[A-Za-z][\w.-]{2,}", first) is not None
     elif prog == "mkdir":
+        # without a shell nothing else turns ~ into the home folder, and $HOME or {a,b} would become a folder's name
+        if any(re.search(r"[$`*?{}]|^~[^/]", a) for a in args):
+            return None, "it needs a terminal to fill in a part of it"
+        argv = [prog] + [str(HOME) + a[1:] if a.startswith("~") else a for a in args]
         ok = len(args) > 0 and all(a == "-p" or not a.startswith("-") for a in args)
     elif prog == "wpctl":
         ok = first in ("set-volume", "set-mute", "set-default")
