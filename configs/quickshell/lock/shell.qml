@@ -80,10 +80,50 @@ ShellRoot {
             return;
         }
         Pw.text = "";
+        root.crashes = 0;
         root.revealed = false;
         sessionLock.locked = true;
         Cava.enabled = true;
         root.kickThen(2, () => reveal.restart());
+    }
+
+    /** How many locks in a row crashed or hung before this one; pillbase-locked carries it over as this number plus one. */
+    property int crashes: 0
+
+    /** Takes over from a lock that died while the session was locked: straight to the password, covered from the first frame. */
+    function relock(): void {
+        root.revealed = true;
+        if (sessionLock.locked)
+            return;
+        lockedFlag.setText(String(root.crashes + 1));
+        Pw.text = "";
+        sessionLock.locked = true;
+        Cava.enabled = true;
+        root.kickThen(2, null);
+    }
+
+    /** A lock that stays up this long is healthy again, so only crashes in quick succession add up. */
+    Timer {
+        interval: 30000
+        running: sessionLock.secure && root.crashes > 0
+        onTriggered: {
+            root.crashes = 0;
+            lockedFlag.setText("1");
+        }
+    }
+
+    /** The flag alone can be left over from an earlier login, so Hyprland has the last word on whether the session is still locked. */
+    Process {
+        id: stillLocked
+        command: ["timeout", "3", "hyprctl", "locked"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (this.text.trim() === "true")
+                    root.relock();
+                else if (!sessionLock.secure)
+                    lockedFlag.setText("");
+            }
+        }
     }
 
     /** Hyprland leaves the lock surface's frame callback unanswered (hyprwm/Hyprland#16105), so forced repaints run before an animation starts, never during it. */
@@ -125,14 +165,28 @@ ShellRoot {
             root.doLock()
     }
     /**
-     * lock.sh reads this to confirm the compositor really locked; empty means unlocked.
+     * lock.sh reads this to confirm the compositor really locked; empty means unlocked. Still set at startup, it means the
+     * last lock died while locked. After three of those in a row the next one waits for lock.sh, rather than crash for ever.
      */
     FileView {
         id: lockedFlag
         path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-locked"
         printErrors: false
-        onLoaded: if (text().length > 0 && !sessionLock.secure)
-            setText("")
+        blockWrites: true
+        property bool checked: false
+        onLoadFailed: checked = true
+        onLoaded: {
+            if (checked)
+                return;
+            checked = true;
+            root.crashes = parseInt(text()) || 0;
+            if (root.crashes > 3) {
+                root.crashes = 0;
+                setText("");
+            } else if (text().length > 0) {
+                stillLocked.running = true;
+            }
+        }
     }
     FileView {
         path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/pillbase-lock-trigger"
@@ -147,7 +201,7 @@ ShellRoot {
     WlSessionLock {
         id: sessionLock
         locked: false
-        onSecureStateChanged: lockedFlag.setText(secure ? "1" : "")
+        onSecureStateChanged: lockedFlag.setText(secure ? String(root.crashes + 1) : "")
 
         WlSessionLockSurface {
             id: lockSurface
