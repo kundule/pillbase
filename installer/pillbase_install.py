@@ -1114,13 +1114,15 @@ def run_uninstall(args):
 
     lines = []
     for a in removals:
-        line = f"Remove {a['dest']}"
+        line = f"Move {a['dest']} out"
         if a["restored"]:
             line += f", restore your backup from {a['restored']}"
         lines.append(line)
     portage_files = [f for f in pkg.portage_config_files() if os.path.exists(f)]
     for f in portage_files:
         lines.append(f"Remove {f} (needs root)")
+    lines.append("Nothing is deleted: it all goes to a pillbase-removed folder in "
+                 f"{deploy.CONFIG_ROOT}, your own files and edits included.")
     lines.append("Installed packages are not touched.")
 
     if dry:
@@ -1142,7 +1144,7 @@ def run_uninstall(args):
     for a in deploy.uninstall(config_root=deploy.CONFIG_ROOT, apply=True):
         if a["action"] == "remove":
             tail = f" (restored {a['restored']})" if a["restored"] else ""
-            print(f"  removed: {a['dest']}{tail}")
+            print(f"  moved: {a['dest']} -> {a['kept']}{tail}")
 
     for f in portage_files:
         ok, _ = _run([_root_cmd(), "rm", "-f", f], dry)

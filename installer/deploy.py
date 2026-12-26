@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 MARKER = ".pillbase-managed"
@@ -129,13 +130,36 @@ def _is_managed(dest, is_dir=None):
     return any(_marker_for(dest, is_dir, name).is_file() for name in (MARKER, OLD_MARKER))
 
 
-def _rm(path):
-    """Remove a file, symlink or whole tree if it is there."""
-    path = Path(path)
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
-    elif path.exists() or path.is_symlink():
-        path.unlink()
+def _mark(dest, is_dir, bak):
+    """Put our marker on a dest and note in it which backup holds what was there before ("" for nothing)."""
+    marker, old = _marker_for(dest, is_dir), _marker_for(dest, is_dir, OLD_MARKER)
+    if marker.is_file():
+        return
+    if old.is_file():  # placed before the rename: what it replaced isn't known
+        marker.touch()
+    else:
+        marker.write_text(f"backup={Path(bak).name if bak else ''}\n")
+
+
+def _original(dest, is_dir):
+    """
+    The backup of what was at dest before Pillbase, or None. The marker names it. Markers from older installs are
+    empty; there the highest-numbered .bak is it, since a deploy always parks the config it replaces in the next free one.
+    """
+    dest = Path(dest)
+    try:
+        noted = re.match(r"backup=(.*)", _marker_for(dest, is_dir).read_text())
+    except OSError:
+        noted = None
+    if noted:
+        bak = dest.with_name(noted[1]) if noted[1] else None
+        return bak if bak and (bak.exists() or bak.is_symlink()) else None
+    found = []
+    for p in dest.parent.glob(dest.name + ".bak*"):
+        m = re.fullmatch(re.escape(dest.name) + r"\.bak(?:\.(\d+))?", p.name)
+        if m:
+            found.append((int(m[1] or 0), p))
+    return max(found)[1] if found else None
 
 
 def _copy(src, dest, skip=()):
@@ -284,12 +308,13 @@ def deploy(src=CONFIGS, config_root=CONFIG_ROOT, apply=False):
         })
         if not apply:
             continue
+        moved = None
         if not managed:
             # Foreign config moves aside first, so it is never lost.
-            backup(dest, apply=True)
+            moved = backup(dest, apply=True)
         # Overlay instead of wipe: user files the clone lacks (local.lua, private.lua) survive.
         _copy(src_path, dest, skip={config_root / rel for rel in keep})
-        _marker_for(dest, is_dir).touch()
+        _mark(dest, is_dir, moved)
     return actions
 
 
@@ -456,11 +481,14 @@ def neutralize(config_root=CONFIG_ROOT, apply=False, src=CONFIGS):
 
 def uninstall(config_root=CONFIG_ROOT, apply=False):
     """
-    Remove every Pillbase-managed item from ~/.config and put its pristine .bak
-    back. A dest without our marker is the user's own config, left untouched.
-    Returns the action list; nothing is removed unless apply is set.
+    Take every Pillbase-managed item out of ~/.config and put back what was there
+    before. The items hold the user's own files and edits too, so they are moved to
+    one ~/.config/pillbase-removed-<time> folder, never deleted. A dest without our
+    marker is the user's own config, left untouched. Returns the action list;
+    nothing moves unless apply is set.
     """
     config_root = Path(config_root)
+    kept = config_root / ("pillbase-removed-" + time.strftime("%Y%m%d-%H%M%S"))
     actions = []
     for name, _src_rel, dest_rel in DEPLOY_SET:
         dest = config_root / dest_rel
@@ -472,14 +500,15 @@ def uninstall(config_root=CONFIG_ROOT, apply=False):
             actions.append({"item": name, "action": "skip",
                             "reason": "not Pillbase-managed", "dest": str(dest)})
             continue
-        bak = dest.with_name(dest.name + ".bak")
-        restore = str(bak) if (bak.exists() or bak.is_symlink()) else None
+        bak = _original(dest, is_dir)
+        restore = str(bak) if bak else None
         actions.append({"item": name, "action": "remove",
-                        "dest": str(dest), "restored": restore})
+                        "dest": str(dest), "restored": restore, "kept": str(kept / dest_rel)})
         if apply:
             for marker in (_marker_for(dest, is_dir), _marker_for(dest, is_dir, OLD_MARKER)):
                 marker.unlink(missing_ok=True)
-            _rm(dest)
+            (kept / dest_rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(dest), str(kept / dest_rel))
             if restore:
                 shutil.move(str(bak), str(dest))
             else:
@@ -594,6 +623,10 @@ def _selftest():
               "uninstall restored the pristine fish from fish.bak")
         check(not (root / "kdeglobals").exists(),
               "uninstall removed a managed item with no backup")
+        kept = list(root.glob("pillbase-removed-*"))
+        check(len(kept) == 1 and (kept[0] / "hypr" / "mine.lua").read_text().startswith("-- SENTINEL")
+              and (kept[0] / "kdeglobals").is_file(),
+              "uninstall keeps the user's own files in pillbase-removed-<time>")
         check(not (root / "systemd").exists(),
               "uninstall pruned the empty systemd/user dirs it created")
 
@@ -648,6 +681,20 @@ def _selftest():
               "genuine pristine ghostty.bak left untouched")
         check(_is_managed(root / "ghostty"),
               "fresh managed ghostty deployed in place")
+        (root / "kdeglobals.bak").write_text("# not from this install\n")
+        deploy(config_root=root, apply=True)
+        plan = {a["item"]: a for a in uninstall(config_root=root, apply=False)}
+        check(plan["ghostty"]["restored"] == str(root / "ghostty.bak.1"),
+              "uninstall restores the config that was replaced, not an older .bak")
+        check(plan["kdeglobals"]["restored"] is None,
+              "a .bak this install didn't make is not restored")
+        _marker_for(root / "ghostty").unlink()
+        _marker_for(root / "ghostty", name=OLD_MARKER).touch()
+        deploy(config_root=root, apply=True)
+        uninstall(config_root=root, apply=True)
+        check((root / "ghostty" / "config").read_text().strip().endswith("FOREIGN ghostty")
+              and (root / "ghostty.bak" / "config").is_file(),
+              "an install from before the rename gets the right backup too")
 
     # 10. re-run guard (FIX #17): a full second install pass (deploy + neutralize)
     # must not reset user-owned config. Settings-written hypridle.conf and a
