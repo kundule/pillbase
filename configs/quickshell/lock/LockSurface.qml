@@ -345,7 +345,8 @@ Item {
         maskEnabled: true
         maskInverted: true
         maskSource: maskItem
-        maskThresholdMin: 0.5
+        /** The mask is a hidden item, and Qt draws no new frame for a change in one: this hair's breadth keeps the reveal moving. */
+        maskThresholdMin: 0.5 + surface.maskP * 0.001
         maskSpreadAtMin: 1.0
     }
 
