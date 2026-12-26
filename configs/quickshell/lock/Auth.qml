@@ -18,7 +18,29 @@ Item {
             return;
         auth.lastError = "";
         auth.pendingPassword = password;
-        pam.start();
+        if (pam.start())
+            deadline.restart();
+        else
+            auth.giveUp("could not check the password");
+    }
+
+    /** Ends a check that got no answer, so the field takes typing again. Aborting also drops any late answer. */
+    function giveUp(why) {
+        pam.abort();
+        auth.pendingPassword = "";
+        auth.lastError = why;
+        auth.failed();
+    }
+
+    /**
+     * A check that hangs, for instance after a suspend, would leave the field disabled for good. Counted from the last
+     * sign of life, and longer than the 30 s a fingerprint reader may wait before PAM gets to the password.
+     */
+    Timer {
+        id: deadline
+        interval: 40000
+        onTriggered: if (pam.active)
+            auth.giveUp("no answer, try again")
     }
 
     PamContext {
@@ -32,11 +54,13 @@ Item {
         }
 
         onPamMessage: {
+            deadline.restart();
             if (messageIsError && message.length > 0)
                 auth.lastError = message;
         }
 
         onCompleted: result => {
+            deadline.stop();
             auth.pendingPassword = "";
             if (result === PamResult.Success)
                 auth.succeeded();
