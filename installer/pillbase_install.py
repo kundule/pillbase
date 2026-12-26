@@ -635,7 +635,25 @@ def seed_brave_gtk(dry):
     return True, "", True
 
 
-def _seed_update_baseline(source, config_root, dry):
+def _update_remote(repo):
+    """
+    The repo this checkout came from, for the updater to follow, or "" for its default. Only one that holds
+    the installed commit on its main branch counts, so unpushed work or another project's remote never does,
+    and only an address that works without a login (or the one PILLBASE_REPO names).
+    """
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+
+    url = git("remote", "get-url", "origin").stdout.strip()
+    plain = url.startswith("https://") and "@" not in url
+    if not url or not (plain or url == os.environ.get("PILLBASE_REPO")):
+        return ""
+    if url.removesuffix("/").removesuffix(".git") == _update_engine().DEFAULT_REMOTE.removesuffix(".git"):
+        return ""
+    return url if git("merge-base", "--is-ancestor", "HEAD", "origin/main").returncode == 0 else ""
+
+
+def _seed_update_baseline(source, config_root, dry, kept=()):
     """
     Hand the in-app updater the commit just installed, so its first check counts new
     commits from here instead of treating a fresh box as already up to date. Without
@@ -644,8 +662,9 @@ def _seed_update_baseline(source, config_root, dry):
 
     Best effort: only the git-clone install path (the real curl-bash flow) has a sha
     to record, so a tarball or dev run with no checkout is simply skipped. The engine
-    itself ignores a box that already carries a manifest or that updates through
-    plain git, so calling it here is always safe. Returns (ok, detail); a failed
+    itself ignores a box that updates through plain git. On a re-install, kept names
+    the protected files deploy left alone; those keep their own merge base. Returns
+    (ok, detail); a failed
     baseline means the updater would report a stale box as current forever, so the
     caller surfaces it instead of letting it vanish.
     """
@@ -661,11 +680,13 @@ def _seed_update_baseline(source, config_root, dry):
     engine = Path(config_root) / "hypr" / "scripts" / "pillbase-update.py"
     if not head or not engine.exists():
         return True, ""
+    argv = [sys.executable, str(engine), "baseline", "--sha", head,
+            "--config-root", str(config_root), "--kept", ",".join(kept)]
+    remote = _update_remote(repo)
+    if remote:
+        argv += ["--remote", remote]
     try:
-        result = subprocess.run(
-            [sys.executable, str(engine), "baseline", "--sha", head,
-             "--config-root", str(config_root)],
-            capture_output=True, text=True)
+        result = subprocess.run(argv, capture_output=True, text=True)
     except OSError as exc:
         return False, str(exc)
     if result.returncode != 0:
@@ -960,7 +981,7 @@ def run(args):
         # k. deploy the configs and make them portable. A copytree or write
         #    that hits an OSError mid-iteration is recorded and stepped past,
         #    so a real run still finishes with a report instead of a traceback.
-        saved_edits = []
+        saved_edits, kept = [], []
         try:
             if not dry:
                 subprocess.run(["sh", str(Path(args.source) / "hypr" / "scripts" / "migrate-names.sh")])
@@ -971,6 +992,7 @@ def run(args):
                     continue
                 head = "would deploy" if dry else "deployed"
                 extra = f" (backup {action['backup']})" if action.get("backup") else ""
+                kept += action.get("preserved", [])
                 if action.get("preserved"):
                     extra += f" (kept {len(action['preserved'])} user files)"
                 print(f"  {head}: {action['item']} -> {action['dest']}{extra}")
@@ -1101,7 +1123,7 @@ def run(args):
         if keepalive_stop:
             keepalive_stop()
 
-    ok, detail = _seed_update_baseline(args.source, deploy.CONFIG_ROOT, dry)
+    ok, detail = _seed_update_baseline(args.source, deploy.CONFIG_ROOT, dry, kept)
     if not ok:
         failures.append(("Seed update baseline", detail,
                          "Open Settings > Updates once; the first apply sets it up."))

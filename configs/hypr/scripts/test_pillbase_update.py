@@ -241,6 +241,41 @@ def main():
     print("files protected later still get updates: ok")
 
     """
+    The recorded commit isn't in the clone (installed from a fork, unpushed work, a rewritten main): the
+    check still works, and the update brings every file up to date and keeps or copies the user's edits.
+    """
+    lost = "1234567890" * 4
+    ru.manifest_path().write_text(json.dumps(
+        {"syncedSha": lost, "modules": {rel: lost for rel in ru.PROTECTED}, "remote": str(origin)}))
+    my_binds = "all my own binds\n"
+    write(config / "hypr/modules/binds.lua", my_binds)
+    write(live_spaces, old)
+    write(config / "quickshell/pill/Look.qml", "my look again\n")
+    res = ru.run("check", None, config, set(), set())
+    assert res["status"] == "ok" and res["behind"] == 1 and "Couldn't tell" in res["changelog"][0], res
+    assert res["conflicts"] == ["hypr/modules/binds.lua", "hypr/modules/monitors.lua"], res["conflicts"]
+    assert json.loads(ru.manifest_path().read_text())["syncedSha"] == lost, "a check writes nothing"
+    ru.run("apply", None, config, set(), set())
+    assert (config / "hypr/modules/binds.lua").read_text() == my_binds, "an edited protected file stays"
+    assert live_spaces.read_text() == fixed, "an unedited one is updated"
+    assert (config / "quickshell/pill/Look.qml").read_text() == "code v4\n"
+    assert (ru.backup_dir() / "quickshell/pill/Look.qml").read_text() == "my look again\n"
+    res = ru.run("check", None, config, set(), set())
+    assert (res["behind"], res["changelog"], res["conflicts"]) == (0, [], []), res
+    assert json.loads(ru.manifest_path().read_text())["remote"] == str(origin), "the install's own repo is remembered"
+    print("unknown installed commit -> working update: ok")
+
+    """A re-install records the new commit, and kept files hold on to their merge base."""
+    was = json.loads(ru.manifest_path().read_text())["modules"]
+    ru.baseline(config, base_before_bump, None, {"hypr/modules/binds.lua", "hypr/hypridle.conf"})
+    m = json.loads(ru.manifest_path().read_text())
+    assert m["syncedSha"] == base_before_bump and "remote" not in m, m
+    assert m["modules"]["hypr/modules/binds.lua"] == was["hypr/modules/binds.lua"]
+    assert m["modules"]["hypr/modules/spaces.lua"] == base_before_bump
+    assert "hypr/hypridle.conf" not in m["modules"], "no base is made up for a kept file"
+    print("re-install refreshes the baseline: ok")
+
+    """
     C1: a quickshell-only symlink into a git work-tree is devmode. Without the fix
     is_devmode only inspected hypr, so an apply would write straight through the
     quickshell symlink into the real worktree.

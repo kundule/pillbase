@@ -792,6 +792,23 @@ def _selftest():
             flags.write_text('{"appTheme": false}')
             pillbase_install.seed_app_theme(False)
             check(json.loads(flags.read_text())["appTheme"] is False, "a restored app theme choice stays off")
+
+            fork, repo = home / "fork.git", home / "repo"
+
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
+            git("init", "-q", "--bare", "-b", "main", str(fork))
+            git("clone", "-q", str(fork), str(repo))
+            git("-C", str(repo), "commit", "-q", "--allow-empty", "-m", "one")
+            git("-C", str(repo), "push", "-q", "origin", "HEAD:main")
+            os.environ.pop("PILLBASE_REPO", None)
+            check(pillbase_install._update_remote(repo) == "", "a local or ssh origin isn't recorded for the updater")
+            os.environ["PILLBASE_REPO"] = str(fork)
+            check(pillbase_install._update_remote(repo) == str(fork), "the fork PILLBASE_REPO names is")
+            git("-C", str(repo), "remote", "set-url", "origin", "https://example.com/me/pillbase.git")
+            check(pillbase_install._update_remote(repo) == "https://example.com/me/pillbase.git", "an https fork is")
+            git("-C", str(repo), "commit", "-q", "--allow-empty", "-m", "unpushed")
+            check(pillbase_install._update_remote(repo) == "", "an origin without the installed commit isn't")
         finally:
             os.environ.clear()
             os.environ.update(old_env)
