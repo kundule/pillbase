@@ -21,7 +21,7 @@ while :; do
     misses=0
     while kill -0 "$pid" 2>/dev/null; do
         touch "$ref"
-        sleep 3
+        sleep 3 9>&-  # or it would keep the lock after this script is stopped, and a quick start would give up
         kill -0 "$pid" 2>/dev/null || break
         if [ "$beat" -nt "$ref" ]; then
             misses=0
@@ -38,5 +38,5 @@ while :; do
     # The pill dying at once over and over can't tell anyone itself; Hyprland's own notification can.
     if [ $(($(date +%s) - began)) -lt 10 ]; then quick=$((quick + 1)); else quick=0; fi
     [ "$name" = pill ] && [ "$quick" = 4 ] && python3 "$(dirname "$0")/update-guard.py" rescue 9>&- >/dev/null 2>&1 &
-    sleep 1
+    sleep 1 9>&-
 done
