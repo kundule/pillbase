@@ -106,8 +106,13 @@ def compare():
     return rows
 
 
+def has_upstream():
+    """False while the branch has nothing on GitHub to follow, as in a brand-new empty repo."""
+    return git("rev-parse", "-q", "--verify", "@{u}")[0]
+
+
 def unpushed():
-    ok, out = git("rev-list", "--count", "@{u}..HEAD")
+    ok, out = git("rev-list", "--count", "@{u}..HEAD" if has_upstream() else "HEAD")
     try:
         return int(out) if ok else 0
     except ValueError:
@@ -169,7 +174,9 @@ def save():
     if not ok:
         return report("error", error=err)
 
-    ok, out = git("pull", "-q", "--rebase", "--autostash", timeout=120)
+    ok, out = (True, "") if has_upstream() else git("ls-remote", "--heads", "origin")
+    if has_upstream() or not ok or out:  # an empty repo has nothing to pull yet
+        ok, out = git("pull", "-q", "--rebase", "--autostash", timeout=120)
     if not ok:
         git("rebase", "--abort")
         tail = out.splitlines()[-1] if out else ""
@@ -219,7 +226,7 @@ def save():
 
     if unpushed() == 0:
         return report("saved" if committed else "same")
-    ok, out = git("push", "-q", timeout=120)
+    ok, out = git("push", "-q", *([] if has_upstream() else ["-u", "origin", "HEAD"]), timeout=120)
     if not ok:
         tail = out.splitlines()[-1] if out else ""
         return report("unpushed", error="Saved here but couldn't push. It goes out with the next save. " + tail)

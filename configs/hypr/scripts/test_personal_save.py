@@ -102,6 +102,23 @@ def main():
     assert d["status"] == "saved" and d["unpushed"] == 0, d
     assert git("--git-dir", str(remote), "show", "main:state/pillbase/presets.json") == '{"user": [1]}'
 
+    # A brand-new repo with no commits: a refused push is kept, the next save fills the repo.
+    empty = tmp / "empty.git"
+    git("init", "-q", "--bare", "-b", "main", str(empty))
+    env.update(PILLBASE_PERSONAL=str(empty), PILLBASE_PERSONAL_DIR=str(tmp / "empty-clone"))
+    hook = empty / "hooks/pre-receive"
+    write(hook, "#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    d = run(env, "save")
+    assert d["status"] == "unpushed" and d["unpushed"] == 1, d
+    hook.unlink()
+    d = run(env, "save")
+    assert d["status"] == "saved" and d["unpushed"] == 0, d
+    assert git("--git-dir", str(empty), "show", "main:state/pillbase/presets.json") == '{"user": [1]}'
+    write(state / "presets.json", '{"user": [2]}\n')
+    d = run(env, "save")
+    assert d["status"] == "saved" and d["unpushed"] == 0, d
+
     print("personal-save: all checks passed")
 
 
