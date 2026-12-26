@@ -286,6 +286,14 @@ def merge_file(theirs, base, new):
         return result.stdout, result.returncode == 0
 
 
+def shipped_base(clone, head, rel, live):
+    """The newest commit up to head that shipped exactly this content for rel, or None when it was edited."""
+    for sha in git(clone, "log", "--format=%H", head, "--", f"configs/{rel}").split():
+        if show_at(clone, sha, rel) == live:
+            return sha
+    return None
+
+
 def module_name(rel):
     return Path(rel).stem
 
@@ -294,40 +302,46 @@ def reconcile_protected(clone, config_root, manifest, head, apply, take):
     """
     Three-way merge each protected file against its recorded base sha. Returns the
     module report rows, the conflict list, and the manifest sha updates to commit on
-    apply. A file with no recorded base is skipped here and baselined by the caller.
+    apply.
+
+    A file has no recorded base when it joined PROTECTED after the install. An
+    unedited one is then recognised by the version it was shipped as, an edited one
+    is merged from the last synced version, and a missing one is put in place.
     """
     rows = []
     conflicts = []
     sha_updates = {}
     for rel in PROTECTED:
-        base_sha = manifest.get("modules", {}).get(rel)
-        if not base_sha:
-            continue
         new = show_at(clone, head, rel)
-        base = show_at(clone, base_sha, rel)
-        if new is None or base is None:
-            continue
-        if new == base:
-            rows.append({"name": module_name(rel), "path": rel, "state": "clean"})
+        if new is None:
             continue
         live_path = config_root / rel
-        theirs = live_path.read_bytes() if live_path.exists() else base
+        live = live_path.read_bytes() if live_path.exists() else None
+        base_sha = manifest.get("modules", {}).get(rel)
+        if not base_sha and live is not None:
+            base_sha = shipped_base(clone, head, rel, live) or manifest.get("syncedSha")
+        base = show_at(clone, base_sha, rel) if base_sha else None
+        theirs = base if live is None else live
+        if new in (base, theirs):
+            sha_updates[rel] = head
+            rows.append({"name": module_name(rel), "path": rel, "state": "clean"})
+            continue
         if theirs == base:
             if apply:
                 atomic_write_bytes(live_path, new)
-                sha_updates[rel] = head
+            sha_updates[rel] = head
             rows.append({"name": module_name(rel), "path": rel, "state": "update"})
             continue
-        merged, clean = merge_file(theirs, base, new)
+        merged, clean = merge_file(theirs, base, new) if base is not None else (None, False)
         if clean:
             if apply:
                 atomic_write_bytes(live_path, merged)
-                sha_updates[rel] = head
+            sha_updates[rel] = head
             rows.append({"name": module_name(rel), "path": rel, "state": "merged"})
         elif rel in take:
             if apply:
                 atomic_write_bytes(live_path, new)
-                sha_updates[rel] = head
+            sha_updates[rel] = head
             rows.append({"name": module_name(rel), "path": rel, "state": "update"})
         else:
             rows.append({"name": module_name(rel), "path": rel, "state": "conflict"})
@@ -728,13 +742,16 @@ def run(mode, remote, config_root, take, install_ids):
         clone, config_root, manifest, head, apply, take)
     code_changed = sync_code(clone, config_root, head, apply, base)
 
+    protected_changed = any(r["state"] in ("update", "merged") for r in rows)
+    if protected_changed and not behind:
+        behind = 1  # an earlier update passed a file by, so there is still something to apply
+
     if apply:
         migrate(config_root)
         manifest.setdefault("modules", {}).update(sha_updates)
         manifest["syncedSha"] = head
         save_manifest(manifest)
 
-    protected_changed = any(r["state"] in ("update", "merged") for r in rows)
     return {
         "status": "ok", "behind": behind, "fromDate": from_date, "toDate": to_date,
         "version": version, "changelog": changelog, "codeChanged": code_changed,

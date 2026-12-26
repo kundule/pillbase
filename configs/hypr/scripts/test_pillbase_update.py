@@ -207,6 +207,40 @@ def main():
     print("edits outlive updates, the original backup stays: ok")
 
     """
+    A file that joined PROTECTED after the install has no recorded base. Unedited it takes the
+    upstream fix, edited it is merged, missing it is put back, and the base is recorded.
+    """
+    spaces = "configs/hypr/modules/spaces.lua"
+    live_spaces = config / "hypr/modules/spaces.lua"
+    old, fixed = "one\nx\nx\ntwo\n", "one\nx\nx\ntwo fixed\n"
+    write(origin / spaces, old)
+    git(origin, "add", "-A")
+    git(origin, "commit", "-qm", "add spaces")
+    ru.run("apply", str(origin), config, set(), set())
+    assert live_spaces.read_text() == old, "a new protected file is written"
+    write(origin / spaces, fixed)
+    git(origin, "commit", "-qam", "fix spaces")
+    before = json.loads(ru.manifest_path().read_text())
+    for mine, want in ((old, fixed), ("mine\nx\nx\ntwo\n", "mine\nx\nx\ntwo fixed\n"), (None, fixed)):
+        m = json.loads(json.dumps(before))
+        m["modules"].pop("hypr/modules/spaces.lua", None)
+        ru.manifest_path().write_text(json.dumps(m))
+        live_spaces.unlink() if mine is None else write(live_spaces, mine)
+        ru.run("apply", str(origin), config, set(), set())
+        assert live_spaces.read_text() == want, (mine, live_spaces.read_text())
+        assert json.loads(ru.manifest_path().read_text())["modules"]["hypr/modules/spaces.lua"]
+    # An install that earlier updates already carried past the fix is offered it, once.
+    m = json.loads(ru.manifest_path().read_text())
+    del m["modules"]["hypr/modules/spaces.lua"]
+    ru.manifest_path().write_text(json.dumps(m))
+    write(live_spaces, old)
+    assert ru.run("check", str(origin), config, set(), set())["behind"] == 1
+    ru.run("apply", str(origin), config, set(), set())
+    assert live_spaces.read_text() == fixed
+    assert ru.run("check", str(origin), config, set(), set())["behind"] == 0
+    print("files protected later still get updates: ok")
+
+    """
     C1: a quickshell-only symlink into a git work-tree is devmode. Without the fix
     is_devmode only inspected hypr, so an apply would write straight through the
     quickshell symlink into the real worktree.
