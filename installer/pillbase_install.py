@@ -391,7 +391,8 @@ def _summary_lines(info, choices, plan, args, do_pkgs):
     if choices["fish"]:
         lines.append("Set fish as your login shell.")
     if _is_update(info):
-        lines.append("Update the Pillbase config; your Settings are kept.")
+        lines.append("Update the Pillbase config; your Settings are kept, other files you edited are copied "
+                     "to ~/.local/share/pillbase-update-backup first.")
     else:
         lines.append("Back up and deploy the Pillbase config.")
     return lines
@@ -402,7 +403,8 @@ def _is_update(info):
     True when this run lands on top of an earlier Pillbase deploy, spotted by the
     managed marker on the two dirs that always deploy. That flips the messaging
     from "back up and deploy" to "update, your files are kept", since a managed
-    replace makes no backup and carries the protected user files across.
+    replace carries the protected user files across and only copies other edited
+    files aside.
     """
     existing = info["existing"]
     return any(existing.get(name, {}).get("managed") for name in ("hypr", "quickshell"))
@@ -958,6 +960,7 @@ def run(args):
         # k. deploy the configs and make them portable. A copytree or write
         #    that hits an OSError mid-iteration is recorded and stepped past,
         #    so a real run still finishes with a report instead of a traceback.
+        saved_edits = []
         try:
             if not dry:
                 subprocess.run(["sh", str(Path(args.source) / "hypr" / "scripts" / "migrate-names.sh")])
@@ -971,6 +974,11 @@ def run(args):
                 if action.get("preserved"):
                     extra += f" (kept {len(action['preserved'])} user files)"
                 print(f"  {head}: {action['item']} -> {action['dest']}{extra}")
+                if action.get("saved"):
+                    saved_edits.append(action)
+            if saved_edits:
+                notes.append(f"Copied {sum(a['saved'] for a in saved_edits)} files that this run changed to "
+                             f"{saved_edits[0]['saved_to']}, in case you had edited them.")
         except OSError as exc:
             record(False, str(exc), "Deploy configs",
                    "Check ~/.config permissions and re-run the installer.")

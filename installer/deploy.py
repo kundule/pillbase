@@ -186,6 +186,25 @@ def _copy(src, dest, skip=()):
         shutil.copy2(src, dest)
 
 
+def _save_edits(src, dest, saved, skip=()):
+    """
+    Copy every live file an overlay of src is about to change to the same path under
+    saved, so an edit to a file outside PRESERVED can be got back. Returns how many.
+    """
+    src, dest, saved = Path(src), Path(dest), Path(saved)
+    count = 0
+    for f in (sorted(src.rglob("*")) if src.is_dir() else [src]):
+        rel = f.relative_to(src)
+        live = dest / rel
+        if live in skip or any(Path(part).match(pat) for part in rel.parts for pat in COPY_IGNORE):
+            continue
+        if f.is_file() and live.is_file() and live.read_bytes() != f.read_bytes():
+            (saved / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(live, saved / rel)
+            count += 1
+    return count
+
+
 def _prune_empty(start, stop):
     """
     Walk up from a removed item's parent dropping any dir deploy created and
@@ -279,10 +298,14 @@ def deploy(src=CONFIGS, config_root=CONFIG_ROOT, apply=False):
     uninstall knows it is ours. A foreign config in the way is always backed up
     before it goes (to .bak, or the next free .bak.N when one is taken), never
     blind-removed; one of our own older copies is overlaid in place, so files
-    only the user has and the PRESERVED ones stay. Returns the action list; nothing moves unless apply is set.
+    only the user has and the PRESERVED ones stay. Other files that differ are first
+    copied to the update engine's backup folder ("saved" and "saved_to" in the action).
+    Returns the action list; nothing moves unless apply is set.
     """
     src = Path(src)
     config_root = Path(config_root)
+    data = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+    saved = data / "pillbase-update-backup" / time.strftime("%Y%m%d-%H%M%S")
     actions = []
     for name, src_rel, dest_rel in DEPLOY_SET:
         src_path = src / src_rel
@@ -313,7 +336,10 @@ def deploy(src=CONFIGS, config_root=CONFIG_ROOT, apply=False):
             # Foreign config moves aside first, so it is never lost.
             moved = backup(dest, apply=True)
         # Overlay instead of wipe: user files the clone lacks (local.lua, private.lua) survive.
-        _copy(src_path, dest, skip={config_root / rel for rel in keep})
+        skip = {config_root / rel for rel in keep}
+        if managed:
+            actions[-1].update(saved=_save_edits(src_path, dest, saved / dest_rel, skip), saved_to=str(saved))
+        _copy(src_path, dest, skip=skip)
         _mark(dest, is_dir, moved)
     return actions
 
@@ -731,6 +757,21 @@ def _selftest():
               "user config.fish survived re-deploy + neutralize, cachyos line kept")
         check((root / "hypr" / "scripts" / "lock.sh").exists(),
               "non-protected code files still refreshed on re-deploy")
+        (root / "ghostty" / "config").write_text("font-size = 20\n")
+        (root / "kdeglobals").write_text("[General]\nfont=mine\n")
+        old_data = os.environ.get("XDG_DATA_HOME")
+        os.environ["XDG_DATA_HOME"] = str(Path(tmp4) / "data")
+        acts = {a["item"]: a for a in deploy(config_root=root, apply=True)}
+        if old_data is None:
+            del os.environ["XDG_DATA_HOME"]
+        else:
+            os.environ["XDG_DATA_HOME"] = old_data
+        kept = Path(acts["ghostty"]["saved_to"])
+        check((kept / "ghostty" / "config").read_text() == "font-size = 20\n"
+              and (kept / "kdeglobals").read_text() == "[General]\nfont=mine\n",
+              "re-deploy copies edited files to the backup folder first")
+        check(acts["quickshell"]["saved"] == 0 and not (kept / "hypr").exists(),
+              "files that aren't edited, or are kept in place, get no copy")
 
     # 11. the installer around deploy(), with HOME and the state dir in the tempdir
     import pillbase_install
