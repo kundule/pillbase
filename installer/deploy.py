@@ -732,7 +732,25 @@ def _selftest():
         check((root / "hypr" / "scripts" / "lock.sh").exists(),
               "non-protected code files still refreshed on re-deploy")
 
-    # 11. drift guard: PRESERVED is a hand mirror of the update engine's PROTECTED
+    # 11. the installer around deploy(), with HOME and the state dir in the tempdir
+    import pillbase_install
+    with tempfile.TemporaryDirectory() as tmp6:
+        home = Path(tmp6)
+        old_env = dict(os.environ)
+        os.environ.update(HOME=tmp6, XDG_STATE_HOME=str(home / "state"), XDG_DATA_HOME=str(home / "data"),
+                          XDG_CONFIG_HOME=str(home / ".config"))
+        try:
+            flags = home / "state" / "pillbase" / "flags.json"
+            pillbase_install.seed_app_theme(False)
+            check(json.loads(flags.read_text())["appTheme"] is True, "a fresh install turns the app theme on")
+            flags.write_text('{"appTheme": false}')
+            pillbase_install.seed_app_theme(False)
+            check(json.loads(flags.read_text())["appTheme"] is False, "a restored app theme choice stays off")
+        finally:
+            os.environ.clear()
+            os.environ.update(old_env)
+
+    # 12. drift guard: PRESERVED is a hand mirror of the update engine's PROTECTED
     # (the engine ships standalone and can't be imported at runtime). Adding a
     # protected file to one list but not the other silently splits the two update
     # paths, so the selftest holds them byte-equal.

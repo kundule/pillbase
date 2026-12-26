@@ -478,14 +478,17 @@ def apply_lite(config_root, dry):
 
 
 def seed_app_theme(dry):
-    """Fresh boxes start with GTK apps on the palette; the first palette run at login applies it."""
+    """
+    Fresh boxes start with GTK apps on the palette; the first palette run at login applies it. A choice
+    that is already there, restored from pillbase-personal, stays.
+    """
     flags = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "pillbase" / "flags.json"
     if dry:
         print(f"  would turn on the app theme in {flags}")
         return True, ""
     try:
         data = json.loads(flags.read_text()) if flags.is_file() else {}
-        data["appTheme"] = True
+        data.setdefault("appTheme", True)
         flags.parent.mkdir(parents=True, exist_ok=True)
         flags.write_text(json.dumps(data, indent=2) + "\n")
         return True, ""
