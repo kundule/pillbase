@@ -167,7 +167,7 @@ Singleton {
     }
 
     function startSteam() {
-        Quickshell.execDetached(["steam", "-silent"]);
+        Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "steam", "-silent"]);
         retryTimer.restart();
     }
 
@@ -397,7 +397,7 @@ Singleton {
     // shut Steam down, wait for it to go, start it again in the background
     Process {
         id: restartProc
-        command: ["sh", "-c", "steam -shutdown >/dev/null 2>&1; for i in $(seq 60); do pgrep -x steam >/dev/null || break; sleep 0.5; done; setsid -f steam -silent >/dev/null 2>&1"]
+        command: ["env", "-u", "MALLOC_CONF", "sh", "-c", "steam -shutdown >/dev/null 2>&1; for i in $(seq 60); do pgrep -x steam >/dev/null || break; sleep 0.5; done; setsid -f steam -silent >/dev/null 2>&1"]
         onExited: {
             // forget the stale-login errors so the buttons read Subscribe again
             const d = {};

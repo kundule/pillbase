@@ -42,7 +42,7 @@ AppPage {
         const url = Weather.located
             ? "https://www.google.com/maps/@" + Weather.lat + "," + Weather.lon + ",12z"
             : "https://www.google.com/maps";
-        Quickshell.execDetached(["xdg-open", url]);
+        Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "xdg-open", url]);
         App.toast("Right-click your spot, click its coordinates, then paste them here");
     }
 

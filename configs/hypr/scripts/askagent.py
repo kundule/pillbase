@@ -1229,6 +1229,7 @@ def main(argv):
     if cmd not in ("run", "claude"):
         print("usage: askagent.py run | claude", file=sys.stderr)
         return 2
+    os.environ.pop("MALLOC_CONF", None)  # the shell's own (watchdog.sh), not for the apps opened from here
     # the pill stops this with a SIGTERM; leaving by an exception also ends a search that is still going
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     (run if cmd == "run" else claude)(listen())

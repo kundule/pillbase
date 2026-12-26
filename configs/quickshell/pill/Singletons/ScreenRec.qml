@@ -301,12 +301,12 @@ Singleton {
     }
 
     function openFile(path) {
-        openProc.command = ["xdg-open", path];
+        openProc.command = ["env", "-u", "MALLOC_CONF", "xdg-open", path];
         openProc.running = true;
     }
 
     function openDir() {
-        openProc.command = ["xdg-open", outDir];
+        openProc.command = ["env", "-u", "MALLOC_CONF", "xdg-open", outDir];
         openProc.running = true;
     }
 

@@ -445,13 +445,13 @@ AppPage {
                                 small: true
                                 kind: "ghost"
                                 text: "Open in Steam"
-                                onClicked: Qt.openUrlExternally("steam://url/CommunityFilePage/" + page.mId)
+                                onClicked: Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "xdg-open", "steam://url/CommunityFilePage/" + page.mId])
                             }
                             AppButton {
                                 small: true
                                 kind: "ghost"
                                 text: "Show folder"
-                                onClicked: Qt.openUrlExternally("file://" + page.mEntry.path.replace(/\/[^\/]*$/, ""))
+                                onClicked: Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "xdg-open", "file://" + page.mEntry.path.replace(/\/[^\/]*$/, "")])
                             }
                             AppButton {
                                 small: true
@@ -1517,7 +1517,7 @@ AppPage {
                             AppButton {
                                 kind: "ghost"
                                 text: "Open in Steam"
-                                onClicked: Qt.openUrlExternally("steam://url/CommunityFilePage/" + wsCard.itemId)
+                                onClicked: Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "xdg-open", "steam://url/CommunityFilePage/" + wsCard.itemId])
                             }
                             AppButton {
                                 kind: "ghost"

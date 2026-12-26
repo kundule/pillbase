@@ -683,7 +683,7 @@ AppPage {
                         small: true
                         visible: page.pkgJob.key === modelData.key && (page.pkgJob.phase === "failed" || page.pkgBusy)
                         text: "Log"
-                        onClicked: Quickshell.execDetached(["xdg-open", page.pkgJob.log || ""])
+                        onClicked: Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "xdg-open", page.pkgJob.log || ""])
                     }
                     AppButton {
                         kind: "primary"
@@ -734,7 +734,7 @@ AppPage {
                         small: true
                         visible: guardRow.mine && (page.pkgJob.phase === "failed" || page.pkgBusy)
                         text: "Log"
-                        onClicked: Quickshell.execDetached(["xdg-open", page.pkgJob.log || ""])
+                        onClicked: Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "xdg-open", page.pkgJob.log || ""])
                     }
                     AppButton {
                         kind: "primary"

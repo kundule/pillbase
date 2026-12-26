@@ -154,7 +154,7 @@ Item {
             if (ScreenRec.recording)
                 ScreenRec.stop();
         } else if (a.indexOf("cmd:") === 0 && a.length > 4)
-            Quickshell.execDetached(["sh", "-c", a.slice(4)]);
+            Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "sh", "-c", a.slice(4)]);
     }
 
     implicitWidth: outer.implicitWidth

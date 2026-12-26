@@ -144,7 +144,7 @@ Singleton {
     /** notify-send waits for the answer, an hour at most, so it runs detached; paths go in as arguments, never into the script. */
     function announce(paths) {
         const first = paths[0].substring(paths[0].lastIndexOf("/") + 1);
-        Quickshell.execDetached(["sh", "-c",
+        Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "sh", "-c",
             'a=$(timeout 1h notify-send -a Tailscale -i folder-download -A open="$3" -A folder="Show folder" "$1" "$2"); '
             + 'case "$a" in open) xdg-open "$4" ;; folder) xdg-open "$5" ;; esac',
             "sh", paths.length === 1 ? "File received" : paths.length + " files received",

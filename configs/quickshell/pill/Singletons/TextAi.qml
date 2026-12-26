@@ -243,7 +243,7 @@ Singleton {
     function launch(id) {
         const entry = DesktopEntries.applications.values.find(e => e.id === id || e.id === id + ".desktop");
         if (!entry) {
-            Quickshell.execDetached(["gtk-launch", id]);
+            Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "gtk-launch", id]);
             return;
         }
         const cmd = entry.runInTerminal ? [Quickshell.env("TERMINAL") || "ghostty", "-e"].concat(entry.command) : entry.command;

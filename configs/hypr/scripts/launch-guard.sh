@@ -15,6 +15,8 @@ name="$1" icon="$2" wd="$3"
 shift 3
 window=5
 cap=65536
+# meant for the shell alone (watchdog.sh)
+unset MALLOC_CONF
 
 tmp="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/launch-guard.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT

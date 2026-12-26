@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# the shell's own (watchdog.sh), not for the wallpaper programs started here
+unset MALLOC_CONF
 
 sh "$(dirname "$0")/migrate-names.sh" || true
 

@@ -91,7 +91,7 @@ AppPage {
                     small: true
                     visible: Dictate.setupRunning || Dictate.setupFailed
                     text: "Log"
-                    onClicked: Quickshell.execDetached(["xdg-open", Dictate.setupLog])
+                    onClicked: Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "xdg-open", Dictate.setupLog])
                 }
                 AppButton {
                     small: true

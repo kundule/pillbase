@@ -7,10 +7,15 @@ exec 9>"$run/${name}-${HYPRLAND_INSTANCE_SIGNATURE}-watchdog.lock"
 flock -n 9 || exit 0
 sh "$(dirname "$0")/migrate-names.sh" 9>&-
 
+# Quickshell allocates through jemalloc, which reads this once at its start. No huge pages (they more than doubled the
+# memory, mostly as padding), few pools, small per-thread caches, and freed memory goes back while the shell sits idle.
+# The shell's children inherit it, so whatever opens an app takes it out again.
+malloc="thp:never,narenas:2,background_thread:true,lg_tcache_max:12"
+
 quick=0
 while :; do
     began=$(date +%s)
-    qs -c "$name" 9>&- >/dev/null 2>&1 &
+    MALLOC_CONF="$malloc" qs -c "$name" 9>&- >/dev/null 2>&1 &
     pid=$!
     # A shell whose heartbeat stops twice in a row is hung (two misses ride out a suspend); kill it so it can never hold the screen.
     misses=0
