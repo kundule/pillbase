@@ -1,6 +1,12 @@
 //@ pragma UseQApplication
 //@ pragma Env QT_QPA_PLATFORMTHEME=
 //@ pragma IconTheme Papirus-Dark
+// Each window would keep a screen-sized depth and stencil buffer. Only a clip turned at an odd angle needs one, and nothing here has that.
+//@ pragma Env QSG_NO_DEPTH_BUFFER=1
+//@ pragma Env QSG_NO_STENCIL_BUFFER=1
+// The sheet small images share, 16 MB at its usual 2048.
+//@ pragma Env QSG_ATLAS_WIDTH=1024
+//@ pragma Env QSG_ATLAS_HEIGHT=1024
 
 import QtQuick
 import QtQuick.Effects
