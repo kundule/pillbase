@@ -110,9 +110,17 @@ SECRET = re.compile(r"(^|/)(\.ssh|\.gnupg|\.password-store|\.aws|\.kube|\.docker
                     r"|\.var/app/[^/]*(?:firefox|zen|chrom|brave|vivaldi|librewolf|opera|edge|thunderbird|discord|vesktop|signal|telegram)[^/]*"
                     r"|auth\.json|rclone\.conf|restic|wireguard|cookies[^/]*|\.env[^/]*|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|kdbx|p12|pfx)"
                     r"|[^/]*(password|passwd|credential|secret|token)[^/]*|[^/]*_history)(/|$)", re.I)
-# What follows a name like these in a file or a log is not for the model, nor for a web search it may write.
-VALUE = re.compile(r"""((?:pass(?:word|wd|phrase)|secret|token|api[_-]?key|private[_-]?key|auth(?:orization)?|cookie|session[_-]?id)["'\w-]*\s*[=:]\s*)"""
-                   r"""(?:bearer\s+|basic\s+)?("[^"\n]*"|'[^'\n]*'|[^\s,;]+)""", re.I)
+# What follows a name like these in a file or a log is not for the model, nor for a web search it may write. It is hidden up
+# to its closing quote, or else to the end of the line, since a passphrase has spaces. Only a tight a=b stops at the next c=d,
+# as logs write them. Left readable: sudo's PWD=/folder, "bypass", "author", "unexpected token" and a count of tokens.
+QUOTED = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')(?=[\s,;)\]}&]|\Z)"""
+VALUE = re.compile(r"""((?:(?<!by)(?<!com)pass(?:word|wd|phrase|code|(?![a-z]))|pwd(?!=/)|psk|secret|(?<!expected )token(?!s["']?\s*[=:]\s*\d{1,6}\b)"""
+                   r"""|(?:api|access|private|secret|signing|encryption)[ _-]?key|auth(?!or(?!iz)|entic)|cookie|session[ _-]?id)["'\w-]{0,60})"""
+                   rf"""(?:(=)(?:{QUOTED}|\S[^\n]*?(?=\s[\w.-]{{1,60}}=|\n|\Z))|(\s*=[ \t]*|\s*:\s*)(?:{QUOTED}|[^\s][^\n]*))""", re.I)
+LOGIN = re.compile(r"""://(?:[^\s/@:"'<>]{0,200}:(?!\d+[/?#])[^\s"'<>]{1,300}|[^\s/@:"'<>]{16,300})@""")  # ://user:password@ or ://token@
+# A private key, also one whose first or last line fell outside the text.
+KEY = re.compile(r"-----BEGIN [^-\n]*PRIVATE KEY[^-\n]*-----.*?(?:-----END [^-\n]*-----|\Z)"
+                 r"|\A(?:(?!-----BEGIN ).)*?-----END [^-\n]*PRIVATE KEY[^-\n]*-----", re.S)
 DELETES = re.compile(r"(^|[\s/;|&(])(rm|rmdir|unlink|shred|dd|truncate|wipefs|mkfs[.\w]*|fdisk|parted)(\s|$)|\s-delete\b|\bgit\s+(clean|reset)\b", re.I)
 
 
@@ -149,6 +157,12 @@ def output(cmd, timeout=15):
 def tilde(path):
     path = str(path)
     return "~" + path[len(str(HOME)):] if path == str(HOME) or path.startswith(str(HOME) + "/") else path
+
+
+def hide(text):
+    """The text without passwords, keys and logins."""
+    text = LOGIN.sub("://[hidden]@", KEY.sub("[hidden]", text))
+    return VALUE.sub(lambda m: f"{m[1]}{m[2] or m[3]}[hidden]", text)
 
 
 # --- commands -----------------------------------------------------------------------------------------------------
@@ -338,7 +352,7 @@ def search_inside(state, text, folder="", kind=""):
     if not where:
         return why
     cmd = ["rg", "--no-config", "--null", "--line-number", "--no-heading", "--with-filename", "--ignore-case", "--fixed-strings", "--no-ignore",
-           "--max-count", "3", "--max-filesize", "4M", "--max-columns", "220", "--max-columns-preview"]
+           "--max-count", "3", "--max-filesize", "4M", "--max-columns", "20000", "--max-columns-preview"]
     for j in JUNK + (() if folder else GAMES):
         cmd += ["--glob", f"!**/{j}/**"]
     for e in endings(kind):
@@ -348,8 +362,11 @@ def search_inside(state, text, folder="", kind=""):
     files = {}
     for row in rows:
         path, _, rest = row.partition("\0")
-        if rest and not SECRET.search(path):
-            files.setdefault(path, []).append(rest.strip())
+        n, _, line = rest.partition(":")
+        # a match inside what is hidden counts as none: saying so would let a password be guessed letter by letter
+        line = re.sub(r"^\s*[A-Za-z0-9+/]{40,}={0,2}\s*$", "[hidden]", hide(line))
+        if text.lower() in line.replace("[hidden]", "\0").lower() and not SECRET.search(path):
+            files.setdefault(path, []).append(f"{n}:{line.rstrip()[:220]}")
     if not files:
         return "No text file has that." + (" The search ran out of time, a folder would narrow it down." if cut else "")
     def changed(path):
@@ -388,15 +405,19 @@ def read_file(state, path):
         return "\n".join(n for n in names[:200] if not SECRET.search(n)) or "Empty folder."
     if not real.is_file():
         return "That isn't a normal file."
-    size = real.stat().st_size
+    size, reach = real.stat().st_size, 25 * RESULT_CHARS
     with open(real, "rb") as f:
-        if size > RESULT_CHARS:
-            f.seek(size - RESULT_CHARS)
-        data = f.read(RESULT_CHARS)
-    if b"\0" in data:
+        f.seek(max(0, size - reach))
+        data = f.read(reach)
+    if b"\0" in data[-RESULT_CHARS:]:
         return "That isn't a text file. open_path can show it to the user."
+    if size > reach:  # the first line lost its start, and with it perhaps the name that says the rest is a password
+        data = data.partition(b"\n")[2]
+        if not data:
+            return "That file is one very long line, which can't be read in part. open_path can show it to the user."
     say(step=f"Read {tilde(real)}")
-    return (f"(The last part of {size} bytes)\n" if size > RESULT_CHARS else "") + data.decode("utf-8", "replace")
+    text = hide(data.decode("utf-8", "replace"))  # before cutting, for the same reason
+    return f"(The last part of {size} bytes)\n{text[-RESULT_CHARS:]}" if size > RESULT_CHARS else text
 
 
 def read_log(state, service=""):
@@ -404,7 +425,7 @@ def read_log(state, service=""):
     service = service.strip()
     if service.lower() in ("", "system", "all", "kernel"):
         say(step="Read the system log")
-        return output(base + ["-p", "warning"])[1] or "No warnings or errors since the computer started."
+        return hide(output(base + ["-p", "warning"])[1]) or "No warnings or errors since the computer started."
     if not re.fullmatch(r"[\w@.:-]+", service) or service.startswith("-"):
         return "That isn't a service name."
     say(step=f"Read the log of {service}")
@@ -418,7 +439,7 @@ def read_log(state, service=""):
     if not parts:
         log = output(base + ["-i", f"--grep={re.escape(service)}"])[1]
         parts.append(f"There is no service called {unit}. Log lines that mention it:\n{log or 'none'}")
-    return "\n\n".join(parts)
+    return hide("\n\n".join(parts))
 
 
 def reading(path):
@@ -964,8 +985,7 @@ def act(state, name, args):
     if name in PRIVATE:
         state["private"] = True
     try:
-        result = DO[name](state, **{k: v if isinstance(v, int) else str(v) for k, v in (args or {}).items() if v is not None})
-        return VALUE.sub(r"\1[hidden]", result) if name in ("read_file", "read_log", "search_inside") else result
+        return DO[name](state, **{k: v if isinstance(v, int) else str(v) for k, v in (args or {}).items() if v is not None})
     except TypeError:
         return "Wrong or missing arguments."
     except (urllib.error.URLError, TimeoutError):

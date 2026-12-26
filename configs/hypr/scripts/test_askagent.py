@@ -99,6 +99,40 @@ def main():
         assert "ok.txt" in inside and "keys.txt" not in inside, "a colon in a folder name hides nothing"
         a.HOME = home
 
+    # passwords stay hidden in all the ways they are written, and ordinary text stays readable
+    for text in ("DB_PASS=hunter2", "dbpass=hunter2", "pwd: hunter2", "psk=hunter2", "aws_access_key=hunter2", "password: fake hunter2 staple",
+                 "password = fake hunter2 staple", 'password="fake hunter2"', r'"password": "a\"hunter2"', "password: 'hunter2", "password:\n  hunter2",
+                 "api key: hunter2", "token: a,hunter2", "Authorization: Bearer hunter2", "session_id=hunter2", "'password' => 'hunter2'",
+                 "postgres://u:hunter2@h/db", "postgres://u:p@hunter2@h", "redis://:hunter2@h", "https://ghp_hunter2hunter2hunter2@github.com/x",
+                 "-----BEGIN OPENSSH PRIVATE KEY-----\nhunter2\n-----END OPENSSH PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----\nhunter2",
+                 "hunter2\n-----END RSA PRIVATE KEY-----"):
+        assert "hunter2" not in a.hide(text) and "[hidden]" in a.hide(text) and a.hide(a.hide(text)) == a.hide(text), (text, a.hide(text))
+    for text in ("sudo[1]: u : TTY=pts/1 ; PWD=/home/u ; USER=root ; COMMAND=/usr/bin/pacman -Syu", "bypass: enabled", "Author: Jane Doe",
+                 "SyntaxError: Unexpected token: foo at line 5", "prompt tokens: 512, 3.1 s", "https://example.com:8080/a@b", "ssh://git@github.com/x",
+                 "pam_unix(sudo:auth): authentication failure; logname= uid=1000", "authentication: failed for u", "wpa_supplicant: key-mgmt=wpa-psk",
+                 "Dec 26 12:00:01 pc kernel: usb 1-2: device descriptor read/64, error -71", "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+                 "DB_PASS=\nHOST=example"):
+        assert a.hide(text) in (text, "DB_PASS=\nHOST=example"), (text, a.hide(text))
+    assert a.hide("level=info token=abc msg=started") == "level=info token=[hidden] msg=started"
+    assert a.hide('{"token": "abc", "user": "x"}') == '{"token": [hidden], "user": "x"}'
+
+    with tempfile.TemporaryDirectory() as d:
+        a.HOME, home = Path(d).resolve(), a.HOME
+        f = a.HOME / "app.conf"
+        read = lambda: quiet(a.act, st, "read_file", {"path": str(f)})[0]
+        inside = lambda text: quiet(a.act, st, "search_inside", {"text": text})[0]
+        f.write_text("x\n" * 500 + "password=" + "s3cret " * 1300)
+        assert "s3cret" not in read(), "the name is before the part that is shown"
+        f.write_text("password=" + "s3cret " * 40000 + "\nthe end")
+        assert "s3cret" not in read() and read().endswith("the end"), "and before the part that is read"
+        f.write_text("s3cret " * 40000)
+        assert "s3cret" not in read()
+        f.write_text("API_KEY=hidhunter2\nport=8080\n" + "y" * 300 + " needle\n" + "Ab1+" * 16 + "\n")
+        for guess in ("API_KEY=h", "hid", "API_KEY=z", "hunter", "Ab1+Ab"):
+            assert inside(guess) == "No text file has that.", guess
+        assert "port=8080" in inside("port=80") and "API_KEY=[hidden]" in inside("api_key") and "app.conf" in inside("needle")
+        a.HOME = home
+
     # what may leave the computer
     sent, opened, real_open, real_popen, real_public, real_listen = [], [], a.urllib.request.urlopen, a.subprocess.Popen, a.public, a.listen
 
