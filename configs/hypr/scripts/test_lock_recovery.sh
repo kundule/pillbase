@@ -68,7 +68,9 @@ Item {
 EOF
 cat >"$t/bin/hyprctl" <<EOF
 #!/bin/sh
-[ "\$1" = locked ] && cat "$t/compositor"
+[ "\$1" = locked ] || exit 0
+[ -e "$t/deaf" ] && { rm "$t/deaf"; exit 1; }
+cat "$t/compositor"
 exit 0
 EOF
 printf '#!/bin/sh\nexit 1\n' >"$t/bin/cava"
@@ -143,7 +145,21 @@ until_true "it gives up after three" flag_is ""
 never_locks "a crash loop"
 [ "$(cat "$t/compositor")" = true ]
 
-# and lock.sh still works from there
+# the lock died before the compositor's answer reached the flag, and Hyprland is too busy for the first question
+crash
+rm -f "$t/run/pillbase-locked"
+touch "$t/deaf"
+start
+until_true "an unconfirmed lock is taken over" locked
+[ ! -e "$t/deaf" ]
+grep -q "LOCKED mask=1$" "$t/log"
+
+# and after a crash loop lock.sh still works
+crash
+printf 4 >"$t/run/pillbase-locked"
+start
+until_true "it gives up after three" flag_is ""
+sleep 1
 date +%s%N >"$t/run/pillbase-lock-trigger"
 until_true "lock.sh locks after a crash loop" flag_is 1
 

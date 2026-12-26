@@ -112,18 +112,30 @@ ShellRoot {
         }
     }
 
-    /** The flag alone can be left over from an earlier login, so Hyprland has the last word on whether the session is still locked. */
+    /**
+     * Hyprland has the last word on whether the session is still locked: the flag can be left over from an earlier login, or
+     * still be empty when a lock died before it was confirmed. No clear answer is asked for again.
+     */
     Process {
         id: stillLocked
         command: ["timeout", "3", "hyprctl", "locked"]
         stdout: StdioCollector {
             onStreamFinished: {
-                if (this.text.trim() === "true")
+                const answer = this.text.trim();
+                if (answer === "true")
                     root.relock();
+                else if (answer !== "false")
+                    askAgain.restart();
                 else if (!sessionLock.secure)
                     lockedFlag.setText("");
             }
         }
+    }
+    Timer {
+        id: askAgain
+        interval: 2000
+        onTriggered: if (!sessionLock.locked)
+            stillLocked.running = true
     }
 
     /** Hyprland leaves the lock surface's frame callback unanswered (hyprwm/Hyprland#16105), so forced repaints run before an animation starts, never during it. */
@@ -165,8 +177,8 @@ ShellRoot {
             root.doLock()
     }
     /**
-     * lock.sh reads this to confirm the compositor really locked; empty means unlocked. Still set at startup, it means the
-     * last lock died while locked. After three of those in a row the next one waits for lock.sh, rather than crash for ever.
+     * lock.sh reads this to confirm the compositor really locked; empty means unlocked. Still set at startup, it says how
+     * many locks in a row died while locked. After three the next one waits for lock.sh, rather than crash for ever.
      */
     FileView {
         id: lockedFlag
@@ -174,7 +186,11 @@ ShellRoot {
         printErrors: false
         blockWrites: true
         property bool checked: false
-        onLoadFailed: checked = true
+        onLoadFailed: {
+            if (!checked)
+                stillLocked.running = true;
+            checked = true;
+        }
         onLoaded: {
             if (checked)
                 return;
@@ -183,7 +199,7 @@ ShellRoot {
             if (root.crashes > 3) {
                 root.crashes = 0;
                 setText("");
-            } else if (text().length > 0) {
+            } else {
                 stillLocked.running = true;
             }
         }
