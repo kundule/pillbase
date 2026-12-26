@@ -164,7 +164,8 @@ Singleton {
 
     Process {
         id: listProc
-        command: ["cliphist", "list"]
+        /** The default of 100 characters is also all a search would see. */
+        command: ["cliphist", "-preview-width", "5000", "list"]
         stdout: StdioCollector { id: collected }
         onExited: (exitCode) => {
             if (exitCode !== 0) {

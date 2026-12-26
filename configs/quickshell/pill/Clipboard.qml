@@ -69,6 +69,15 @@ PillSurface {
         return (from > 0 ? "…" : "") + text.slice(from, from + 90);
     }
 
+    /** What a text row says: its start, or the words around the match when that sits too far in to be seen. */
+    function textLabel(entry) {
+        const text = entry.preview;
+        const q = root.query.trim().toLowerCase();
+        const at = q.length ? text.toLowerCase().indexOf(q) : -1;
+        const from = at > 30 ? Math.max(text.lastIndexOf(" ", at - 8) + 1, at - 24) : 0;
+        return (from > 0 ? "…" : "") + text.slice(from, from + 200);
+    }
+
     /** Rows sit on one grid: a text row is one unit, an image row two, so the viewport always ends on a row edge. */
     readonly property real rowGap: 2 * s
     readonly property real unit: 28 * s
@@ -311,7 +320,7 @@ PillSurface {
                     anchors.leftMargin: thumbTile.visible ? Theme.sp.m * root.s : 0
                     anchors.right: sizeTag.left
                     anchors.rightMargin: 8 * root.s
-                    text: row.entry === undefined ? "" : (row.entry.isImage ? root.imageLabel(row.entry) : row.entry.preview)
+                    text: row.entry === undefined ? "" : (row.entry.isImage ? root.imageLabel(row.entry) : root.textLabel(row.entry))
                     color: row.entry !== undefined && row.entry.isImage
                         ? (row.selected ? Theme.subtle : Theme.textFaint)
                         : (row.selected ? Theme.cream : Theme.subtle)
