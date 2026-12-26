@@ -47,5 +47,6 @@ Face {
         barWindow: face.host.barWindow
         live: face.live
         awake: face.live || face.opacity > 0.01
+        onScreen: face.host.onScreen && awake
     }
 }

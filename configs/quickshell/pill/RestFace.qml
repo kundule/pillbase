@@ -51,6 +51,7 @@ Face {
         screenName: face.host.screenName
         barWindow: face.host.barWindow
         live: face.live
+        onScreen: face.host.onScreen
     }
 
     DictateBars {

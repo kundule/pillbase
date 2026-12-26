@@ -576,6 +576,7 @@ ShellRoot {
                     monitor: overlay.hyprMon
                     barWindow: overlay
                     surface: overlay.surface
+                    onScreen: !overlay.pillHidden
                     forcePinned: root.peekMon === overlay.modelData.name
 
                     opacity: overlay.pillHidden ? 0 : pill.swipeFade

@@ -86,6 +86,7 @@ Item {
             live: root.interactive && restFace.live
             actions: false
             awake: restFace.opacity > 0.01
+            onScreen: awake
         }
     }
 
@@ -104,6 +105,7 @@ Item {
             live: root.interactive && hoverFace.live
             actions: false
             awake: hoverFace.opacity > 0.01
+            onScreen: awake
         }
     }
 }
