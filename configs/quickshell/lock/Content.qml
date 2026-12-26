@@ -126,7 +126,7 @@ FocusScope {
         x: parent.width * 0.055
         y: parent.height * 0.065
         text: content.dateText
-        color: Theme.cream
+        color: Theme.deskCream
         opacity: 0.85
         font.family: Theme.font
         font.weight: 600
@@ -158,7 +158,7 @@ FocusScope {
         visible: content.isMain && !Flags.lockSeconds
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.24
-        color: Theme.bright
+        color: Theme.deskBright
         font.family: "Zen Kaku Gothic New"
         font.weight: 500
         font.pixelSize: 130 * content.s
@@ -199,7 +199,7 @@ FocusScope {
                 width: text === ":" ? implicitWidth : clockCells.digitW
                 horizontalAlignment: Text.AlignHCenter
                 text: content.clockString.charAt(index)
-                color: Theme.bright
+                color: Theme.deskBright
                 font: clockText.font
             }
         }
@@ -219,7 +219,7 @@ FocusScope {
         anchors.left: Flags.lockSeconds ? clockCells.right : clockText.right
         anchors.leftMargin: 12 * content.s
         anchors.baseline: clockText.baseline
-        color: Theme.bright
+        color: Theme.deskBright
         opacity: 0.55
         font.family: "Zen Kaku Gothic New"
         font.weight: 600
@@ -280,7 +280,7 @@ FocusScope {
                 Text {
                     text: content.trackTitle.length > 0 ? content.trackTitle : "Unknown"
                     textFormat: Text.PlainText
-                    color: Theme.bright
+                    color: Theme.deskBright
                     font.family: Theme.font
                     font.pixelSize: 12 * content.s
                     font.weight: 600
@@ -291,7 +291,7 @@ FocusScope {
                     visible: content.metaLine.length > 0
                     text: content.metaLine
                     textFormat: Text.PlainText
-                    color: Theme.dim
+                    color: Theme.deskDim
                     font.family: Theme.font
                     font.pixelSize: 10 * content.s
                     font.weight: 500
@@ -323,7 +323,7 @@ FocusScope {
                 width: 5 * content.s
                 height: 5 * content.s
                 radius: width / 2
-                color: Theme.cream
+                color: Theme.deskCream
             }
         }
     }

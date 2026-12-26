@@ -16,9 +16,13 @@ Singleton {
 
     /** A light palette: its text is dark, while the desktop behind the lock can still be anything. */
     readonly property bool light: bright.hslLightness < 0.5
+    /** Text straight on the blurred desktop, which the lock darkens: always light, as a light palette's own text vanished there. */
+    readonly property color deskBright: light ? "#ffffff" : bright
+    readonly property color deskCream: light ? "#ececec" : cream
+    readonly property color deskDim: light ? "#c4c4c4" : dim
     /** So a light palette's field is nearly solid; a tint of its dark text vanished on a dark desktop. */
     readonly property color fieldBg: light ? Qt.rgba(1, 1, 1, 0.82) : dyn ? Qt.alpha(bright, 0.10) : Qt.rgba(1, 0.96, 0.94, 0.10)
     readonly property color fieldBorder: dyn ? Qt.alpha(cream, 0.30) : Qt.rgba(230 / 255, 214 / 255, 203 / 255, 0.30)
-    readonly property color trackBg: dyn ? Qt.alpha(cream, 0.16) : Qt.rgba(240 / 255, 224 / 255, 215 / 255, 0.16)
+    readonly property color trackBg: dyn ? Qt.alpha(deskCream, 0.16) : Qt.rgba(240 / 255, 224 / 255, 215 / 255, 0.16)
     readonly property color error:  dyn ? Dyn.primary : "#e0563b"
 }
