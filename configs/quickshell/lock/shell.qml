@@ -30,14 +30,19 @@ ShellRoot {
 
     /** Drives the pill-to-lock reveal. Kept off while the surface first mounts so the mask starts as the pill, then flipped on to grow it open; flipped back to collapse it before the session actually unlocks. */
     property bool revealed: false
+    /** From the right password until the session is really unlocked. */
+    property bool unlocking: false
 
     Auth {
         id: pamAuth
         user: root.currentUser
-        onSucceeded: root.kickThen(1, () => {
-            root.revealed = false;
-            collapse.restart();
-        })
+        onSucceeded: {
+            root.unlocking = true;
+            root.kickThen(1, () => {
+                root.revealed = false;
+                collapse.restart();
+            });
+        }
     }
 
     Timer {
@@ -45,6 +50,7 @@ ShellRoot {
         interval: 720
         onTriggered: {
             sessionLock.locked = false;
+            root.unlocking = false;
             Cava.enabled = false;
             Pw.text = "";
         }
@@ -57,7 +63,22 @@ ShellRoot {
         onTriggered: root.revealed = true
     }
 
+    /**
+     * A lock request can come while already locked: the idle lock after Super+L, or a suspend. The reveal starts from the
+     * picture of the desktop, so it must not play again then. One that comes during an unlock takes the unlock back.
+     */
     function doLock(): void {
+        if (sessionLock.locked) {
+            if (root.unlocking) {
+                root.unlocking = false;
+                collapse.stop();
+                renderKick.stop();
+                renderKick.after = null;
+                Pw.text = "";
+                root.revealed = true;
+            }
+            return;
+        }
         Pw.text = "";
         root.revealed = false;
         sessionLock.locked = true;

@@ -28,6 +28,11 @@ Item {
         openAnim.stop();
         closeAnim.restart();
     }
+    /** A monitor that comes back while locked starts fully covered, instead of playing the reveal over its old desktop picture. */
+    Component.onCompleted: if (active) {
+        openAnim.stop();
+        maskP = 1;
+    }
 
     /**
      * The pill's real resting size on this monitor as "w h" or "w h radius", in pill units the pill's own scale (uiScale included) turns into pixels, so the hole grows from exactly its shape.
