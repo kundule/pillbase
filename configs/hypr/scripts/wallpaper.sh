@@ -274,7 +274,7 @@ lwe_args() {
               | select(.key | test("^[A-Za-z0-9_.-]+$"))
               | select(.key | test("^(wec|wcc)_|^alignment") | not)
               | "--set-property", "\(.key)=\(.value | tostring | gsub("[\n\u0000]"; " "))" ] )
-        | map(. + "\u0000") | add // ""' "$WECONF" 2>/dev/null || printf '%s\0' --fps 30
+        | map(. + "\u0000") | add // ""' 2>/dev/null || printf '%s\0' --fps 30
 }
 
 # The desired video set comes from the map, collapsed to one '*' instance when
