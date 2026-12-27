@@ -44,9 +44,120 @@ Singleton {
         return conf[key] !== undefined ? conf[key] : defaults[key];
     }
 
+    /**
+     * Wallpaper Engine is optional: its scenes, its items in the pickers and the Workshop tab show only while it is
+     * on. Until it is switched in Settings it follows the program: on when linux-wallpaperengine is installed, so a
+     * computer without it never sees any of this. wallpaper.sh and wallpaper-we.sh read the same `enabled`.
+     */
+    property bool installed: false
+    readonly property bool enabled: conf.enabled !== undefined ? conf.enabled === true : installed
+    /** The packages are Arch recipes */
+    property bool canInstall: false
+
+    function setEnabled(on) {
+        const c = copy();
+        c.enabled = on === true;
+        commit(c);
+        wallsRefresh.restart();
+    }
+
+    /** Progress of a background install or update (pillbase-pkgs.py): { key, phase, error, log } */
+    property var job: ({})
+    readonly property bool jobBusy: starting || ["downloading", "pulling", "building", "installing", "restarting"].indexOf(job.phase || "") >= 0
+    property bool starting: false
+
+    function jobText(key) {
+        if (job.key !== key || !(jobBusy || job.phase === "failed"))
+            return "";
+        return job.phase === "failed" ? "Couldn't install it: " + (job.error || "see the log")
+            : job.phase === "installing" ? "Installing, answer the password prompt"
+            : job.phase === "building" ? "Building it here, this takes a while. You can close Settings"
+            : job.phase === "restarting" ? "Starting it..." : "Downloading...";
+    }
+
+    /** Installs "engine" or "steam"; asks for the password */
+    function install(key) {
+        if (jobBusy || installProc.running)
+            return;
+        if (key === "engine" && !enabled)
+            setEnabled(true);
+        starting = true;
+        job = { key: key, phase: "downloading" };
+        installProc.key = key;
+        installProc.running = true;
+    }
+
+    Process {
+        id: installProc
+        property string key: ""
+        command: ["python3", Quickshell.env("HOME") + "/.config/hypr/scripts/pillbase-pkgs.py", "start", key]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.starting = false;
+                let r = { ok: false };
+                try {
+                    r = JSON.parse(this.text);
+                } catch (e) {}
+                if (r.ok)
+                    jobFile.reload();
+                else
+                    root.job = { key: installProc.key, phase: "failed", error: r.error || "the installer didn't start" };
+            }
+        }
+    }
+
+    FileView {
+        id: jobFile
+        path: root.stateDir + "/pillbase/pkg-update.json"
+        watchChanges: true
+        printErrors: false
+        onLoaded: {
+            if (root.starting)
+                return;
+            const was = root.job.phase || "";
+            try {
+                root.job = JSON.parse(jobFile.text());
+            } catch (e) {
+                return;
+            }
+            if (was.length > 0 && was !== "done" && root.job.phase === "done")
+                root.detect();
+        }
+        onFileChanged: reload()
+    }
+
+    function detect() {
+        detectProc.running = true;
+    }
+
+    Process {
+        id: detectProc
+        running: true
+        command: ["sh", "-c", "command -v linux-wallpaperengine >/dev/null 2>&1 && echo engine; command -v makepkg >/dev/null 2>&1 && echo arch; true"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const had = root.installed;
+                const got = this.text.split("\n");
+                root.canInstall = got.indexOf("arch") >= 0;
+                root.installed = got.indexOf("engine") >= 0;
+                if (root.installed && !had && root.job.phase === "done") {
+                    applyDelay.restart();
+                    wallsRefresh.restart();
+                }
+            }
+        }
+    }
+
+    /** The lists read the saved switch, so give it time to land */
+    Timer {
+        id: wallsRefresh
+        interval: 500
+        onTriggered: Walls.refresh()
+    }
+
     /** [{ output, path, kind }] for every monitor, kind "scene", "video" or "still". */
     property var screens: []
-    readonly property var live: screens.filter(s => s.kind !== "still")
+    readonly property var live: screens.filter(s => s.kind === "video" || (s.kind === "scene" && enabled))
     readonly property bool anyLive: live.length > 0
 
     function kindOf(path) {

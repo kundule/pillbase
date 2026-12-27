@@ -71,7 +71,8 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 - The in-app updater pulls from this repo, not upstream, and Settings > Updates has a **Get updates**
   switch to freeze an install exactly as it is.
 - The same page updates the wallpaper engine and Workshop helper: it compares your version with the
-  one on GitHub, rebuilds in the background (Settings can close) and asks for your password once to install.
+  one on GitHub, downloads or rebuilds it in the background (Settings can close) and asks for your password
+  to install.
 - Personal settings (monitor layout, pill settings, OpenRGB profiles) stay out of the public repo. Keep
   them in your own private `pillbase-personal` repo and the installer restores them for you.
 
@@ -93,8 +94,8 @@ and starts the guided installer: packages, configs (anything it replaces is back
 
 | Extra | What it does |
 |---|---|
-| Live wallpaper engine | builds and installs the patched engine (10+ minutes) |
-| Steam Workshop helper | builds and installs the Workshop helper |
+| Live wallpaper engine | off unless you pick it: the patched engine, ready-built (120 MB), or built here when that doesn't fit your system |
+| Steam Workshop helper | off unless you pick it: builds and installs the Workshop helper |
 | Spotify theming | Spicetify + pinned Comfy theme + live colours (pick Spotify and Spicetify in Optional apps) |
 | Dictation | downloads the speech models and builds Whisper (processor-only under 8 GB of RAM) |
 | Restore my settings | copies your private `pillbase-personal` repo in, if you have one |
@@ -106,15 +107,22 @@ curl -fsSL https://raw.githubusercontent.com/kundule/pillbase/main/install.sh | 
 ```
 
 ```
---quickstart  defaults, no questions (extras included on Arch)
+--quickstart  defaults, no questions
+--engine      also the live wallpaper engine and Workshop helper (Arch)
 --full        also the optional apps (OpenRGB, Steam, Spotify, Tailscale, dolphin, keepassxc, ...)
---lite        for older or low-memory PCs: no live wallpaper engine, Workshop helper or dictation,
-              AI features, window and pill blur and shadows off (Settings turns them back on)
+--lite        for older or low-memory PCs: AI features, window and pill blur and shadows off
+              (Settings turns them back on). The default under 8 GB of RAM
+--quick       the normal profile, also under 8 GB of RAM
 --sddm        also the torii SDDM login theme
 --no-extras   skip the Pillbase extras
 --no-deps     skip packages, only deploy the configs
 --dry-run     walk the whole flow and change nothing
 ```
+
+Wallpaper Engine is optional: without it nothing of it shows, and Settings > Wallpaper > Live installs it
+later or switches it off again. Anything that has to be compiled runs one job per free GB of memory, under
+a hard limit, so a small PC gets slower builds instead of a crash. The configs are in place before the
+long builds start.
 
 ## Build on it
 

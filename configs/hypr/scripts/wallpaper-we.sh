@@ -3,6 +3,7 @@
 #
 #   wallpaper-we.sh list        one TSV row per usable item:
 #                               mtime  path  title  thumb  kind  anim
+#                               (none while Wallpaper Engine is off in Settings)
 #   wallpaper-we.sh still <p>   print a still image path for an item's project.json
 #
 # Scene and web items are addressed by their project.json and rendered by
@@ -47,7 +48,18 @@ thumb_for() {
     printf '%s' "$thumb"
 }
 
+# The switch in Settings > Wallpaper > Live; until it is used, on when the engine is installed.
+enabled() {
+    local conf="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase/wallpaper-engine.json"
+    case "$(jq -r '.enabled' "$conf" 2>/dev/null)" in
+        true) return 0 ;;
+        false) return 1 ;;
+    esac
+    command -v linux-wallpaperengine >/dev/null 2>&1
+}
+
 cmd_list() {
+    enabled || return 0
     local dir meta type title prev file dep thumb anim path
     while IFS= read -r dir; do
         meta=$(jq -r '[(.type // "" | ascii_downcase), (.title // ""), (.preview // ""), (.file // ""),

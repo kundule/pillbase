@@ -362,7 +362,11 @@ sync_scenes() {
     local o pic flags key line next="" pid i
     local -a args a
     local -A flags_for=() outs_for=() want=()
+    local off=""
+    # switched off in Settings: the scene's still stays up, without the engine
+    [ "$(jq -r '.enabled' "$WECONF" 2>/dev/null)" = false ] && off=1
     for o in $(outputs | sort); do
+        [ -z "$off" ] || break
         pic=$(map_get "$o")
         [ -n "$pic" ] && [ -f "$pic" ] && is_scene "$pic" || continue
         mapfile -d '' -t args < <(lwe_args "$pic")

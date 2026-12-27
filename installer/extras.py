@@ -1,8 +1,9 @@
 """
 The parts Pillbase adds on top of upstream Ricelin, run by pillbase_install.py:
 
-- engine:   the patched linux-wallpaperengine package, built with makepkg from its own repo
-- steam:    the Workshop helper (ricelin-steam), built the same way
+- engine:   the patched linux-wallpaperengine package, ready-built from its GitHub release, or built here with
+            makepkg when that doesn't fit this system. Optional and off unless picked (--engine)
+- steam:    the Workshop helper (ricelin-steam), always built here with makepkg, optional too
 - spotify:  Spicetify with the pinned Comfy theme, whose colours wallcolors.py drives live
 - settings: your own settings from a private <you>/pillbase-personal repo, if you have one
 
@@ -17,28 +18,32 @@ import shlex
 import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
+
+import pkg
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXTRAS = REPO_ROOT / "extras"
 
-# Where the package repos live on GitHub, and where they are cloned to build.
-PKG_BASE = os.environ.get("PILLBASE_PKG_BASE", "https://github.com/kundule")
-DATA = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
-PKG_DIR = DATA / "pillbase-pkgs"
+sys.path.insert(0, str(REPO_ROOT / "configs" / "hypr" / "scripts"))
+import build_limit  # noqa: E402
 
-# (key, repo name, pacman package name)
+DATA = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+
+# (key, pacman package name); pillbase-pkgs.py knows the rest
 PACKAGES = [
-    ("engine", "pillbase-wallpaperengine", "linux-wallpaperengine-ricelin"),
-    ("steam", "pillbase-steam", "ricelin-steam"),
+    ("engine", "linux-wallpaperengine-ricelin"),
+    ("steam", "ricelin-steam"),
 ]
 
 # (key, label, description, recommended) in wizard order.
 OPTIONS = [
     ("engine", "Live wallpaper engine",
-     "Builds the patched linux-wallpaperengine for Wallpaper Engine scenes. Takes 10+ minutes", True),
+     "Shows Wallpaper Engine scenes (needs Wallpaper Engine in Steam). A 120 MB download, or a 10+ minute build "
+     "when that doesn't fit your system", False),
     ("steam", "Steam Workshop helper",
-     "Browse and subscribe to Wallpaper Engine items from the Wallpaper page (needs Steam)", True),
+     "Browse and subscribe to Wallpaper Engine items from the Wallpaper page (needs Steam and the engine). A short build", False),
     ("spotify", "Spotify theming",
      "Spicetify with the pinned Comfy theme, colours follow the wallpaper live", False),
     ("dictation", "Dictation",
@@ -55,12 +60,14 @@ def available(family):
     return [k for k, *_ in OPTIONS if family == "arch" or k not in ARCH_ONLY]
 
 
-def default_keys(family, full, lite=False):
+def default_keys(family, full, engine=False):
     """
-    Quickstart picks: everything recommended, plus Spotify theming on a Full install. Lite
-    picks none of the builds or downloads, only your own settings when you have them.
+    Quickstart picks: Spotify theming on a Full install, the wallpaper engine and Workshop helper when asked for
+    (--engine) or already installed, so running the installer again updates them, and your own settings when you
+    have them.
     """
-    keys = set() if lite else {k for k, _, _, rec in OPTIONS if rec}
+    keys = {k for k, _, _, rec in OPTIONS if rec}
+    keys |= {k for k, name in PACKAGES if engine or pkg.is_installed(name, family)} if family == "arch" else set()
     if full:
         keys.add("spotify")
     if personal_url():
@@ -71,9 +78,10 @@ def default_keys(family, full, lite=False):
 def summary_lines(keys):
     labels = {k: label for k, label, _, _ in OPTIONS}
     out = []
-    for k in ("engine", "steam"):
-        if k in keys:
-            out.append(f"Build and install the {labels[k].lower()} (makepkg).")
+    if "engine" in keys:
+        out.append(f"Install the {labels['engine'].lower()} (ready-built, or built here if that doesn't fit your system).")
+    if "steam" in keys:
+        out.append(f"Build and install the {labels['steam']} (makepkg).")
     if "spotify" in keys:
         out.append("Set up Spotify theming with Spicetify.")
     if "dictation" in keys:
@@ -83,49 +91,9 @@ def summary_lines(keys):
     return out
 
 
-def build_jobs():
-    """
-    Parallel compile jobs for a package build: one per CPU thread, but no more than one per
-    1.5 GB of RAM. The engine's C++ files take about that much each, and on a 16-thread laptop
-    with 5.5 GB a -j16 build runs out of memory and the OOM killer takes the terminal with it.
-    """
-    kb = ram_kb()
-    by_ram = max(1, kb // (1536 * 1024)) if kb else 2
-    return max(1, min(os.cpu_count() or 1, by_ram))
-
-
-def package_script(repo, pkgname):
-    """
-    Clone or update the package repo, then build and install it unless pacman already has
-    that exact version. makepkg -s pulls the build dependencies and -i installs, both
-    through sudo, so this runs as the user.
-    """
-    d = PKG_DIR / repo
-    url = f"{PKG_BASE}/{repo}.git"
-    q = shlex.quote
-    return "\n".join([
-        "set -e",
-        f"mkdir -p {q(str(PKG_DIR))}",
-        f"if [ -d {q(str(d))}/.git ]; then git -C {q(str(d))} pull --ff-only || true; "
-        f"else git clone {q(url)} {q(str(d))}; fi",
-        f"cd {q(str(d))}",
-        "want=$(makepkg --printsrcinfo | awk -F' = ' '"
-        "/^\\tpkgver = /{v=$2} /^\\tpkgrel = /{r=$2} END{print v\"-\"r}')",
-        f"have=$(pacman -Q {q(pkgname)} 2>/dev/null | awk '{{print $2}}')",
-        f"if [ -n \"$want\" ] && [ \"$want\" = \"$have\" ]; then "
-        f"echo '  {pkgname} '\"$have\"' is already installed'; exit 0; fi",
-        f"export MAKEFLAGS=-j{build_jobs()} CMAKE_BUILD_PARALLEL_LEVEL={build_jobs()}",
-        "makepkg -si --noconfirm --needed",
-    ])
-
-
 def ram_kb():
     """This machine's memory, 0 when it can't be read."""
-    try:
-        with open("/proc/meminfo") as f:
-            return next(int(l.split()[1]) for l in f if l.startswith("MemTotal:"))
-    except (OSError, StopIteration, ValueError):
-        return 0
+    return build_limit.meminfo().get("MemTotal", 0)
 
 
 def low_spec():
@@ -147,13 +115,15 @@ def dictation_setup(config_root, shell, record, notes, dry):
                      + ": turn it on in Settings > Dictation, then hold Right Alt and talk.")
 
 
-def install_packages(keys, shell, record):
-    for key, repo, pkgname in PACKAGES:
+def install_packages(keys, config_root, root, shell, record):
+    """The engine and Workshop helper, by the deployed pillbase-pkgs.py that also updates them later."""
+    script = Path(config_root) / "hypr" / "scripts" / "pillbase-pkgs.py"
+    q = shlex.quote
+    for key, pkgname in PACKAGES:
         if key not in keys:
             continue
-        ok, detail = shell(package_script(repo, pkgname))
-        record(ok, detail, f"Build {pkgname}",
-               f"cd {PKG_DIR / repo} && makepkg -si (clone {PKG_BASE}/{repo} first if it is missing).")
+        ok, detail = shell(f"PILLBASE_ROOT={q(root)} {q(sys.executable)} {q(str(script))} install {key}")
+        record(ok, detail, f"Install {pkgname}", f"Run: python3 {script} install {key}")
 
 
 _personal_cache = []

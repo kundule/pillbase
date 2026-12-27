@@ -78,8 +78,11 @@ def outside(args):
            "--ro-bind", REPO, "/run/pillbase", "--bind", out, "/run/out", "--perms", "0700", "--dir", RUN]
     for node in nodes:
         cmd += ["--dev-bind", node, node]
+    for own in ("/usr/bin/linux-wallpaperengine", "/usr/bin/ricelin-steam"):  # optional, so every computer starts without them
+        if os.path.exists(own):
+            cmd += ["--ro-bind", "/dev/null", os.path.realpath(own)]
     # a seat that cannot be opened: Hyprland must never find the real monitors
-    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC", "USER": "tester", "HOME": HOME, "XDG_RUNTIME_DIR": RUN,
+    env = {"PATH": RUN + "/bin:/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC", "USER": "tester", "HOME": HOME, "XDG_RUNTIME_DIR": RUN,
            "LIBSEAT_BACKEND": "seatd", "SEATD_SOCK": "/nonexistent", "PYTHONDONTWRITEBYTECODE": "1"}
     cmd.append("--clearenv")
     for k, v in env.items():
@@ -902,6 +905,47 @@ def settings_click(r):
     r.until(lambda: r.find(r"^Town$"), "its settings")
     time.sleep(0.25)
     r.picture("settings-click")
+
+
+@check
+def wallpaper_engine(r):
+    """Wallpaper Engine is offered but off until it is installed; its switch hides and shows the Workshop tab."""
+    state = HOME + "/.local/state/pillbase/"
+
+    def tab(name):
+        return r.find("^%s$" % name)
+    r.ipc("pill", "page", r.MON, "settings")
+    r.until(lambda: r.state()["page"], "Settings", 10)
+    r.ipc("test", "openPage", "wallpaper")
+    r.until(lambda: r.state()["page"] == "wallpaper", "the Wallpaper page")
+    r.until(lambda: tab("Live"), "its tabs")
+    need(not tab("Workshop"), "the Workshop tab shows without Wallpaper Engine")
+    r.click_on("^Live$")
+    r.until(lambda: r.find("^Not installed. Shows animated scenes"), "the offer to install it")
+    r.until(lambda: tab("Install"), "the Install button")
+    need(not r.find("^Performance$"), "scene settings show without Wallpaper Engine")
+    r.picture("engine-missing")
+
+    # what an install leaves: the program, and pillbase-pkgs.py's progress file going to done
+    r.write(state + "pkg-update.json", json.dumps({"key": "engine", "phase": "building"}))
+    r.until(lambda: tab("Installing[.]+") and r.find("^Building it here"), "the install's progress")
+    r.write(RUN + "/bin/linux-wallpaperengine", "#!/bin/sh\n")
+    os.chmod(RUN + "/bin/linux-wallpaperengine", 0o755)
+    r.write(state + "pkg-update.json", json.dumps({"key": "engine", "phase": "done"}))
+    r.until(lambda: tab("Workshop") and r.find("^Performance$"), "it to turn on once installed")
+    r.picture("engine-on")
+
+    r.click_on("^Wallpaper Engine scenes$")
+    r.until(lambda: not tab("Workshop") and not r.find("^Performance$"), "it to turn off")
+    r.until(lambda: json.load(open(state + "wallpaper-engine.json")).get("enabled") is False, "the choice to be saved")
+    r.click_on("^Wallpaper Engine scenes$")
+    r.until(lambda: tab("Workshop"), "it to turn on again")
+    r.click_on("^Workshop$")
+    r.until(lambda: r.find("^Connects this tab to Steam"), "the offer to install the Workshop helper")
+    time.sleep(0.25)
+    r.picture("engine-workshop")
+    for f in (RUN + "/bin/linux-wallpaperengine", state + "wallpaper-engine.json", state + "pkg-update.json"):
+        os.remove(f)
 
 
 @check

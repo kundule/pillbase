@@ -16,7 +16,7 @@ AppPage {
     readonly property string engine: Quickshell.env("HOME") + "/.config/hypr/scripts/pillbase-update.py"
 
     /**
-     * The packages Pillbase builds itself (wallpaper engine, Workshop helper): pillbase-pkgs.py compares the
+     * Pillbase's own packages (wallpaper engine, Workshop helper): pillbase-pkgs.py compares the
      * installed version with the PKGBUILD on GitHub and runs an update as a detached job whose progress lands
      * in pkg-update.json, so it keeps going after Settings closes.
      */
@@ -24,10 +24,11 @@ AppPage {
     property var pkgRows: []
     property var pkgJob: ({})
     property bool pkgChecking: false
-    readonly property bool pkgBusy: ["pulling", "building", "installing", "restarting"].indexOf(pkgJob.phase || "") >= 0
+    readonly property bool pkgBusy: ["downloading", "pulling", "building", "installing", "restarting"].indexOf(pkgJob.phase || "") >= 0
 
     function pkgPhaseText(phase) {
-        return phase === "pulling" ? "Downloading the recipe…"
+        return phase === "downloading" ? "Downloading…"
+            : phase === "pulling" ? "Downloading the recipe…"
             : phase === "building" ? "Building, this takes a while. You can close Settings."
             : phase === "installing" ? "Installing, answer the password prompt"
             : phase === "restarting" ? (page.pkgJob.key === "quickshell" ? "Restarting the pill…" : "Restarting the live wallpapers…")
@@ -665,7 +666,7 @@ AppPage {
     AppGroup {
         visible: Flags.updatesOn && page.pkgRows.some(r => r.installed.length > 0)
         title: "Wallpaper engine and Workshop helper"
-        hint: "Built on this computer from their own repos, so they update here, not with the rest"
+        hint: "They come from their own repos, so they update here, not with the rest"
 
         Repeater {
             model: page.pkgRows.filter(r => r.installed.length > 0)

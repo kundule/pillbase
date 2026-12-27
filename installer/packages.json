@@ -16,6 +16,11 @@
       "note": "repo hyprland 0.55+ ships the native lua config the rice uses (require/hyprland.lua), so the stable binary is enough and no AUR build is needed",
       "repo": { "gentoo": "overlay:hyproverlay", "fedora": "copr:sdegler/hyprland" }, "fallback": null },
 
+    { "id": "xdg-desktop-portal-hyprland", "group": "core", "required": true, "desc": "Lets apps share the screen and take screenshots on Hyprland", "aur": false,
+      "names": { "arch": "xdg-desktop-portal-hyprland", "debian": "xdg-desktop-portal-hyprland", "fedora": "xdg-desktop-portal-hyprland", "suse": "xdg-desktop-portal-hyprland", "gentoo": "gui-libs/xdg-desktop-portal-hyprland" },
+      "note": "without it screen sharing in browsers, OBS and Discord does nothing: the gtk portal has no screencast part",
+      "repo": { "gentoo": "overlay:hyproverlay", "fedora": "copr:sdegler/hyprland" }, "fallback": null },
+
     { "id": "quickshell", "group": "core", "required": true, "desc": "The QtQuick shell that draws the pill", "aur": false,
       "names": { "arch": "quickshell", "debian": "quickshell", "fedora": "quickshell", "suse": "quickshell", "gentoo": "gui-apps/quickshell" },
       "note": "not in the official Fedora repos (only the errornointernet COPR) and on debian only in testing/sid; Ubuntu-likes get the avengemedia PPA, plain Debian stays on the archive name",

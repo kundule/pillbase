@@ -46,12 +46,9 @@ WORDS_URL="https://raw.githubusercontent.com/first20hours/google-10000-english/m
 CPU_ONLY=0
 for a in "$@"; do [ "$a" = "--cpu-only" ] && CPU_ONLY=1; done
 
-# Compile jobs: one per CPU thread, but at most one per 1.5 GB of RAM, so a
-# small laptop doesn't run out of memory building the Vulkan shaders.
-mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
-JOBS=$(( mem_kb / 1572864 ))
-[ "$JOBS" -ge 1 ] || JOBS=1
-[ "$JOBS" -le "$(nproc)" ] || JOBS=$(nproc)
+# Compiles run under this: as many jobs as fit in the free memory, and a cap on
+# all of them together, so a small laptop doesn't run out building the shaders.
+LIMIT="$(cd "$(dirname "$0")/.." && pwd)/build_limit.py"
 
 say() { printf '  · %s\n' "$*"; }
 warn() { printf '  ! %s\n' "$*" >&2; }
@@ -62,6 +59,25 @@ for c in python3 curl tar; do
 done
 
 mkdir -p "$DIR/models"
+
+# room for <GB> more on the disk, or stop before a download that can't finish
+room() {
+    free=$(df -Pk "$DIR" | awk 'NR == 2 {print int($4 / 1048576)}')
+    [ "${free:-99}" -ge "$1" ] || die "$2 needs about $1 GB of free disk space, and there is $free GB"
+}
+
+# download <url> <file>: picks up where an interrupted one stopped. The file only
+# gets its name once it is complete. 33 is a server that can't resume: start over.
+download() {
+    rc=0
+    curl -fL --retry 3 -C - --progress-bar -o "$2.part" "$1" || rc=$?
+    case $rc in
+        0) ;;
+        33|22) rm -f "$2.part"; curl -fL --retry 3 --progress-bar -o "$2.part" "$1" || return ;;
+        *) return "$rc" ;;
+    esac
+    mv "$2.part" "$2"
+}
 
 # ── 1. Python environment ──
 if [ -x "$DIR/venv/bin/python" ] && "$DIR/venv/bin/python" -c "import sherpa_onnx, numpy, dbus_fast" 2>/dev/null; then
@@ -77,10 +93,19 @@ if [ -f "$DIR/models/$MODEL/encoder.int8.onnx" ]; then
     say "Parakeet model already downloaded"
 else
     say "Downloading the Parakeet model (~630 MB)"
+    room 2 "The Parakeet model"
     tmp="$DIR/models/.download.tar.bz2"
-    curl -fL --progress-bar -o "$tmp" "$MODEL_URL"
-    tar xjf "$tmp" -C "$DIR/models"
-    rm -f "$tmp"
+    [ -f "$tmp" ] || download "$MODEL_URL" "$tmp"
+    # unpacked beside its final place, so an interrupted unpack never looks finished
+    rm -rf "$DIR/models/.unpack"
+    mkdir "$DIR/models/.unpack"
+    if ! tar xjf "$tmp" -C "$DIR/models/.unpack"; then
+        rm -rf "$tmp" "$DIR/models/.unpack"
+        die "The Parakeet download was damaged. Run the setup again to fetch it once more"
+    fi
+    rm -rf "${DIR:?}/models/$MODEL"
+    mv "$DIR/models/.unpack/$MODEL" "$DIR/models/$MODEL"
+    rm -rf "$DIR/models/.unpack" "$tmp"
 fi
 
 # ── 3. Whisper (GPU) ──
@@ -120,7 +145,7 @@ elif whisper_deps; then
         -DCMAKE_PREFIX_PATH="$B/prefix" -DCMAKE_CXX_FLAGS="-I$B/prefix/include" \
         -DVulkan_INCLUDE_DIR="$B/Vulkan-Headers/include" -DVulkan_LIBRARY="$libvk" \
         -DVulkan_GLSLC_EXECUTABLE="$(command -v glslc)" >/dev/null
-    if cmake --build "$B/whisper.cpp/build" --target whisper-server -j "$JOBS" >"$B/build.log" 2>&1; then
+    if python3 "$LIMIT" run cmake --build "$B/whisper.cpp/build" --target whisper-server >"$B/build.log" 2>&1; then
         mkdir -p "$DIR/whisper"
         install -m755 "$B/whisper.cpp/build/bin/whisper-server" "$DIR/whisper/whisper-server"
         rm -rf "$B"
@@ -134,8 +159,8 @@ if [ -x "$DIR/whisper/whisper-server" ]; then
         say "Whisper model already downloaded"
     else
         say "Downloading the Whisper model (~1.1 GB)"
-        curl -fL --progress-bar -o "$DIR/models/.$WHISPER_MODEL" "$WHISPER_MODEL_URL"
-        mv "$DIR/models/.$WHISPER_MODEL" "$DIR/models/$WHISPER_MODEL"
+        room 2 "The Whisper model"
+        download "$WHISPER_MODEL_URL" "$DIR/models/$WHISPER_MODEL"
     fi
     # Left alone if it exists, so a model you linked yourself is kept.
     if [ -e "$DIR/models/$WHISPER_LINK" ]; then

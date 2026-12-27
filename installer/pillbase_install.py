@@ -25,6 +25,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -73,6 +74,15 @@ def _shell(cmd, dry):
     if result.returncode != 0:
         return False, f"exit {result.returncode}: {cmd}"
     return True, ""
+
+
+def _limited(cmd, dry):
+    """A shell step that compiles something, under the memory limits in build_limit.py."""
+    if dry:
+        print(f"  would run, within the free memory: {cmd}")
+        return True, ""
+    ok, detail = _shell(extras.build_limit.shell_line(cmd), dry)
+    return ok, "" if ok else detail.split(":", 1)[0] + ": " + cmd
 
 
 def _compositor():
@@ -137,10 +147,22 @@ def detect():
     }
 
 
+def _ram_text():
+    return f"{extras.ram_kb() / 1048576:.1f} GB"
+
+
+def _auto_lite(args, info):
+    """
+    Lite unless another profile was asked for, on a first install with under 8 GB of memory. An update never
+    changes how an install looks.
+    """
+    return not (args.full or args.quick) and not _is_update(info) and extras.low_spec()
+
+
 def _default_choices(args, info, manifest):
     """The non-interactive choices for --quickstart and the no-terminal fallback."""
     full_ids = {p["id"] for p in manifest["packages"] if p.get("group") == "full"}
-    profile = "full" if args.full else "lite" if args.lite else "quick"
+    profile = "full" if args.full else "lite" if args.lite or _auto_lite(args, info) else "quick"
     return {
         "profile": profile,
         "aur_choice": info["aur_helper"] or "yay",
@@ -152,7 +174,7 @@ def _default_choices(args, info, manifest):
         "root_cmd": info["root_cmd"],
         "overlays": True,
         "services": True,
-        "extras": set() if args.no_extras else extras.default_keys(info["family"], args.full, profile == "lite"),
+        "extras": set() if args.no_extras else extras.default_keys(info["family"], args.full, args.engine),
     }
 
 
@@ -163,12 +185,15 @@ def _wizard(args, info, manifest):
     """
     family = info["family"]
 
+    low = _auto_lite(args, info)
+    if low:
+        tui.info([f"This PC has {_ram_text()} of memory, so Lite is picked below. Any other choice works too."])
     pidx = tui.select_one("Install profile", [
-        ("Quick", "Core rice, sensible defaults, no questions", True),
-        ("Lite", "For older or low-memory PCs: no live wallpapers; AI features, blur and shadows off", False),
+        ("Quick", "Core rice, sensible defaults, no questions", not low),
+        ("Lite", "For older or low-memory PCs: AI features, blur and shadows off", low),
         ("Full", "Everything, plus the daily apps", False),
         ("Custom", "Walk every choice yourself", False),
-    ], default=2 if args.full else 1 if args.lite else 0)
+    ], default=2 if args.full else 1 if args.lite or low else 0)
     profile = ("quick", "lite", "full", "custom")[pidx]
 
     aur_choice = "yay"
@@ -235,7 +260,7 @@ def _wizard(args, info, manifest):
     if not args.no_extras:
         avail = extras.available(family)
         rows = [o for o in extras.OPTIONS if o[0] in avail]
-        default = extras.default_keys(family, profile == "full", profile == "lite")
+        default = extras.default_keys(family, profile == "full", args.engine)
         chosen = tui.select_many("Pillbase extras", [(label, desc, rec) for _, label, desc, rec in rows],
                                  preselect=[i for i, o in enumerate(rows) if o[0] in default])
         extra_keys = {rows[i][0] for i in chosen}
@@ -385,6 +410,8 @@ def _summary_lines(info, choices, plan, args, do_pkgs):
         lines.append("Install Brave and set it to follow your wallpaper colors.")
     lines.extend(extras.summary_lines(choices.get("extras", set())))
     if choices["profile"] == "lite":
+        if _auto_lite(args, info) and not args.lite:
+            lines.append(f"Use the Lite profile, because this PC has {_ram_text()} of memory (--quick picks the normal one).")
         lines.append("Lite: turn off window and pill blur and shadows (Settings > Windows and Pill turn them back on).")
     if _ai_off(info, choices):
         lines.append("Leave the AI features off on this low-spec machine (Settings > AI turns them on).")
@@ -823,6 +850,11 @@ def run(args):
         if not ok:
             failures.append((step, detail, hint))
 
+    # the AUR helper's builds read these: as many jobs as the free memory allows
+    build_conf = tempfile.TemporaryDirectory(prefix="pillbase-build-")
+    limit = extras.build_limit
+    os.environ.update(limit.build_env(limit.jobs(), limit.small(), build_conf.name))
+
     needs_sudo = (do_pkgs or choices["sddm"] or choices.get("grub")
                   or choices["fish"] or choices["brave"] or choices["extras"]) and not dry
     keepalive_stop = sudo_keepalive() if needs_sudo else None
@@ -903,7 +935,9 @@ def run(args):
             #    per package beats a doubled failure label.
             for fid, handler, pkgdict in plan["fallbacks"]:
                 for step in fallbacks.steps_for(handler, pkgdict, family):
-                    if "run" in step:
+                    if step.get("compiles"):
+                        ok, detail = _limited(step["shell"], dry)
+                    elif "run" in step:
                         ok, detail = _run(step["run"], dry)
                     else:
                         ok, detail = _shell(step["shell"], dry)
@@ -952,9 +986,6 @@ def run(args):
                     record(ok, detail, f"Enable {name}", f"Enable {name} with rc-update yourself.")
             else:
                 notes.extend(_service_note(info["init"]))
-
-        # h2. this fork's own packages, built from their repos once the rest is in.
-        extras.install_packages(choices["extras"], lambda cmd: _shell(cmd, dry), record)
 
         # i. bridge the wallpaper binary onto swww when the rice's awww name is
         #    missing, so the background sets on every family, not just CachyOS.
@@ -1071,7 +1102,8 @@ def run(args):
             record(ok, detail, "Seed update baseline",
                    "Open Settings > Updates once; the first apply sets it up.")
 
-        # l3. the extras that need the deployed configs, with their large downloads.
+        # l3. the extras that need the deployed configs, with their large downloads and builds.
+        extras.install_packages(choices["extras"], deploy.CONFIG_ROOT, distro.ROOT, lambda cmd: _shell(cmd, dry), record)
         if "spotify" in choices["extras"]:
             extras.spotify_theming(deploy.CONFIG_ROOT, lambda argv: _run(argv, dry),
                                    lambda cmd: _shell(cmd, dry), distro.ROOT, record, notes, dry)
@@ -1139,6 +1171,7 @@ def run(args):
                 notes.append("Brave already has a profile, so switch it yourself: "
                              "brave://settings/appearance, Use GTK, colors Same as Linux.")
     finally:
+        build_conf.cleanup()
         if keepalive_stop:
             keepalive_stop()
 
@@ -1234,9 +1267,13 @@ def main():
                         help="The repo configs directory to deploy from")
     parser.add_argument("--full", action="store_true",
                         help="Preselect the Full profile")
+    parser.add_argument("--quick", action="store_true",
+                        help="Preselect the Quick profile, also on a PC with under 8 GB of memory, which otherwise gets Lite")
     parser.add_argument("--lite", action="store_true",
-                        help="Preselect the Lite profile for older or low-memory PCs (no live wallpapers or "
-                             "dictation, AI features, blur and shadows off)")
+                        help="Preselect the Lite profile for older or low-memory PCs (AI features, "
+                             "blur and shadows off); the default under 8 GB of memory")
+    parser.add_argument("--engine", action="store_true",
+                        help="Preselect the live wallpaper engine and the Workshop helper (Arch only)")
     parser.add_argument("--sddm", action="store_true",
                         help="Preselect the torii SDDM login theme")
     parser.add_argument("--brave", action="store_true",
@@ -1251,8 +1288,8 @@ def main():
     parser.add_argument("--uninstall", action="store_true",
                         help="Remove the deployed configs and restore the backups")
     args = parser.parse_args()
-    if args.lite and args.full:
-        parser.error("--lite and --full pick different profiles, use one")
+    if args.lite + args.full + args.quick > 1:
+        parser.error("--quick, --lite and --full pick different profiles, use one")
     try:
         if args.uninstall:
             return run_uninstall(args)

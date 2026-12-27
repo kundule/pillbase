@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Io
 
 /**
- * Steam Workshop for Wallpaper Engine through the ricelin-steam helper (~/Ricelin/pkgs/ricelin-steam): one
+ * Steam Workshop for Wallpaper Engine through the ricelin-steam helper (github.com/kundule/pillbase-steam): one
  * `ricelin-steam session` runs while the Workshop tab is open (hold/release) and until its downloads finish, so
  * Steam shows "Playing Wallpaper Engine" only then. Downloads land in the normal workshop folder, which
  * wallpaper-we.sh already scans: a finished one refreshes Walls so it appears in Pick.
@@ -439,15 +439,29 @@ Singleton {
         onTriggered: Walls.refresh()
     }
 
-    /** Whether the helper is installed: a missing binary makes the tab say how to get it */
+    /** Looks again after WallEngine installed the helper; an open tab then connects */
+    Connections {
+        target: WallEngine
+        enabled: root.state === "missing"
+        function onJobChanged() {
+            if (WallEngine.job.phase === "done")
+                findProc.running = true;
+        }
+    }
+
+    /** Whether the helper is installed: a missing binary makes the tab offer it */
     Process {
+        id: findProc
         running: true
         command: ["sh", "-c", "command -v ricelin-steam >/dev/null 2>&1"]
         onExited: (code) => {
             if (code !== 0)
                 root.state = "missing";
-            else if (root.state === "missing")
+            else if (root.state === "missing") {
                 root.state = "idle";
+                if (root.holders > 0)
+                    root.ensure();
+            }
         }
     }
 

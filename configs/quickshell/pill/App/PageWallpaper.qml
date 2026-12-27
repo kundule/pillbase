@@ -16,7 +16,26 @@ import "app.js" as App
 AppPage {
     id: page
     pageId: "wallpaper"
-    tabs: ["Pick", "Cycling", "Live", "Workshop"]
+    /** Everything of Wallpaper Engine's shows only while its switch in the Live tab is on */
+    tabs: ["Pick", "Cycling", "Live"].concat(WallEngine.enabled ? ["Workshop"] : [])
+    onTabsChanged: if (tabs.indexOf(currentTab) < 0) currentTab = "Live"
+
+    /** With Wallpaper Engine off, a search for one of its settings lands on the switch that brings them back */
+    function reveal(key) {
+        const row = rowMap[key];
+        if (!row)
+            return false;
+        const g = row.group;
+        if (!WallEngine.enabled && g && (g.tab === "Workshop" || g === perfGroup))
+            return key !== "livewall.engine" && reveal("livewall.engine");
+        if (g && g.tab.length > 0 && g.tab !== currentTab)
+            currentTab = g.tab;
+        if (g && row.advanced && !g.showMore)
+            g.expandNow();
+        if (App.shell)
+            App.shell.scrollToItem(row.visible || !g ? row : g, row.visible);
+        return true;
+    }
 
     /**
      * Pick tab's Manage panel: the entry being managed, its Workshop id (Workshop items only), whether Steam has it
@@ -609,6 +628,49 @@ AppPage {
 
     AppGroup {
         tab: "Live"
+        title: "Wallpaper Engine"
+
+        AppRow {
+            readonly property string progress: WallEngine.jobText("engine")
+            label: "Wallpaper Engine scenes"
+            sub: !WallEngine.installed && progress.length > 0 ? progress
+                : WallEngine.installed ? "Animated scenes and the Steam Workshop, with Wallpaper Engine from Steam"
+                : WallEngine.canInstall ? "Not installed. Shows animated scenes; needs Wallpaper Engine in Steam. About 120 MB to download"
+                : "Not installed. Pillbase can only install it on Arch"
+            key: "livewall.engine"
+            clickable: WallEngine.installed
+            onClicked: if (WallEngine.installed) WallEngine.setEnabled(!WallEngine.enabled)
+
+            Row {
+                spacing: 8 * page.s
+
+                AppButton {
+                    small: true
+                    visible: !WallEngine.installed && WallEngine.job.key === "engine" && (WallEngine.job.log || "").length > 0
+                        && (WallEngine.jobBusy || WallEngine.job.phase === "failed")
+                    text: "Log"
+                    onClicked: Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "xdg-open", WallEngine.job.log])
+                }
+                AppButton {
+                    small: true
+                    kind: "primary"
+                    visible: !WallEngine.installed && WallEngine.canInstall
+                    enabled: !WallEngine.jobBusy
+                    text: WallEngine.jobBusy && WallEngine.job.key === "engine" ? "Installing..."
+                        : WallEngine.job.key === "engine" && WallEngine.job.phase === "failed" ? "Try again" : "Install"
+                    onClicked: WallEngine.install("engine")
+                }
+                AppToggle {
+                    visible: WallEngine.installed || (WallEngine.enabled && !WallEngine.canInstall)
+                    checked: WallEngine.enabled
+                    onToggled: (on) => WallEngine.setEnabled(on)
+                }
+            }
+        }
+    }
+
+    AppGroup {
+        tab: "Live"
         title: "Sound"
 
         AppRow {
@@ -650,7 +712,9 @@ AppPage {
     }
 
     AppGroup {
+        id: perfGroup
         tab: "Live"
+        visible: page.currentTab === "Live" && WallEngine.enabled
         title: "Performance"
         hint: "Scenes only"
 
@@ -725,7 +789,7 @@ AppPage {
             topPadding: 6 * page.s
             bottomPadding: 6 * page.s
             wrapMode: Text.Wrap
-            text: "No live wallpaper is showing. Pick a Wallpaper Engine scene or a video in the Pick tab or the wallpaper strip (Super + C), and its options appear here."
+            text: "No live wallpaper is showing. Pick a " + (WallEngine.enabled ? "Wallpaper Engine scene or a " : "") + "video in the Pick tab or the wallpaper strip (Super + C), and its options appear here."
             color: Theme.textFaint
             font.family: Theme.font
             font.pixelSize: 12.5 * page.s
@@ -1129,18 +1193,32 @@ AppPage {
             : Workshop.state === "error" ? "Steam is not available" : ""
 
         Text {
-            visible: Workshop.state === "missing" || Workshop.state === "error"
+            visible: Workshop.state === "error"
             x: 12 * page.s
             width: parent.width - 24 * page.s
             topPadding: 6 * page.s
             bottomPadding: 6 * page.s
             wrapMode: Text.Wrap
-            text: Workshop.state === "missing"
-                ? "The Workshop needs the ricelin-steam helper. Build it from ~/Ricelin/pkgs/ricelin-steam (makepkg) and install it with pacman -U."
-                : Workshop.errorText + ". Steam has to be running and signed in to the account that owns Wallpaper Engine."
+            text: Workshop.errorText + ". Steam has to be running and signed in to the account that owns Wallpaper Engine."
             color: Theme.textFaint
             font.family: Theme.font
             font.pixelSize: 12.5 * page.s
+        }
+
+        AppRow {
+            visible: Workshop.state === "missing"
+            label: "Workshop helper"
+            sub: WallEngine.jobText("steam") || (WallEngine.canInstall ? "Connects this tab to Steam. Built on this computer, which takes a few minutes"
+                : "Connects this tab to Steam. Pillbase can only install it on Arch")
+            AppButton {
+                small: true
+                kind: "primary"
+                visible: WallEngine.canInstall
+                enabled: !WallEngine.jobBusy
+                text: WallEngine.jobBusy && WallEngine.job.key === "steam" ? "Installing..."
+                    : WallEngine.job.key === "steam" && WallEngine.job.phase === "failed" ? "Try again" : "Install"
+                onClicked: WallEngine.install("steam")
+            }
         }
 
         AppRow {

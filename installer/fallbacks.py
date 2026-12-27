@@ -148,7 +148,7 @@ def _cargo(pkg, family):
             _clone_step("no swww crate on crates.io, clone the source from github",
                         "https://github.com/LGFae/swww", "swww", extra_args="--depth 1 --branch v0.11.2 "),
             {"desc": "make sure cargo is here, then build swww and swww-daemon (release)",
-             "shell": _CARGO_PREP + "; " + _in_build("swww", "cargo build --release")},
+             "shell": _CARGO_PREP + "; " + _in_build("swww", "cargo build --release"), "compiles": True},
             {"desc": "install both swww binaries into ~/.local/bin, no root needed",
              "shell": "mkdir -p %s && install -m755 %s %s %s"
                       % (shlex.quote(BIN_DIR),
@@ -158,7 +158,7 @@ def _cargo(pkg, family):
         ]
     return [
         {"desc": "make sure cargo is here, then build %s from crates.io" % crate,
-         "shell": _CARGO_PREP + "; cargo install " + shlex.quote(crate)},
+         "shell": _CARGO_PREP + "; cargo install " + shlex.quote(crate), "compiles": True},
     ]
 
 
@@ -185,7 +185,7 @@ def _ghostty(pkg, family):
                     extra_args="--depth 1 --branch %s " % GHOSTTY_TAG),
         {"desc": "compile a release build with Zig as you, staged for /usr",
          "shell": 'export PATH="$HOME/.local/bin:$PATH"; '
-                  + _in_build("ghostty", "DESTDIR=%s zig build --prefix /usr -Doptimize=ReleaseFast" % stage)},
+                  + _in_build("ghostty", "DESTDIR=%s zig build -j${CARGO_BUILD_JOBS:-1} --prefix /usr -Doptimize=ReleaseFast" % stage), "compiles": True},
         {"desc": "copy the staged ghostty into /usr",
          "shell": "%s cp -r %s/usr/. /usr/" % (distro.ROOT, stage)},
     ]
@@ -205,7 +205,7 @@ def _dotool(pkg, family):
         _clone_step("no dotool package off arch, clone it from sourcehut",
                     "https://git.sr.ht/~geb/dotool", "dotool", extra_args="--depth 1 --branch 1.6 "),
         {"desc": "build the binaries (needs go, libxkbcommon-dev and scdoc)",
-         "shell": _in_build("dotool", "./build.sh")},
+         "shell": _in_build("dotool", "./build.sh"), "compiles": True},
         {"desc": "install dotool, dotoolc and dotoold plus the man page",
          "shell": _in_build("dotool", distro.ROOT + " ./build.sh install")},
         {"desc": "load the uinput module now and keep it loading on every boot",
