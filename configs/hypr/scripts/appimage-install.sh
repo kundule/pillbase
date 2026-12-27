@@ -67,6 +67,9 @@ prettify() {
 }
 
 
+# Names go into a one-line, tab-separated answer and into .desktop files.
+one_line() { printf '%s' "$1" | tr '\000-\037\177' ' '; }
+
 is_appimage() {
 	local f="$1"
 	[ -f "$f" ] || return 1
@@ -92,7 +95,7 @@ install_appimage() {
 	is_appimage "$src" || die "not an appimage: $src"
 
 	local fname dest slug
-	fname="$(basename "$src")"
+	fname="$(one_line "$(basename "$src")")"
 	dest="$apps_dir/$fname"
 	slug="$(slugify "$fname")"
 
@@ -116,6 +119,7 @@ install_appimage() {
 			wmclass="$(grep -m1 '^StartupWMClass=' "$df" | cut -d= -f2- || true)"
 		fi
 	fi
+	name="$(one_line "$name")"
 	[ -n "$name" ] || name="$(prettify "$fname")"
 
 	# Stable identity so a new version replaces the old, but a different app that

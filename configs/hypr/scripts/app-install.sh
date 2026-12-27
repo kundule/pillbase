@@ -16,6 +16,18 @@ set -euo pipefail
 
 . "$(dirname "$0")/appimage-install.sh"
 
+# A new version is copied beside the old one and swapped in at the end; a failure on the way puts the old one back.
+_staging="" _aside="" _dest=""
+cleanup() {
+	local d
+	[ -z "$_aside" ] || [ ! -d "$_aside" ] || [ -e "$_dest" ] || mv -T "$_aside" "$_dest" || _staging=""
+	for d in "$_tmpdir" "$_staging"; do
+		[ -d "$d" ] || continue
+		chmod -R u+rwX "$d" 2>/dev/null || true # archives can hold read-only folders
+		rm -rf "$d" || true
+	done
+}
+
 # Locate the first executable ELF in an extracted tree, ignoring shared-lib dirs,
 # preferring one under a bin/ dir and otherwise the largest. Empty when the tree
 # holds no binary (source-only tarballs fail honestly on that).
@@ -39,7 +51,7 @@ find_app_binary() {
 # and write a launcher entry pointing at that binary.
 extract_install() {
 	local src="$1" base stem tmp tree
-	base="$(basename "$src")"
+	base="$(one_line "$(basename "$src")")"
 
 	# Strip the archive suffix before slugging, else ".tar.gz" leaks into the
 	# slug as name tokens ("krita-tar-gz").
@@ -50,7 +62,8 @@ extract_install() {
 	esac
 
 	_tmpdir="$(mktemp -d)"
-	tmp="$_tmpdir"
+	tmp="$_tmpdir/unpacked"
+	mkdir "$tmp"
 
 	# bsdtar reads tar, zip, rpm and the deb ar wrapper alike.
 	bsdtar -xf "$src" -C "$tmp"
@@ -59,12 +72,13 @@ extract_install() {
 	case "$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')" in
 		*.deb)
 			# The payload of a .deb lives inside its data.tar.*; unwrap that one
-			# member into its own subdir and treat it as the tree.
+			# member and treat it as the tree. Its folder is outside the unpacked files:
+			# a link of the same name in the .deb would send the payload anywhere.
 			local datatar sub
-			datatar="$(find "$tmp" -maxdepth 1 -name 'data.tar.*' | head -1)"
+			datatar="$(find "$tmp" -maxdepth 1 -type f -name 'data.tar.*' | head -1)"
 			[ -n "$datatar" ] || die "no data.tar in $base"
-			sub="$tmp/_data"
-			mkdir -p "$sub"
+			sub="$_tmpdir/data"
+			mkdir "$sub"
 			bsdtar -xf "$datatar" -C "$sub"
 			tree="$sub"
 			;;
@@ -73,7 +87,7 @@ extract_install() {
 	# Collapse a lone top-level wrapper dir, the usual shape of release tarballs.
 	local entries
 	entries="$(find "$tree" -mindepth 1 -maxdepth 1)"
-	if [ "$(printf '%s\n' "$entries" | grep -c .)" = "1" ] && [ -d "$entries" ]; then
+	if [ "$(printf '%s\n' "$entries" | grep -c .)" = "1" ] && [ -d "$entries" ] && [ ! -L "$entries" ]; then
 		tree="$entries"
 	fi
 
@@ -89,6 +103,7 @@ extract_install() {
 		categories="$(grep -m1 '^Categories=' "$df" | cut -d= -f2- || true)"
 		wmclass="$(grep -m1 '^StartupWMClass=' "$df" | cut -d= -f2- || true)"
 		exec_line="$(grep -m1 '^Exec=' "$df" | cut -d= -f2- || true)"
+		dname="$(one_line "$dname")"
 	fi
 
 	local bin="" execbin execargs=""
@@ -113,7 +128,7 @@ extract_install() {
 	[ -n "$bin" ] || bin="$(find_app_binary "$tree")"
 	[ -n "$bin" ] || die "no app inside $base"
 
-	local slug name action dest appid
+	local slug name action dest="" appid
 	slug="$(slugify "$stem")"
 	name="${dname:-$(prettify "$stem")}"
 	appid="${wmclass:-${name:-$slug}}"
@@ -129,13 +144,9 @@ extract_install() {
 		prevId="$(jq -r --arg s "$slug" '.[$s].appId // empty' "$registry")"
 		if [ -z "$prevId" ] || [ "$prevId" = "$appid" ]; then
 			action="updated"
-			local real="" appsreal
-			appsreal="$(realpath "$apps_dir" 2>/dev/null || printf '%s' "$apps_dir")"
-			[ -d "$prevPath" ] && real="$(realpath "$prevPath" 2>/dev/null || true)"
-			if [ -n "$real" ] && [ "$real" != "$appsreal" ]; then
-				case "$real" in "$appsreal"/*) rm -rf "$prevPath" ;; esac
-			else
-				rm -f "$prevPath"
+			# The old version's own folder is replaced; an old AppImage goes at the end.
+			if [ -d "$prevPath" ] && [ ! -L "$prevPath" ] && [ "$(dirname "$prevPath")" -ef "$apps_dir" ]; then
+				dest="$prevPath"
 			fi
 		else
 			local n=2
@@ -146,16 +157,34 @@ extract_install() {
 			action="new"
 		fi
 	fi
-	dest="$apps_dir/$slug"
-
-	rm -rf "$dest"
-	mkdir -p "$dest"
-	cp -a "$tree"/. "$dest"/
+	# Anything else in ~/Applications by that name is the user's own: take a free one.
+	if [ -z "$dest" ]; then
+		local free=2
+		dest="$apps_dir/$slug"
+		while [ -e "$dest" ] || [ -L "$dest" ]; do
+			dest="$apps_dir/$slug-$free"
+			free=$((free + 1))
+		done
+	fi
 
 	local relbin binpath
 	relbin="${bin#"$tree"/}"
 	binpath="$dest/$relbin"
-	chmod +x "$binpath"
+	_dest="$dest"
+	_staging="$(mktemp -d "$apps_dir/.installing.XXXXXX")"
+	mkdir "$_staging/new"
+	cp -a "$tree"/. "$_staging/new"/
+	chmod +x "$_staging/new/$relbin"
+	chmod u+rwx "$_staging/new" # a read-only folder can't be moved
+	if [ -d "$dest" ]; then
+		chmod u+rwx "$dest"
+		_aside="$_staging/old"
+		mv -T "$dest" "$_aside"
+	fi
+	mv -T "$_staging/new" "$dest"
+	if [ -n "$prevPath" ] && [ "$action" = "updated" ] && [ ! "$prevPath" -ef "$dest" ] && [ ! -d "$prevPath" ]; then
+		rm -f "$prevPath"
+	fi
 
 	install_icon "$dest" "$iconname" "$slug"
 	local icon_path="$icon_dir/$slug.png"
@@ -216,7 +245,7 @@ app_install() {
 	[ -n "$src" ] || die "usage: app-install.sh install <file>"
 	[ -f "$src" ] || die "no such file: $src"
 	local base low
-	base="$(basename "$src")"
+	base="$(one_line "$(basename "$src")")"
 	low="$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')"
 	case "$low" in
 		*.appimage)
