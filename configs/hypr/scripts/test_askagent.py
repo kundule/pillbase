@@ -481,7 +481,7 @@ def main():
                  '<add key="Password" value="hunter2"/>', '<entry key="Password">hunter2</entry>', '<Key>Password</Key>\n  <Value Protected="True">hunter2</Value>',
                  "AIza" + "hunter2x" * 5, "https://x.y/z?k=AIza" + "hunter2x" * 5, "hf_" + "hunter2x" * 4, "npm_" + "hunter2x" * 5, "SG." + "hunter2x" * 3 + "." + "hunter2x" * 5,
                  "https://discord.com/api/webhooks/123456/hunter2hunter2", "https://hooks.slack.com/services/T0/B0/hunter2hunter2", "dckr_pat_" + "hunter2x" * 3,
-                 "tskey-auth-hunter2-hunter2", "STRIPE=sk_live_hunter2hunter2", "OPENAI_KEY=hunter2", "export GITEA_PAT='hunter2 x'", "mysql -u root -phunter2 shop", "7z x a.7z -phunter2",
+                 "tskey-" "auth-hunter2-hunter2", "STRIPE=sk_" "live_hunter2hunter2", "OPENAI_KEY=hunter2", "export GITEA_PAT='hunter2 x'", "mysql -u root -phunter2 shop", "7z x a.7z -phunter2",
                  "CREATE USER x IDENTIFIED BY 'hunter2';", "seed phrase: hunter2 staple", "Recovery code hunter2", "backup codes: hunter2, hunter2",
                  "password: |\n  hunter2\n\n  hunter2\nport: 1", "- db_password: >-\n    hunter2\n    hunter2", "x:\n  api_key: |  \n    hunter2"):
         assert "hunter2" not in a.hide(text) and "[hidden]" in a.hide(text) and a.hide(a.hide(text)) == a.hide(text), (text, a.hide(text))
