@@ -3,11 +3,13 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../lib/languages.js" as Languages
 
 /**
  * State behind the Ask AI surface: the highlighted text or the picture it is about, what the model is doing and its
  * answer as it streams in. The numbered actions run in textai.py, anything typed in askagent.py, which can also act.
  * Closing the surface stops the model, and with it any command still waiting for a yes.
+ * Translating a part of the screen runs in textai.py too: what it reads there never reaches the agent or this conversation.
  */
 Singleton {
     id: root
@@ -72,6 +74,14 @@ Singleton {
     /** What was typed but not sent, or sent and cut off by closing. */
     property string draft: ""
 
+    /** The picture is there to be translated, and gone again once the surface closes. */
+    property bool translating: false
+    /** A language asked for just this once. */
+    property string languageOnce: ""
+    readonly property string language: languageOnce || Flags.translateTo || Languages.forLocale(Qt.locale().name)
+    /** Why there is nothing to translate. */
+    property string lookError: ""
+
     /** Set while a picture is on its way: the surface closes for the screenshot and opens again with it. */
     property bool looking: false
 
@@ -100,8 +110,10 @@ Singleton {
         resumed = !looking && openedAt - closedAt < keepFor && highlightedAt <= closedAt;
         if (!resumed) {
             const picture = looking ? image : "";
+            const translate = looking && translating;
             startOver();
             image = picture;
+            translating = translate;
         }
         looking = false;
         grabProc.running = true;
@@ -112,6 +124,12 @@ Singleton {
         const unsent = typed.trim().length > 0 ? typed : cut && action === "custom" ? instruction : "";
         shown = false;
         stop();
+        if (translating) {
+            startOver();
+            // not forget(): the next picture may already be on its way
+            Quickshell.execDetached(["python3", script, "forget"]);
+            return;
+        }
         if (cut)
             clear();
         draft = unsent;
@@ -129,6 +147,8 @@ Singleton {
         history = [];
         urls = [];
         seenPrivate = false;
+        translating = false;
+        languageOnce = "";
     }
 
     /** Also deletes the picture and what was handed to Claude. Not part of startOver(), which a new picture goes through too. */
@@ -171,11 +191,11 @@ Singleton {
     }
 
     function start(act, text) {
-        if (busy || loading || (source.length === 0 && act !== "custom"))
+        if (busy || loading || (source.length === 0 && act !== "custom" && !(translating && act === "translate" && image.length > 0)))
             return false;
         if (model.length === 0) {
             if (image.length > 0)
-                error = "No model here can see pictures. Ask Claude can.";
+                error = translating ? "No model here can see pictures." : "No model here can see pictures. Ask Claude can.";
             return false;
         }
         clear();
@@ -225,7 +245,14 @@ Singleton {
         pasteProc.running = true;
     }
 
-    /** "region" for a part of the screen, "copied" for the picture on the clipboard. */
+    /** Into another language than the usual one, this once. Starts by itself when the running one has stopped, see translateNow. */
+    function translateInto(name) {
+        stop();
+        languageOnce = name;
+        clear();
+    }
+
+    /** "region" for a part of the screen, "copied" for the picture on the clipboard, "translate" for a part to translate. */
     function look(what) {
         stop();
         lookProc.what = what;
@@ -290,6 +317,10 @@ Singleton {
         }
     }
 
+    /** The picture to translate is here, so is the list of models, and nothing was made of it yet. */
+    readonly property bool translateNow: translating && shown && !loading && !busy && image.length > 0 && action.length === 0
+    onTranslateNowChanged: if (translateNow) Qt.callLater(() => { if (root.translateNow) root.start("translate"); })
+
     Process {
         id: grabProc
         command: ["python3", root.script, "grab"]
@@ -307,7 +338,7 @@ Singleton {
                     root.models = d.models;
                     root.vision = d.vision;
                     root.imageCopied = d.image;
-                    root.error = d.error;
+                    root.error = root.translating && root.lookError || d.error;
                 } catch (e) {
                     root.error = "Couldn't read the highlighted text";
                 }
@@ -353,7 +384,7 @@ Singleton {
         property bool agent: false
         stdinEnabled: true
         command: agent ? ["python3", root.scripts + "askagent.py", "run"] : ["python3", root.script, "run"]
-        onStarted: write(JSON.stringify({ action: root.action, instruction: root.instruction, text: root.source, model: root.model,
+        onStarted: write(JSON.stringify({ action: root.action, instruction: root.instruction, text: root.source, model: root.model, language: root.language,
             image: root.image, history: root.history, urls: root.urls, private: root.seenPrivate }) + "\n")
         onExited: {
             root.confirm = "";
@@ -384,7 +415,20 @@ Singleton {
             onStreamFinished: {
                 if (!lookProc.wanted)
                     return;
-                const path = this.text.trim();
+                const said = this.text.trim();
+                const path = said[0] === "!" ? "" : said;
+                root.lookError = said[0] === "!" ? said.substring(1) : "";
+                if (lookProc.what === "translate") {
+                    if (said.length === 0)
+                        return;
+                    root.startOver();
+                    root.image = path;
+                    root.imageRev++;
+                    root.translating = true;
+                    root.looking = true;
+                    Quickshell.execDetached([root.scripts + "open-surface.sh", "askai"]);
+                    return;
+                }
                 if (path.length > 0) {
                     root.source = "";
                     root.clear();

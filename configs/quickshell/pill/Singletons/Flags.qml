@@ -116,6 +116,7 @@ Singleton {
     property alias notifMuted: adapter.notifMuted
     property alias askAi: adapter.askAi
     property alias aiModel: adapter.aiModel
+    property alias translateTo: adapter.translateTo
     property alias wsGenresOnly: adapter.wsGenresOnly
     property alias wsGenresHide: adapter.wsGenresHide
 
@@ -288,6 +289,8 @@ Singleton {
             property bool askAi: true
             /** Ollama model Ask AI uses; empty or uninstalled falls back to the smallest one. */
             property string aiModel: ""
+            /** What Translate translates into, by its English name; empty is the system's own language. */
+            property string translateTo: ""
             /** Workshop genre filter (Wallpaper Engine's genre tags): results must carry every Only tag and none of the Hide tags. */
             property var wsGenresOnly: []
             property var wsGenresHide: []

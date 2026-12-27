@@ -7,7 +7,7 @@ import Quickshell.Widgets
 import "Singletons"
 
 /**
- * 撮 Capture: screenshots through the same script as the keys, and the recorder. Pick a source at leisure, a countdown runs, then gpu-screen-recorder captures; a second click stops and saves.
+ * 撮 Capture: screenshots through the same script as the keys, a part of the screen to translate, and the recorder. Pick a source at leisure, a countdown runs, then gpu-screen-recorder captures; a second click stops and saves.
  */
 PillSurface {
     id: root
@@ -293,23 +293,23 @@ PillSurface {
 
         Item { width: 1; height: Theme.sp.m * root.s }
 
-        Row {
+        Flow {
             id: shots
             width: parent.width
-            height: 44 * root.s
             spacing: Theme.sp.xs * root.s
 
             Repeater {
                 model: [
                     { mode: "region", label: "Screenshot area", glyph: "camera" },
                     { mode: "monitor", label: "Screenshot screen", glyph: "monitor" }
-                ]
+                ].concat(Flags.askAi ? [{ mode: "translate", label: "Translate area", glyph: "language" }] : [])
 
                 Rectangle {
                     id: shotTile
                     required property var modelData
-                    width: (shots.width - shots.spacing) / 2
-                    height: shots.height
+                    required property int index
+                    width: index < 2 ? (shots.width - shots.spacing) / 2 : shots.width
+                    height: 44 * root.s
                     radius: Theme.r.l * root.s
                     color: shotArea.containsMouse ? Qt.alpha(Theme.vermLit, 0.16) : Theme.tileBg
                     border.width: 1
@@ -347,8 +347,11 @@ PillSurface {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            ScreenRec.screenshot(shotTile.modelData.mode);
+                            if (shotTile.modelData.mode !== "translate")
+                                ScreenRec.screenshot(shotTile.modelData.mode);
                             root.requestClose();
+                            if (shotTile.modelData.mode === "translate")
+                                TextAi.look("translate");
                         }
                     }
                 }
