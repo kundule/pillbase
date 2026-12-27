@@ -603,6 +603,13 @@ Singleton {
                     }
                     if (si.corked || si.mute)
                         continue;
+                    /*
+                     * The far end of a filter or a loopback, like the pill's own equaliser: it only passes on what others
+                     * play, the wallpaper included, so counting it kept the wallpaper muted for good. The apps behind
+                     * it have streams of their own.
+                     */
+                    if (p["node.link-group"])
+                        continue;
                     if (root.ignoredBins.indexOf(bin) >= 0 || root.ignoredRoles.indexOf(String(p["media.role"] || "").toLowerCase()) >= 0)
                         continue;
                     others = true;

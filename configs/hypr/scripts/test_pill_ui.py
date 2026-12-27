@@ -1790,6 +1790,57 @@ def wallpaper_engine(r):
 
 
 @check
+def wallpaper_sound(r):
+    """Another app's sound mutes the wallpaper and its end brings it back; the equaliser passing sound on does neither."""
+    state, streams, log = HOME + "/.local/state/", RUN + "/streams.json", RUN + "/pactl.log"
+    video = HOME + "/walls/loud.mp4"
+    wall = {"index": 7, "corked": False, "mute": False, "properties": {"application.name": "linux-wallpaperengine"}}
+    eq = {"index": 5, "corked": False, "mute": False,
+          "properties": {"node.name": "pillbase_eq.out", "media.name": "Pillbase EQ", "node.link-group": "filter-chain-1-8"}}
+    app = {"index": 9, "corked": False, "mute": False, "properties": {"application.name": "Spotify"}}
+
+    def playing(*items):
+        r.write(streams + ".new", json.dumps(items))
+        os.replace(streams + ".new", streams)
+
+    def asked():
+        try:
+            return open(log).read().split("\n")[:-1]
+        except OSError:
+            return []
+    # stands in for the sound server: a line for every change of the streams, and a record of what the pill sets
+    r.write(RUN + "/bin/pactl", """#!/bin/sh
+case "$*" in
+subscribe) while :; do now=$(stat -c %%Y%%i %(s)s 2>/dev/null); [ "$now" = "$was" ] || echo "Event 'change' on sink-input #7"; was=$now; sleep 0.1; done ;;
+*json*sink-inputs) cat %(s)s ;;
+set-sink-input-mute*) echo "$2 $3" >>%(l)s ;;
+esac
+""" % {"s": streams, "l": log})
+    os.chmod(RUN + "/bin/pactl", 0o755)
+    r.write(RUN + "/bin/mpvpaper", "#!/bin/sh\n")
+    os.chmod(RUN + "/bin/mpvpaper", 0o755)
+    playing(wall, eq)
+    r.write(video, "")
+    r.write(state + "pillbase-wallpaper-map", "%s\t%s\n" % (r.MON, video))
+    r.write(state + "pillbase/wallpaper-engine.json", json.dumps({"sound": True, "volume": 20}))
+    try:
+        time.sleep(2)
+        need(not asked(), "the equaliser alone muted the wallpaper: %r" % asked())
+        playing(wall, eq, app)
+        r.until(lambda: asked() == ["7 1"], "another app to mute the wallpaper")
+        wall["mute"] = True
+        playing(wall, eq)
+        r.until(lambda: asked() == ["7 1", "7 0"], "the wallpaper to come back once that app stops", 8)
+        # what a new engine gets from WirePlumber after that: a stream that starts muted
+        wall["index"] = 8
+        playing(wall, eq)
+        r.until(lambda: asked()[2:] == ["8 0"], "a wallpaper that starts muted to be heard", 8)
+    finally:
+        for f in (RUN + "/bin/pactl", RUN + "/bin/mpvpaper", state + "pillbase/wallpaper-engine.json", state + "pillbase-wallpaper-map", video):
+            os.remove(f)
+
+
+@check
 def wallpaper_size(r):
     """Fill, Fit and Stretch for the wallpaper on screen: saved per wallpaper, there for videos, not for web pages."""
     state, made = HOME + "/.local/state/", []
