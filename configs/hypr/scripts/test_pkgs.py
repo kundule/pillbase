@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -71,7 +72,7 @@ def main():
     spec.loader.exec_module(p)
     have = {"v": ""}
     p.installed_version = lambda pkg: have["v"]
-    p.restart_wallpapers = lambda: None
+    restart, p.restart_wallpapers = p.restart_wallpapers, lambda: None
     built = []
     p.build = lambda key, _: (built.append(key) or [], "built here")
 
@@ -126,6 +127,21 @@ def main():
     assert (code, said, here, status["phase"]) == (0, good, [], "done"), (code, said, here, status)
     assert "Downloading" in p.LOG.read_text()
     server.shutdown()
+
+    # an engine that ignores the first request is gone before wallpaper.sh is asked to start the new one. Only this
+    # stand-in is ever looked at: the real wallpaper keeps running
+    stuck = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                              "print(1, flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
+    stuck.stdout.readline()
+    p.engine_pids = lambda: [stuck.pid] if stuck.poll() is None else []
+    steps = []
+    p.step = lambda argv: steps.append((argv[-1], stuck.poll()))
+    real, p.time.monotonic = time.monotonic, lambda: real() * 10
+    restart()
+    p.time.monotonic = real
+    assert steps == [("init", -9)], steps
+    restart()
+    assert len(steps) == 1, "nothing to start again when no live wallpaper was running"
     shutil.rmtree(tmp)
     print("ok")
 

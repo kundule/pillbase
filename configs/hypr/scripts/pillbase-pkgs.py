@@ -360,21 +360,34 @@ def fetch_recipe(pkg, d):
     (d / "PKGBUILD").write_text(text)
 
 
+def engine_pids():
+    """The running engines and the browser processes of web wallpapers: what wallpaper.sh takes for a running engine."""
+    found = []
+    for how in (["-f", r"^\./linux-wallpaperengine"], ["-x", "linux-wallpaper"]):
+        found += subprocess.run(["pgrep", *how], capture_output=True, text=True, check=False).stdout.split()
+    return sorted({int(p) for p in found})
+
+
 def restart_wallpapers():
-    """Stop the running engines by pid, then let wallpaper.sh start them again with the new binary."""
-    pids = subprocess.run(["pgrep", "-f", r"^\./linux-wallpaperengine"], capture_output=True, text=True,
-                          check=False).stdout.split()
-    for pid in pids:
-        try:
-            os.kill(int(pid), signal.SIGTERM)
-        except (ValueError, OSError):
-            pass
-    for _ in range(30):
-        if not any(Path(f"/proc/{p}").exists() for p in pids):
+    """
+    Stop the running engines, then let wallpaper.sh start them again with the new binary. It starts nothing while an
+    old one is still there, and one can take a while: a web wallpaper closes its browser first, and a crash on the way
+    out stays until its core dump is written.
+    """
+    if not engine_pids():
+        return
+    for sig, wait in ((signal.SIGTERM, 8), (signal.SIGKILL, 15)):
+        for pid in engine_pids():
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        end = time.monotonic() + wait
+        while engine_pids() and time.monotonic() < end:
+            time.sleep(0.1)
+        if not engine_pids():
             break
-        time.sleep(0.1)
-    if pids:
-        step([str(HOME / ".config" / "hypr" / "scripts" / "wallpaper.sh"), "init"])
+    step([str(HOME / ".config" / "hypr" / "scripts" / "wallpaper.sh"), "init"])
 
 
 def build(key, p):
