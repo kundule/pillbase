@@ -15,7 +15,9 @@ Ask AI's agent: a local Ollama model with a short list of things it may do. The 
 What keeps it safe is this file, never the model or its prompt, since a log or a web page can talk a model into things:
   - commands run without a shell, from the short list in runnable(), and only after the user's yes to that exact command
   - it never becomes root and never deletes
-  - it only opens web addresses that the user wrote or a search returned, so what it read can't leave inside an address
+  - it only opens web addresses that the user wrote or a search returned, so what it read can't leave inside an address;
+    after reading something private it asks before each one, and before looking its name up, which others can see too
+  - it only opens kinds of files that are shown, never one that could be run
   - it doesn't read passwords, keys or browser profiles
 """
 
@@ -26,7 +28,6 @@ import html.parser
 import http.client
 import ipaddress
 import json
-import mimetypes
 import os
 import re
 import shlex
@@ -42,6 +43,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from base64 import b64encode
 from pathlib import Path
 
@@ -52,6 +54,9 @@ ROUNDS = 8
 RESULT_CHARS = 8000
 WHY_CHARS = 150
 PAGE_SECONDS = 20
+HOPS = 6
+HOSTS = 8  # different sites one request may lead to, besides those the user typed: each name looked up can tell its owner something
+RESULTS = 5
 TOTAL_CHARS = 30000
 CONTEXT = 16384
 SEARCH = "https://mcp.exa.ai/mcp"
@@ -550,14 +555,17 @@ def system_status(state):
     return "\n".join(out)
 
 
-def desktop_entries():
-    """{id: name} of every program a launcher would show."""
+def app_folders():
     dirs = [os.environ.get("XDG_DATA_HOME") or str(HOME / ".local/share")]
     dirs += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
     dirs += [str(HOME / ".local/share/flatpak/exports/share"), "/var/lib/flatpak/exports/share"]
+    return [Path(d) / "applications" for d in dirs]
+
+
+def desktop_entries():
+    """{id: name} of every program a launcher would show."""
     found, seen = {}, set()
-    for d in dirs:
-        root = Path(d) / "applications"
+    for root in app_folders():
         for f in sorted(root.rglob("*.desktop")) if root.is_dir() else []:
             ident = str(f.relative_to(root)).replace("/", "-").removesuffix(".desktop")
             if ident in seen:
@@ -605,6 +613,85 @@ def open_app(state, name):
     return f"Opened {entries[ident][0]}."
 
 
+# The endings that may be opened, and what xdg-open may then find inside. It picks the program by the content, not the name,
+# so both have to fit. Left out on purpose: web pages and SVG, which run scripts in the browser; playlists, which lead
+# elsewhere; archives; and office files with macros, or of the old kind where that can't be told.
+TEXT = (r"text/(plain|(x-)?markdown|csv|tab-separated-values|css|x-(log|lua|script\.lua|c|c\+\+|java|diff|tex|makefile|yaml|toml|config|ini))"
+        r"|application/(json|toml|(x-)?yaml|x-ndjson|x-wine-extension-ini)|inode/x-empty")
+PICTURE = r"image/(png|jpeg|gif|webp|avif|hei[cf]|(x-(ms-)?)?bmp|tiff|x-xcf|vnd\.adobe\.photoshop|jxl)"
+MEDIA = (r"audio/(mpeg|(x-)?(mp4|m4a|aac|flac|wav|opus|vorbis|matroska)|x-hx-aac-adts|vnd\.wave|webm|ogg|x-(vorbis|opus|flac)\+ogg)"
+         r"|video/((x-)?(mp4|m4v|matroska|msvideo|avi)|vnd\.avi|quicktime|webm|ogg|x-theora\+ogg|x-ms-(wmv|asf))|application/(ogg|x-matroska)")
+OFFICE = r"application/(zip|vnd\.openxmlformats-officedocument\.[a-z.]+|vnd\.oasis\.opendocument\.(text|spreadsheet|presentation))"
+OPENS = {ending: kinds for endings_, kinds in (
+    ("txt md log csv tsv conf cfg ini toml yaml yml json jsonc kdl css lua", TEXT),
+    ("png jpg jpeg gif webp avif heic bmp tif tiff xcf psd jxl", PICTURE),
+    ("mp3 flac ogg oga opus m4a aac wav mp4 m4v mkv webm mov avi ogv wmv", MEDIA),
+    ("docx xlsx pptx odt ods odp", OFFICE), ("pdf", "application/pdf"), ("epub", r"application/epub\+zip"), ("rtf", "(text|application)/rtf"),
+) for ending in endings_.split()}
+# Programs that run what they are given: always, or when the file is the first thing they are given.
+RUNNER = re.compile(r"(^|[/.=-])((wine(64|console|start|tricks)?|umu|proton|heroic|lutris|mono|javaws|playonlinux\d?|crossover|dosbox)(?![a-z0-9])"
+                    r"|protontricks|faugus|bottles|usebottles)", re.I)
+INTERPRETER = re.compile(r"(ba|da|z|fi|k|c)?sh|(python|perl|ruby|lua|luajit|php|node|wish|tclsh)[\d.]*|java|gjs|bun|pwsh|env|busybox|qml6?")
+
+
+def runs_it(kind):
+    """Whether the program that xdg-open gives this kind of file to would run it instead of showing it."""
+    names, cut = lines_of(["xdg-mime", "query", "default", kind], 10)
+    ident = names[0].strip() if names else ""
+    if cut or RUNNER.search(ident):
+        return True
+    for f in (f for root in app_folders() if ident and root.is_dir() for f in root.rglob("*.desktop")):
+        if f.name not in (ident, ident.partition("-")[2]):  # an id like kde-x.desktop may stand for kde/x.desktop
+            continue
+        try:
+            words = shlex.split(re.search(r"^Exec\s*=\s*(.*)$", f.read_text("utf-8", "replace"), re.M)[1])
+        except (OSError, TypeError, ValueError):
+            return True
+        before = words[:next((i for i, w in enumerate(words) if re.search("%[fFuU]", w)), len(words))]
+        while before and before[-1].startswith("-"):
+            before.pop()
+        if not before or any(RUNNER.search(w) for w in words) or INTERPRETER.fullmatch(os.path.basename(before[-1])):
+            return True
+    return False
+
+
+def macros(path):
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            listed = z.open("[Content_Types].xml").read(1_000_000) if "[Content_Types].xml" in names else b""
+    except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile):
+        return True
+    return re.search(rb"macroEnabled|vbaProject", listed, re.I) is not None or any(re.match(r"(Basic|Scripts)/|.*vbaProject", n, re.I) for n in names)
+
+
+def stays_closed(real):
+    """Why a file isn't opened, or None when opening it only shows it."""
+    if any(unicodedata.category(c) in ("Cc", "Zl", "Zp") or c in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069" for c in str(real)):
+        return "its name has hidden characters in it."
+    if real.is_dir():
+        return "folders open in a program that would run them." if runs_it("inode/directory") else None
+    if not real.is_file():
+        return "that isn't a normal file."
+    kinds = OPENS.get(real.name.rpartition(".")[2].lower()) if "." in real.name else None
+    if not kinds:
+        return "only documents, pictures, sound, video and plain text are opened from here, and its name doesn't end like one of those."
+    with open(real, "rb") as f:
+        head = f.read(4)
+    if head[:2] in (b"#!", b"MZ") or head == b"\x7fELF":
+        return "that is a program or a script."
+    # the second is what xdg-open itself goes by
+    for cmd in (["file", "--brief", "--mime-type", "--", str(real)], ["xdg-mime", "query", "filetype", str(real)]):
+        kind = (lines_of(cmd, 10)[0] or [""])[0].partition(";")[0].strip()
+        if not re.fullmatch(kinds, kind):
+            return f"what is inside doesn't fit its name ({kind or 'unknown'})."
+    if runs_it(kind):
+        return "this computer opens that kind of file with a program that runs it."
+    if kinds is OFFICE and macros(real):
+        return "it may hold macros, which are small programs."
+    return None
+
+
 def open_path(state, target):
     target = target.strip()
     if re.match(r"https?://", target, re.I):
@@ -612,22 +699,22 @@ def open_path(state, target):
         page = known or named_site(state, target)
         if not page:
             return NOT_YET + "opened. Call web_search for it now, then open_path with the address it returns."
-        if not typed(state, page):
-            if not public(page):
-                return "Refused: that isn't a public web page."
-            if not (may_send(state, page, "Open this page?", "Open") if known else asked(page, "Open this page?", "Open", "This is a guess at the site you named.")):
-                return SAID_NO
+        no = may_visit(state, page, "Open", guess=not known)
+        if no:
+            return no
+        if not typed(state, page) and not public(page):
+            return "Refused: that isn't a public web page."
         target = shown = page
     else:
         real, why = local(target)
         if not real:
             return why
-        kind = mimetypes.guess_type(real.name)[0] or ""
-        with open(real, "rb") if real.is_file() else open(os.devnull, "rb") as f:
-            head = f.read(4)
-        if (head[:2] == b"#!" or head in (b"\x7fELF",) or head[:2] == b"MZ" or real.suffix.lower() in (".desktop", ".appimage", ".jar", ".sh", ".py", ".exe", ".msi", ".bat")
-                or "x-sh" in kind):
-            return "Refused: that is a program or a script. The user has to start it themselves."
+        why = stays_closed(real)
+        if why:
+            shown = "".join(c if c.isprintable() else "�" for c in tilde(real))
+            say(step=f"Didn't open {shown}: {why}")
+            return (f"Refused: {why} The user can still open it themselves. Say so, and offer to show the folder it is in, "
+                    f"which open_path can do: {real.parent}")
         target, shown = str(real), tilde(real)
     subprocess.Popen(["xdg-open", target], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     say(step=f"Opened {shown}")
@@ -919,6 +1006,39 @@ def may_send(state, shown, title, go):
     return not state.get("private") or asked(shown, title, go, "This chat has seen your files or selected text.")
 
 
+def web_host(url):
+    """The name in an address as it is looked up. None for an address that could look like another one: with a login,
+    a backslash or characters that don't show."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if not url.isprintable() or "\\" in url or "@" in parts.netloc or not parts.hostname:
+            return None
+        return parts.hostname.rstrip(".").encode("idna").decode() or None
+    except ValueError:
+        return None
+
+
+def may_visit(state, url, go, guess=False):
+    """None when an address may be visited, or why not. This comes before its name is looked up, since the name alone can
+    carry out what was read. A yes is for this one address, not for its site."""
+    if url in state.get("typed", ()):
+        return None
+    host = web_host(url)
+    if not host:
+        return "Refused: that address isn't plainly written."
+    hosts = state.setdefault("hosts", set())
+    if host not in hosts and len(hosts) >= HOSTS:
+        return f"Refused: {HOSTS} different sites is the most for one request. Answer with what you have."
+    hosts.add(host)
+    # after private things only the first site the user named goes unasked: which of their words come next could tell something
+    if typed(state, url) and (not state.get("private") or state.setdefault("named", host) == host):
+        return None
+    if not guess and not state.get("private"):
+        return None
+    why = "This chat has seen your files or selected text." if state.get("private") else "This is a guess at the site you named."
+    return None if asked(url, f"{go} this page on {host}?", go, why) else SAID_NO
+
+
 def named_site(state, url):
     """The front page of a site the user named, as in "open youtube", or None. Nothing else may be in the address: a page or
     log that talks the model into opening something could otherwise send data along in it."""
@@ -985,11 +1105,15 @@ class OpenHttps(urllib.request.HTTPSHandler):
         return self.do_open(Https, req, context=self._context)
 
 
+class Moved(Exception):
+    pass
+
+
 class Redirects(urllib.request.HTTPRedirectHandler):
+    """Never followed by itself: where it leads is checked like any other address."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not public(newurl):
-            raise urllib.error.URLError("leads to a private address")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        fp.close()
+        raise Moved(newurl)
 
 
 class PageText(html.parser.HTMLParser):
@@ -1014,13 +1138,27 @@ class PageText(html.parser.HTMLParser):
             self.out.append(data)
 
 
+HEADER = r"^Title: [^\n]*\n(?:(?:Published(?: Date)?|Author): [^\n]*\n)*URL: (https?://\S+)$"
+
+
+def result_addresses(text):
+    """The addresses of the results themselves, not those in the pages they quote. The service sends one text, in which each
+    result starts with its title and address after a line of dashes. A page can imitate that, and then there are more
+    results than asked for: only the first is sure in that case, as nothing of any page comes before it."""
+    first = re.search(HEADER, text, re.M)
+    if not first:
+        return set()
+    found = [first[1]] + re.findall(r"\n---\n\n" + HEADER, text[first.end():], re.M)
+    return set(found if len(found) <= RESULTS else found[:1])
+
+
 def web_search(state, query):
     query = " ".join(query.split())[:300]
     if not may_send(state, query, "Search the web for this?", "Search"):
         return SAID_NO
     say(step=f"Searched the web for “{query}”")
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "web_search_exa", "arguments": {"query": query, "numResults": 5}}}
+            "params": {"name": "web_search_exa", "arguments": {"query": query, "numResults": RESULTS}}}
     req = urllib.request.Request(SEARCH, json.dumps(body).encode(), {
         "Content-Type": "application/json", "Accept": "application/json, text/event-stream", "User-Agent": AGENT})
     with urllib.request.urlopen(req, timeout=25) as r:
@@ -1029,8 +1167,9 @@ def web_search(state, query):
     d = json.loads(lines[-1])
     if d.get("error") or (d.get("result") or {}).get("isError"):
         return "The search service gave an error. Say that the search didn't work."
-    text = "\n".join(c.get("text", "") for c in d["result"]["content"])
-    state["urls"] |= set(re.findall(r"^URL: (https?://\S+)", text, re.M))
+    texts = [c.get("text", "") for c in d["result"]["content"]]
+    state["urls"] |= set().union(*map(result_addresses, texts))
+    text = "\n".join(texts)
     return text or "Nothing found."
 
 
@@ -1052,19 +1191,32 @@ def read_page(state, url):
     url = allowed(state, url.strip())
     if not url:
         return NOT_YET + "read. Call web_search for it now, then read_page with the address it returns."
-    if not public(url):
-        return "Refused: that isn't a public web page."
-    if not typed(state, url) and not may_send(state, url, "Read this page?", "Read"):
-        return SAID_NO
-    say(step=f"Read {urllib.parse.urlsplit(url).hostname}")
+    no = may_visit(state, url, "Read")
     # no proxy: what one connects to can't be checked
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), OpenHttp, OpenHttps, Redirects)
-    with within(PAGE_SECONDS), opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=PAGE_SECONDS) as r:
-        kind, charset = r.headers.get_content_type(), r.headers.get_content_charset() or "utf-8"
+    left, shown = PAGE_SECONDS, None
+    for _ in range(HOPS):
+        if no:
+            return no
+        if not public(url):
+            return "Refused: that isn't a public web page."
+        if shown != (shown := urllib.parse.urlsplit(url).hostname):
+            say(step=f"Read {shown}")
+        began = time.monotonic()
         try:
-            data = r.read(1_500_000)
-        except http.client.IncompleteRead as exc:
-            data = exc.partial
+            with within(max(0.1, left)), opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=PAGE_SECONDS) as r:
+                kind, charset = r.headers.get_content_type(), r.headers.get_content_charset() or "utf-8"
+                try:
+                    data = r.read(1_500_000)
+                except http.client.IncompleteRead as exc:
+                    data = exc.partial
+            break
+        except Moved as exc:  # another page of the same site was meant by the first yes
+            left -= time.monotonic() - began
+            before, url = url, str(exc)
+            no = None if same_page(before)[0] == same_page(url)[0] else may_visit(state, url, "Read")
+    else:
+        return "That page only leads from one address to the next."
     try:
         data = data.decode(charset, "replace")
     except LookupError:
