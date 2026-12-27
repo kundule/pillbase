@@ -111,7 +111,7 @@ Now: {now}. Home folder: {home}.
 
 SECRET = re.compile(r"(^|/)(\.ssh|\.gnupg|\.password-store|\.aws|\.kube|\.docker|\.mozilla|\.zen|\.librewolf|keyrings|kwalletd|\.claude(\.json)?"
                     r"|chromium|BraveSoftware|vivaldi|Bitwarden[^/]*|shadow|\.netrc|\.pgpass|\.git-credentials|gh/hosts\.yml"
-                    r"|pillbase-dictate|shot-index[^/]*|cliphist[^/]*|clip-pins|pillbase-clip|\.?thunderbird|google-chrome[^/]*|microsoft-edge[^/]*"
+                    r"|pillbase-dictate|shot-index[^/]*|cliphist[^/]*|clip-pins|clip-drag|pillbase-clip|\.?thunderbird|google-chrome[^/]*|microsoft-edge[^/]*"
                     r"|\.(?:config|cache|local/share)/(?:mozilla|zen|librewolf|opera[^/]*|discord[^/]*|vesktop|Signal[^/]*|TelegramDesktop|Element)"
                     r"|\.var/app/[^/]*(?:firefox|zen|chrom|brave|vivaldi|librewolf|opera|edge|thunderbird|discord|vesktop|signal|telegram)[^/]*"
                     r"|auth\.json|rclone\.conf|restic|wireguard|cookies[^/]*|\.env[^/]*|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|kdbx|p12|pfx)"

@@ -17,6 +17,8 @@ Singleton {
     /** What the panel lists: pins first, then the rest of the history. */
     readonly property var items: pins.concat(entries.filter(e => twins.indexOf(e.id) === -1))
     readonly property int count: items.length
+    /** An entry is being dragged into an app; the pill does not take it for a file to install. */
+    property bool dragging: false
     /** An entry was pinned or unpinned and now has this id. */
     signal moved(string id)
 

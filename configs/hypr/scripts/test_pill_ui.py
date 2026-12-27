@@ -322,7 +322,52 @@ DOOR = r"""
 }
 """
 
-# A plain app: one window per `add`, with a colour and title of its own.
+# The desktop's file-transfer portal, which Qt passes dragged files through and which cannot run in here: it needs FUSE. As with
+# the real one, a key works once.
+PORTAL = """
+import os
+from gi.repository import Gio, GLib
+XML = (\"\"\"<node><interface name="org.freedesktop.portal.FileTransfer">
+<method name="StartTransfer"><arg type="a{sv}" direction="in"/><arg type="s" direction="out"/></method>
+<method name="AddFiles"><arg type="s" direction="in"/><arg type="ah" direction="in"/><arg type="a{sv}" direction="in"/></method>
+<method name="RetrieveFiles"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="as" direction="out"/></method>
+<method name="StopTransfer"><arg type="s" direction="in"/></method>
+<signal name="TransferClosed"><arg type="s"/></signal><property name="version" type="u" access="read"/></interface></node>\"\"\")
+files = {}
+def call(bus, sender, path, iface, method, args, inv):
+    if method == "StartTransfer":
+        key = "key%d" % (len(files) + 1)
+        files[key] = []
+        inv.return_value(GLib.Variant("(s)", (key,)))
+    elif method == "AddFiles":
+        fds = inv.get_message().get_unix_fd_list()
+        files[args[0]] += [os.readlink("/proc/self/fd/%d" % fds.get(i)) for i in range(fds.get_length())]
+        inv.return_value(None)
+    elif method == "RetrieveFiles":
+        got, files[args[0]] = files.get(args[0]), None
+        if got is None:
+            inv.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Invalid transfer")
+        else:
+            inv.return_value(GLib.Variant("(as)", (got,)))
+    else:
+        inv.return_value(None)
+def acquired(bus, name):
+    bus.register_object("/org/freedesktop/portal/documents", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], call, lambda *a: GLib.Variant("u", 1), None)
+Gio.bus_own_name(Gio.BusType.SESSION, "org.freedesktop.portal.Documents", 0, acquired, lambda *a: print("ready", flush=True), lambda *a: os._exit(1))
+GLib.MainLoop().run()
+"""
+
+
+def portal(r):
+    """Starts it once; False without python-gobject."""
+    if not hasattr(r, "portal"):
+        r.portal = subprocess.Popen([sys.executable, "-c", PORTAL], stdout=subprocess.PIPE, text=True)
+        r.procs.append(r.portal)
+        r.portal_up = r.portal.stdout.readline().strip() == "ready"
+    return r.portal_up
+
+
+# A plain app: one window per `add`, with a colour and title of its own. It takes any drop, and files can be dragged out of it.
 APP = """
 import QtQuick
 import Quickshell
@@ -330,8 +375,12 @@ import Quickshell.Io
 ShellRoot {
     id: root
     property var names: []
+    property var files: []
+    property var got: null
     IpcHandler {
         target: "app"
+        function carry(file: string): void { root.files = file.length ? [file] : []; }
+        function dropped(): string { return JSON.stringify(root.got); }
         function add(name: string): void { root.names = root.names.concat([name]); }
         function clear(): void { root.names = []; }
     }
@@ -342,6 +391,24 @@ ShellRoot {
             title: modelData
             color: Qt.hsla((modelData.length * 37 + modelData.charCodeAt(0) * 53) % 100 / 100, 0.4, 0.3, 1)
             Text { anchors.centerIn: parent; text: parent.title ?? ""; color: "white" }
+            DropArea {
+                anchors.fill: parent
+                onDropped: (d) => {
+                    root.got = { text: d.text, urls: d.urls.map(u => String(u)), formats: d.formats, image: d.formats.indexOf("image/png") >= 0 ? d.getDataAsArrayBuffer("image/png").byteLength : 0 };
+                    d.accept(Qt.CopyAction);
+                }
+            }
+            Item {
+                id: load
+                Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.CopyAction
+                Drag.mimeData: ({ "text/uri-list": root.files.map(f => "file://" + encodeURI(f)).join("\\r\\n") })
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: root.files.length > 0
+                onPositionChanged: if (pressed) load.Drag.active = true
+            }
         }
     }
 }
@@ -540,6 +607,21 @@ class Rig:
             return win["at"][0] + x, win["at"][1] + y
         mon = [m for m in self.hypr("monitors") if m["name"] == item["mon"]][0]
         return mon["x"] + x, mon["y"] + y
+
+    def pull(self, start, *stops):
+        """Presses at the first point, moves on through the others in small steps and keeps the button down."""
+        self.move(*start)
+        time.sleep(0.1)
+        self.mouse.button(True)
+        for stop in stops:
+            for i in range(1, 13):
+                self.move(start[0] + (stop[0] - start[0]) * i / 12, start[1] + (stop[1] - start[1]) * i / 12)
+                time.sleep(0.025)
+            start = stop
+
+    def drop(self):
+        time.sleep(0.15)
+        self.mouse.button(False)
 
     def click_on(self, text=None, name="", code=0x110):
         found = self.until(lambda: self.find(text, name), "%r to show" % (text or name))
@@ -852,6 +934,52 @@ def clipboard_preview(r):
     r.key("Tab")
     r.until(lambda: not r.find(name="clipPreviewImage") and abs(r.settled()["w"] - narrow) < 2, "the preview to go")
     r.until(lambda: not os.path.exists(RUN + "/pillbase-clip"), "the image's copy to be removed")
+    need(not r.complaints(), "the pill complained")
+
+
+@check
+def clipboard_drag(r):
+    """Texts and images are dragged out of the clipboard panel into an app, whole, and a click still copies."""
+    missing = [p for p in ("cliphist", "magick") if not shutil.which(p)]
+    if missing:
+        return "no " + ", ".join(missing)
+    if not portal(r):
+        return "no python-gobject"
+
+    def carry(row, wrong=""):
+        r.ipc("pill", "page", r.MON, "clipboard")
+        r.opened("clipboard")
+        at = r.until(lambda: r.find(row), "the row")[0]
+        r.settled()
+        r.pull(r.point(at), (960, 500), (960, 800))
+        r.until(lambda: r.pill()["mode"] == "rest", "the panel to make way" + wrong)
+        time.sleep(0.4)  # the image is written out meanwhile
+        r.move(970, 810)
+        r.drop()
+
+    def got():
+        return json.loads(r.ipc("app", "dropped", config="app") or "null")
+
+    text = "Two  lines,\nboth – whole " + "x" * 6000
+    subprocess.run("magick -size 900x500 gradient:orange-navy png:- | cliphist store", shell=True, check=True)
+    subprocess.run(["cliphist", "store"], input=text, text=True, check=True)
+    r.window("Editor")
+    carry("^Two lines")
+    r.until(lambda: got() and got()["text"] == text, "the text to arrive")
+    r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+    for _ in range(2):  # the second one follows while the first is still on offer
+        carry("^png 900×500$")
+        r.until(lambda: got() and got()["urls"], "the image to arrive")
+        file = got()["urls"][0][len("file://"):]
+        need(open(file, "rb").read(4) == b"\x89PNG" and got()["image"] == os.path.getsize(file), "the image is not whole: %s" % got())
+        need(os.stat(file).st_mode & 0o77 == 0, "others can read the image")
+        time.sleep(0.3)
+    r.ipc("pill", "page", r.MON, "clipboard")
+    r.opened("clipboard")
+    r.settled()
+    r.click_on("^Two lines")
+    r.until(lambda: r.pill()["mode"] == "rest", "the click to copy and close")
+    r.until(lambda: r.run("wl-paste", "-n") == text, "the text on the clipboard")
     need(not r.complaints(), "the pill complained")
 
 

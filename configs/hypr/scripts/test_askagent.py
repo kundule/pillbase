@@ -207,7 +207,7 @@ def main():
 
     home = a.HOME
     for p in ("~/.ssh/config", "~/.ssh/id_ed25519", "~/x/.env", "~/my-passwords.txt", "~/.mozilla/firefox/x", "/etc/shadow", "~/.claude.json", "~/.bash_history",
-              "~/.local/share/pillbase-dictate/history.json", "~/.cache/pillbase/shot-index.json", "~/.cache/cliphist/db", "~/.local/state/pillbase/clip-pins/1.txt", "~/.config/mozilla/x",
+              "~/.local/share/pillbase-dictate/history.json", "~/.cache/pillbase/shot-index.json", "~/.cache/cliphist/db", "~/.local/state/pillbase/clip-pins/1.txt", "~/.cache/pillbase/clip-drag/clipboard-1.png", "~/.config/mozilla/x",
               "~/.config/zen/x", "~/.config/google-chrome-beta/x", "~/.thunderbird/x", "~/.var/app/org.mozilla.firefox/x"):
         assert a.local(p)[0] is None, p
     assert "outside" in a.local("/proc/self/environ")[1]

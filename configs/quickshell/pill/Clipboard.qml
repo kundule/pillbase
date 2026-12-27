@@ -323,6 +323,8 @@ PillSurface {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         snapMode: ListView.SnapToItem
+        /** A mouse drags entries out and scrolls with its wheel; a finger still flicks. */
+        acceptedButtons: Qt.NoButton
         model: root.results.length
 
         delegate: Item {
@@ -363,13 +365,23 @@ PillSurface {
                 id: rowArea
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
+                onPressed: (mouse) => {
+                    if (mouse.source === Qt.MouseEventNotSynthesized)
+                        carry.press(row.entry, content, mouse.x, mouse.y);
+                }
+                onPositionChanged: (mouse) => carry.move(mouse.x, mouse.y)
+                onReleased: carry.release()
+                onCanceled: carry.release()
                 onClicked: {
+                    if (carry.pulled)
+                        return;
                     root.selectedIndex = row.index;
                     root.activate();
                 }
             }
 
             Item {
+                id: content
                 anchors.fill: parent
                 anchors.leftMargin: Theme.sp.m * root.s
                 anchors.rightMargin: Theme.sp.m * root.s
@@ -523,6 +535,14 @@ PillSurface {
         visible: preview.visible
         opacity: preview.opacity
         color: Theme.hair
+    }
+
+    /** Keeps the pill from unloading this panel in the middle of a drag. */
+    readonly property bool busy: carry.busy
+
+    ClipDrag {
+        id: carry
+        onStarted: root.requestClose()
     }
 
     ClipPreview {
