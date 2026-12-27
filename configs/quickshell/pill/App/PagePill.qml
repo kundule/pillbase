@@ -416,6 +416,19 @@ AppPage {
         }
 
         AppRow {
+            label: "Hold Super to show it"
+            sub: "The hidden pill comes back over your windows until you let go"
+            key: "pill.hideSuper"
+            visible: Flags.pillAutoHide
+
+            AppToggle {
+                s: page.s
+                checked: Flags.pillHideSuper
+                onToggled: (on) => Flags.pillHideSuper = on
+            }
+        }
+
+        AppRow {
             label: "Pixel shift"
             sub: "Nudge the pill a few pixels every few minutes against burn-in"
             key: "pill.pixelShift"

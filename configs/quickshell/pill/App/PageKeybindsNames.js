@@ -30,7 +30,7 @@ var APPS = {
     hyprpicker: "Color picker", firefox: "Browser", chromium: "Browser", "zen-browser": "Browser"
 };
 
-var GLOBALS = { mediaToggle: "Play or pause", mediaNext: "Next track", mediaPrev: "Previous track" };
+var GLOBALS = { mediaToggle: "Play or pause", mediaNext: "Next track", mediaPrev: "Previous track", reveal: "Show the hidden pill (hold)" };
 
 function cap(w) {
     return w.length > 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w;

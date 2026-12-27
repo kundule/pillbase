@@ -195,6 +195,31 @@ ShellRoot {
         root.peekMon = root.peekMon === mon ? "" : mon;
     }
 
+    /** The monitor whose hidden pill shows while Super is held. Not a peek: that one pins the pill open. */
+    property string revealMon: ""
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "reveal"
+        description: "Show a hidden pill while held"
+        onPressed: if (Flags.pillHideSuper && Flags.pillAutoHide && !Flags.gameMode) revealWait.restart()
+        onReleased: {
+            revealWait.stop();
+            root.revealMon = "";
+        }
+    }
+    /** Long enough that Super with another key doesn't flash the pill. */
+    Timer {
+        id: revealWait
+        interval: 250
+        onTriggered: root.revealMon = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    }
+    /** In case the release never arrives, as when the screen locks with Super down. */
+    Timer {
+        interval: 15000
+        running: root.revealMon.length > 0
+        onTriggered: root.revealMon = ""
+    }
+
     Process {
         id: awakeNote
     }
@@ -413,7 +438,9 @@ ShellRoot {
                 running: overlay.hideHere && !overlay.pillBusy && !overlay.idleCollapsed
                 onTriggered: overlay.idleCollapsed = true
             }
-            readonly property bool autoHidden: hideHere && idleCollapsed && !summoned && !monFullscreen
+            /** Folded away; `autoHidden` leaves out the while Super shows it, when windows stay where they are. */
+            readonly property bool folded: hideHere && idleCollapsed && !summoned && !monFullscreen
+            readonly property bool autoHidden: folded && root.revealMon !== modelData.name
             readonly property bool pillHidden: (fullscreenQuiet && !levelOver) || autoHidden
 
             /** The collapsed line: what stays lit while hidden, and the strip to hover to bring the pill back. */
@@ -449,7 +476,7 @@ ShellRoot {
             screen: modelData
             color: "transparent"
             exclusionMode: ExclusionMode.Normal
-            exclusiveZone: Flags.gameMode ? 34 * s : autoHidden ? lineReserve : reservedH
+            exclusiveZone: Flags.gameMode ? 34 * s : folded ? lineReserve : reservedH
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: (surfaceOpen || pill.quickChoosing) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             WlrLayershell.namespace: "pill"

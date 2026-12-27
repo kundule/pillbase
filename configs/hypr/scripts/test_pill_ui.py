@@ -533,6 +533,11 @@ class Rig:
     def type(self, text):
         self.keyboard.type(text)
 
+    def hold_super(self, down):
+        self.keyboard.send(self.keyboard.MODS["logo"][0], down)
+        self.keyboard.request(self.keyboard.keyboard, 2, "uuuu", self.keyboard.MODS["logo"][1] if down else 0, 0, 0, 0)
+        self.keyboard.roundtrip()
+
     def key(self, key, *mods):
         self.keyboard.key(key, *mods)
 
@@ -726,6 +731,53 @@ def auto_hide(r):
         r.move(960, 2)
         r.until(lambda: r.pill()["mode"] == "hover" and not r.pill()["hidden"], "the mouse to bring it back")
     finally:
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+
+
+@check
+def hold_super(r):
+    """Holding Super shows a hidden pill over the windows, which stay put; a quick shortcut doesn't."""
+    r.window("Editor")
+
+    def top():
+        return r.hypr("clients")[0]["at"][1]
+
+    def shown():
+        return not r.pill()["hidden"]
+    r.ipc("test", "setFlag", "pillHideDelay", "1")
+    r.ipc("test", "setFlag", "pillAutoHide", "true")
+    try:
+        r.until(lambda: r.pill()["autoHidden"] and r.pill()["opacity"] == 0, "the pill to hide")
+        time.sleep(0.5)
+        place = top()
+        r.hold_super(True)
+        r.until(shown, "Super to bring it back")
+        r.until(lambda: r.pill()["opacity"] == 1, "it to fade in")
+        r.picture("hold-super")
+        time.sleep(1.5)
+        need(shown() and top() == place, "it left, or the window moved to %s from %s" % (top(), place))
+        r.hold_super(False)
+        r.until(lambda: r.pill()["hidden"], "it to go again")
+        need(top() == place, "the window moved")
+        r.key("j", "logo")
+        for _ in range(8):
+            need(not shown(), "a quick shortcut showed it")
+            time.sleep(0.06)
+        # a shortcut that changes what the keys do, before Super is up
+        r.hold_super(True)
+        r.until(shown, "Super to bring it back")
+        r.lua('hl.define_submap("held-test", function() hl.bind("F12", hl.dsp.submap("reset")) end)')
+        r.dispatch('hl.dsp.submap("held-test")')
+        r.hold_super(False)
+        r.dispatch('hl.dsp.submap("reset")')
+        r.until(lambda: r.pill()["hidden"], "it to go although another mode was on")
+        r.ipc("test", "setFlag", "pillHideSuper", "false")
+        r.hold_super(True)
+        time.sleep(0.6)
+        need(not shown(), "it showed with the setting off")
+    finally:
+        r.hold_super(False)
+        r.ipc("test", "setFlag", "pillHideSuper", "true")
         r.ipc("test", "setFlag", "pillAutoHide", "false")
 
 

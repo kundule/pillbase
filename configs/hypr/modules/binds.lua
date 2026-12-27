@@ -78,6 +78,7 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), { loc
 hl.bind("XF86AudioPlay",        hl.dsp.global("quickshell:mediaToggle"),                           { locked = true, submap_universal = true })
 hl.bind("XF86AudioNext",        hl.dsp.global("quickshell:mediaNext"),                             { locked = true, submap_universal = true })
 hl.bind("XF86AudioPrev",        hl.dsp.global("quickshell:mediaPrev"),                             { locked = true, submap_universal = true })
+hl.bind("Super_L",          hl.dsp.global("quickshell:reveal"), { non_consuming = true }) -- Show a hidden pill (hold)
 hl.bind("Alt_R",            hl.dsp.global("quickshell:dictate")) -- Dictation (hold to talk, double-tap to lock)
 hl.bind("ISO_Level3_Shift", hl.dsp.global("quickshell:dictate")) -- Dictation on layouts where Right Alt is AltGr (gb, de, ...)
 hl.bind(mod .. " + W", hl.dsp.exec_cmd("app.zen_browser.zen")) -- zen browser

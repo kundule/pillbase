@@ -58,6 +58,7 @@ Singleton {
     property alias pillHideLine: adapter.pillHideLine
     property alias pillPixelShift: adapter.pillPixelShift
     property alias pillHideToasts: adapter.pillHideToasts
+    property alias pillHideSuper: adapter.pillHideSuper
     property alias tailReceive: adapter.tailReceive
     property alias pillHideOn: adapter.pillHideOn
     property alias pillHideSkip: adapter.pillHideSkip
@@ -204,6 +205,8 @@ Singleton {
             property bool pillPixelShift: true
             /** While auto-hidden, a notification brings the pill back to show it. Off keeps it collapsed (notifications still land in the inbox). */
             property bool pillHideToasts: false
+            /** Holding Super shows a hidden pill until it is let go. */
+            property bool pillHideSuper: true
             /** Fetch files your other Tailscale machines send into Downloads. See Taildrop. */
             property bool tailReceive: true
             /** Legacy single-screen pick; Screens migrates it into pillHideSkip once and clears it. */
