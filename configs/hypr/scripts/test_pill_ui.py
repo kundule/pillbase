@@ -303,11 +303,14 @@ DOOR = r"""
             for (const w of testDoor.windows())
                 testDoor.walk(w.item, it => {
                     if (name.length > 0 ? it.objectName === name : typeof it.text === "string" && it.text.length > 0)
-                        out.push(Object.assign(testDoor.box(it, w.mon), { text: typeof it.text === "string" ? it.text : "" }));
+                        out.push(Object.assign(testDoor.box(it, w.mon), { text: typeof it.text === "string" ? it.text : "",
+                            color: String(it.color ?? ""), opacity: it.opacity }));
                 });
             return JSON.stringify(out);
         }
         function openPage(id: string): void { appLoader.item.present(id); }
+        function setRecording(on: bool): void { ScreenRec.recording = on; }
+        function setBattery(present: bool, low: bool): void { Battery.present = present; Battery.low = low; }
         function setFlag(name: string, json: string): void { Flags[name] = JSON.parse(json); }
     }
 }
@@ -393,6 +396,12 @@ class Rig:
         text = text.replace('import "App"\n', 'import "App"\nimport "App/pages.js" as TestPages\n', 1)
         text = text.replace(marker, marker.replace("Variants {", "Variants {\n        id: testOverlays"))
         self.write(shell, text[:-1] + DOOR)
+        battery = HOME + "/.config/quickshell/pill/Singletons/Battery.qml"
+        text = open(battery).read()
+        for prop in ("present", "low"):  # there is no battery in here, so checks say what it does
+            need(text.count("readonly property bool %s:" % prop) == 1, "Battery.qml no longer looks the way this test expects")
+            text = text.replace("readonly property bool %s:" % prop, "property bool %s:" % prop)
+        self.write(battery, text)
         self.write(RUN + "/app/shell.qml", APP)
         if shutil.which("cliphist"):  # it calls an empty history an error, which only a new machine has
             subprocess.run(["cliphist", "store"], input="Copied before", text=True, check=True)
@@ -732,6 +741,75 @@ def auto_hide(r):
         r.until(lambda: r.pill()["mode"] == "hover" and not r.pill()["hidden"], "the mouse to bring it back")
     finally:
         r.ipc("test", "setFlag", "pillAutoHide", "false")
+
+
+@check
+def line_signals(r):
+    """The hidden pill's line is red on low battery, pulses while recording and lights once for a notification."""
+    def notify():
+        r.run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method",
+              "org.freedesktop.Notifications.Notify", "Tester", "0", "", "Kettle", "The water is hot", "[]", "{}", "1500")
+
+    def line():
+        found = r.find(name="hideLine")
+        return found[0]["color"] if found else ""
+
+    def lit():
+        return r.find(name="hideLineLight")
+
+    def dark(seconds, why):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            need(not lit(), why)
+            time.sleep(0.05)
+    red = "#e0533f"
+    recorder = None
+    r.window("Editor")
+    r.ipc("test", "setFlag", "pillHideDelay", "1")
+    r.ipc("test", "setFlag", "pillHideToasts", "false")
+    r.ipc("test", "setFlag", "pillAutoHide", "true")
+    try:
+        r.until(lambda: r.pill()["autoHidden"] and line(), "the line")
+        plain = line()
+        need(plain != red and not lit(), "the line is not plain at rest: " + plain)
+        r.ipc("test", "setBattery", "true", "true")
+        r.until(lambda: line() == red, "red on low battery")
+        dark(0.5, "low battery pulses")
+        r.picture("line-battery")
+        r.ipc("test", "setBattery", "false", "true")
+        r.until(lambda: line() == plain, "the plain line without a battery")
+
+        notify()
+        got = r.until(lit, "a notification to light it")
+        need(got[0]["color"] != red and r.pill()["autoHidden"], "wrong light, or the pill came out: %s" % got)
+        r.until(lambda: not lit(), "the light to go out")
+        dark(2, "it lit twice for one notification")
+        r.ipc("test", "setFlag", "dnd", "true")
+        notify()
+        dark(1.5, "it lit on do not disturb")
+        r.ipc("test", "setFlag", "dnd", "false")
+
+        # the pill looks for a real recorder every second
+        recorder = subprocess.Popen(["gpu-screen-recorder", "60"], executable=shutil.which("sleep"))
+        r.ipc("test", "setRecording", "true")
+        r.until(lambda: r.pill()["autoHidden"] and line() == red, "the pill to hide while recording", 12)
+        for _ in range(2):
+            r.until(lit, "a pulse")
+            r.picture("line-recording")
+            r.until(lambda: not lit(), "the pulse to end")
+        r.ipc("test", "setFlag", "reduceMotion", "true")
+        dark(5, "it pulses with reduced motion")
+        need(line() == red, "not red with reduced motion")
+        r.ipc("test", "setFlag", "pillHideLine", "false")
+        r.until(lambda: not r.pill()["hidden"], "a recording to keep the pill out when there is no line")
+    finally:
+        if recorder:
+            recorder.kill()
+            recorder.wait()
+        r.ipc("test", "setRecording", "false")
+        r.ipc("test", "setBattery", "false", "false")
+        for flag, value in (("reduceMotion", "false"), ("pillHideLine", "true"), ("dnd", "false"), ("pillAutoHide", "false")):
+            r.ipc("test", "setFlag", flag, value)
 
 
 @check

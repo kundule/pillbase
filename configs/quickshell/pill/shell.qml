@@ -416,14 +416,15 @@ ShellRoot {
             /**
              * Auto-hide (burn-in care): after a quiet spell at rest the pill collapses to a thin line and windows grow
              * into its band, like a dynamic island. Anything that needs the pill (hover, a toast, the OSD, an open
-             * surface, a pin, a recording) brings it back and restarts the wait.
+             * surface, a pin) brings it back and restarts the wait. A recording shows on the line, so it only keeps the pill
+             * out when there is no line.
              */
             /**
              * The toast exemption (also automatic OSDs: Spotify's track change, battery) is inlined, not a separate property: with an intermediate, pillBusy could re-evaluate
              * before it on a mode change, read a stale false, and un-collapse the pill for a frame. The reset is deferred
              * for the same reason, so only a busy state that survives the binding pass brings the pill back.
              */
-            readonly property bool pillBusy: modal || pill.hovered || pill.held || ScreenRec.recording
+            readonly property bool pillBusy: modal || pill.hovered || pill.held || (ScreenRec.recording && !Flags.pillHideLine)
                 || (Dictate.active && Dictate.mon === pill.screenName)
                 || (pill.mode !== "rest" && !pill.osdOver && !((pill.mode === "toast"
                         || (pill.mode === "osd" && (pill.osdKind === "track" || pill.osdKind === "battery")))
@@ -446,6 +447,10 @@ ShellRoot {
             /** The collapsed line: what stays lit while hidden, and the strip to hover to bring the pill back. */
             readonly property real lineH: Math.max(2, Math.round(3 * s))
             readonly property real lineReserve: Flags.pillHideLine ? lineH + Math.round(3 * s) : 0
+
+            /** What the line has to say for as long as it lasts; a notification only lights it once, on top of this. */
+            readonly property bool lineShown: autoHidden && Flags.pillHideLine
+            readonly property string lineSignal: ScreenRec.recording ? "recording" : Battery.present && Battery.low ? "battery" : ""
 
             /** Pixel shift: a small random offset every few minutes, applied to the pill and the line alike. */
             property real shiftX: 0
@@ -581,22 +586,63 @@ ShellRoot {
                     e.accepted = pill.current !== null && pill.current.handleRelease(e) === true;
                 }
 
-                Rectangle {
+                Item {
                     id: hideLine
                     width: Math.round(pill.restW * 0.45)
                     height: overlay.lineH
-                    radius: height / 2
                     x: (parent.width - width) / 2 + overlay.shiftX
                     y: Math.round((overlay.lineReserve - height) / 2) + overlay.shiftY
-                    color: Theme.cream
                     visible: opacity > 0
-                    opacity: overlay.autoHidden && Flags.pillHideLine ? 0.45 : 0
+                    opacity: overlay.lineShown ? 1 : 0
                     Behavior on opacity {
                         NumberAnimation {
                             duration: Motion.morph
                             easing.type: Motion.easeMorph
                             easing.bezierCurve: Motion.morphCurve
                         }
+                    }
+
+                    /** One rise and fall, then dark again: burn-in care, and nothing is redrawn in between. */
+                    function shine(color: color, peak: real): void {
+                        light.stop();
+                        lit.color = color;
+                        rise.to = peak;
+                        light.start();
+                    }
+
+                    Rectangle {
+                        objectName: "hideLine"
+                        anchors.fill: parent
+                        radius: height / 2
+                        color: overlay.lineSignal.length > 0 ? Theme.danger : Theme.cream
+                        opacity: 0.45
+                        Behavior on color { ColorAnimation { duration: Motion.standard } }
+                    }
+                    Rectangle {
+                        id: lit
+                        objectName: "hideLineLight"
+                        anchors.fill: parent
+                        radius: height / 2
+                        opacity: 0
+                    }
+                    SequentialAnimation {
+                        id: light
+                        NumberAnimation { id: rise; target: lit; property: "opacity"; duration: Motion.standard; easing.type: Motion.easeStandard }
+                        NumberAnimation { target: lit; property: "opacity"; to: 0; duration: Motion.heat; easing.type: Easing.InOutQuad }
+                    }
+                    /** The recording pulse. With reduced motion the line only stays red. */
+                    Timer {
+                        interval: 4000
+                        repeat: true
+                        triggeredOnStart: true
+                        running: overlay.lineShown && overlay.lineSignal === "recording" && !Motion.calm
+                        onTriggered: if (!light.running) hideLine.shine(Theme.danger, 0.75)
+                    }
+                    /** `flash` is only set for what may pop up, so do not disturb and muted apps stay dark. */
+                    Connections {
+                        target: Notifs
+                        enabled: overlay.lineShown && !Flags.pillHideToasts
+                        function onFlashChanged() { if (Notifs.flash) hideLine.shine(Theme.bright, 0.9); }
                     }
                 }
 

@@ -391,7 +391,7 @@ AppPage {
 
         AppRow {
             label: "Show line"
-            sub: "Keep a thin line where the pill was; off hides it completely"
+            sub: "Keep a thin line where the pill was: red on low battery, pulsing while recording, lit once by a notification. Off hides it completely"
             key: "pill.hideLine"
             visible: Flags.pillAutoHide
 
