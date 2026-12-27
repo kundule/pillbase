@@ -30,10 +30,25 @@ locked() {
 }
 locked 20 && exit 0
 pgrep -f "qs -c lock$" >/dev/null || setsid -f "$HOME/.config/hypr/scripts/watchdog.sh" lock >/dev/null 2>&1
-i=0
-until qs -c lock ipc call lock lock >/dev/null 2>&1; do
-    i=$((i + 1))
-    [ "$i" -ge 30 ] && break
-    sleep 0.2
+
+# A hung daemon never answers, and one the watchdog restarts (after 6 to 9 s) knows nothing of this request, so keep
+# asking for 20 s. The flag is watched all the while: once it was locked nothing may ask again, the user may have unlocked.
+n=0
+while [ "$n" -lt 10 ]; do
+    timeout -k 1 2 sh -c 'until qs -c lock ipc call lock lock; do sleep 0.2; done' >/dev/null 2>&1 &
+    ask=$!
+    if locked 20; then
+        kill "$ask" 2>/dev/null
+        exit 0
+    fi
+    n=$((n + 1))
 done
-locked 30
+
+# Said once, however many requests fail together.
+{
+    flock -n 8 || exit
+    timeout 5 notify-send -u critical -a Pillbase "The screen is not locked" \
+        "The lock screen does not answer. Try again, or log out before you leave the computer."
+    sleep 30
+} 8>"$dir/pillbase-lock-failed" >/dev/null 2>&1 &
+exit 1

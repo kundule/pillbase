@@ -359,7 +359,7 @@ FocusScope {
             anchors.rightMargin: 46 * content.s
             verticalAlignment: TextInput.AlignVCenter
             horizontalAlignment: TextInput.AlignHCenter
-            echoMode: TextInput.Normal
+            echoMode: content.reveal ? TextInput.Normal : TextInput.Password
             color: content.reveal ? Theme.bright : "transparent"
             font.family: Theme.font
             font.pixelSize: 15 * content.s
@@ -367,6 +367,38 @@ FocusScope {
             clip: true
             focus: true
             enabled: !content.authenticating
+
+            /**
+             * Keys that would bring the clipboard in, take the password out or bring a deleted one back. Of the Ctrl keys
+             * only plain editing is left: some of the others copy too, like Ctrl+K. Ctrl+Alt is AltGr on some layouts.
+             */
+            function barred(event: var): bool {
+                const std = [StandardKey.Copy, StandardKey.Cut, StandardKey.Paste, StandardKey.Undo, StandardKey.Redo,
+                    StandardKey.SelectAll, StandardKey.DeleteEndOfLine, StandardKey.DeleteCompleteLine];
+                const own = [Qt.Key_Copy, Qt.Key_Cut, Qt.Key_Paste, Qt.Key_Undo, Qt.Key_Redo];
+                if (own.includes(event.key) || std.some(k => event.matches(k)))
+                    return true;
+                const edit = [Qt.Key_Backspace, Qt.Key_Delete, Qt.Key_Left, Qt.Key_Right, Qt.Key_Home, Qt.Key_End, Qt.Key_Return, Qt.Key_Enter];
+                return (event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.AltModifier) && !edit.includes(event.key);
+            }
+            Keys.onPressed: event => {
+                if (event.matches(StandardKey.DeleteCompleteLine))
+                    input.clear();
+                event.accepted = input.barred(event);
+            }
+
+            /** Takes every mouse button from the field, which would select with one and paste with another. */
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                cursorShape: Qt.IBeamCursor
+                onPressed: mouse => {
+                    input.forceActiveFocus();
+                    if (content.reveal && mouse.button === Qt.LeftButton)
+                        input.cursorPosition = input.positionAt(mouse.x, mouse.y);
+                }
+            }
+
             onTextChanged: {
                 if (text.length > 0)
                     content.showError = false;
