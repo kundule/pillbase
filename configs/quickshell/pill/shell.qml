@@ -360,6 +360,12 @@ ShellRoot {
         }
     }
 
+    /** What an app may see when it asks to share the screen. */
+    SharePicker {
+        id: sharePicker
+        onOpening: root.close()
+    }
+
     /** Quickshell looks for the apps when first asked, so ask before the launcher needs them. */
     Timer {
         interval: 2000

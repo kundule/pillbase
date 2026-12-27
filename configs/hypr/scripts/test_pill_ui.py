@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -272,6 +273,8 @@ DOOR = r"""
         }
         function windows(): var {
             const out = testOverlays.instances.map(o => ({ mon: o.modelData.name, item: o.contentItem, overlay: o }));
+            for (const o of sharePicker.windows.instances)
+                out.push({ mon: o.mon, item: o.contentItem });
             if (appLoader.item)
                 out.push({ mon: "settings", item: appLoader.item.contentItem });
             return out;
@@ -1458,6 +1461,170 @@ def map_auto_hide(r):
         map_right(r, "the window pushed down again")
     finally:
         r.ipc("test", "setFlag", "pillAutoHide", "false")
+
+
+# What an app may see when it asks to share the screen: share-pick.py as the screen portal would run it.
+
+STOCK = """#!/bin/sh
+echo "$@" > "$XDG_RUNTIME_DIR/stock-args"
+echo "[SELECTION]/screen:STOCK"
+"""
+
+
+class Share:
+    """One request for the screen, with lists in the portal's own format."""
+
+    def __init__(self, r, *args):
+        r.write(HOME + "/stock/hyprland-share-picker", STOCK)
+        os.chmod(HOME + "/stock/hyprland-share-picker", 0o755)
+        wins = "".join("%d[HC>]%s[HT>]%s[HE>]%d[HA>]" % (100 + i, c["class"], c["title"], int(c["address"], 16)) for i, c in enumerate(r.hypr("clients")))
+        self.ids = {c["title"]: 100 + i for i, c in enumerate(r.hypr("clients"))}
+        outs = "".join("%d:%s:%d:%d:%d:%d;" % (len(m["name"]), m["name"], m["x"], m["y"], m["width"], m["height"]) for m in r.hypr("monitors"))
+        spaces = "7[HN>]1:1[HM>]1:%d:%s[HE>]8[HN>]5:a[HE>[HM>]0:[HE>]" % (len(r.MON), r.MON)
+        env = dict(os.environ, PATH=HOME + "/stock:" + os.environ["PATH"], XDPH_WINDOW_SHARING_LIST=wins, XDPH_OUTPUT_SHARING_LIST=outs, XDPH_WORKSPACE_SHARING_LIST_V3=spaces)
+        self.began = time.monotonic()
+        self.proc = subprocess.Popen([HOME + "/.config/hypr/scripts/share-pick.py", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+
+    def said(self, seconds=5):
+        out, self.err = self.proc.communicate(timeout=seconds)
+        self.took = time.monotonic() - self.began
+        return out.strip()
+
+
+def share_open(r, *args):
+    s = Share(r, *args)
+    r.until(lambda: r.find("^An app wants") or s.proc.poll() is not None, "the share picker")
+    if s.proc.poll() is not None:
+        raise Failed("the picker ended at once: %r %s" % (s.said(), s.err))
+    return s
+
+
+def share_gone(r):
+    r.until(lambda: not r.find("^An app wants"), "the share picker to close")
+    left = glob.glob(RUN + "/pillbase-share-*")
+    need(not left, "it left %s behind" % left)
+
+
+def share_got(r, s, want):
+    got = s.said()
+    need(got == want, "the portal would get %r, not %r. %s" % (got, want, s.err))
+    share_gone(r)
+
+
+@check
+def share_picker(r):
+    """Asked to share the screen, the pill offers windows, screens, workspaces and areas, and the portal gets what was picked."""
+    r.window("Editor")
+    r.window("Hidden notes", 5)
+    c = r.until(lambda: [c for c in r.hypr("clients") if c["title"] == "Editor" and c["at"][1] > 20], "the window in place")[0]
+    x, y = c["at"][0] + 300, c["at"][1] + 200
+
+    s = share_open(r)
+    r.move(x, y)
+    r.until(lambda: r.find("^Editor$", "shareName"), "the window to be named")
+    r.picture("share-window")
+    r.click(x, y)
+    share_got(r, s, "[SELECTION]/window:%d" % s.ids["Editor"])
+
+    s = share_open(r)
+    r.move(2, 600)
+    r.until(lambda: r.find("^All of " + r.MON, "shareName"), "the whole screen to be named")
+    r.click(2, 600)
+    share_got(r, s, "[SELECTION]/screen:" + r.MON)
+
+    s = share_open(r)
+    r.click_on("^Hidden notes$", "shareChoice")
+    share_got(r, s, "[SELECTION]/window:%d" % s.ids["Hidden notes"])
+
+    s = share_open(r, "--allow-token")
+    need(len(r.find(r"^a\[HE>$", "shareChoice")) == 1, "a workspace with an odd name is missing")
+    r.click_on("^1$", "shareChoice")
+    share_got(r, s, "[SELECTION]r/workspace-id:7")
+
+    s = share_open(r)
+    r.click_on(name="shareRemember")
+    r.move(200, 150)
+    time.sleep(0.1)
+    r.mouse.button(True)
+    r.move(500, 400)
+    r.move(800, 550)
+    r.until(lambda: r.find("×", "shareName"), "the area's size")
+    r.picture("share-area")
+    r.mouse.button(False)
+    got = s.said()
+    m = re.fullmatch(r"\[SELECTION\]r/region:%s@(\d+),(\d+),(\d+),(\d+)" % r.MON, got)
+    need(m, "the portal would get %r" % got)
+    need(all(abs(int(v) - w) <= 3 for v, w in zip(m.groups(), (200, 150, 600, 400))), "not the area that was drawn: " + got)
+    share_gone(r)
+
+    s = share_open(r)
+    r.until(lambda: r.hypr("layers") and r.find("^Cancel$"), "Cancel")
+    time.sleep(0.3)
+    r.key("Escape")
+    share_got(r, s, "")
+    s = share_open(r)
+    r.click_on("^Cancel$")
+    share_got(r, s, "")
+    need(s.proc.returncode == 0 and not os.path.exists(RUN + "/stock-args"), "cancelling brought up the other picker")
+
+
+@check
+def share_second_screen(r):
+    """An area on the second screen is measured from that screen's corner."""
+    r.output(r.SECOND, "1280x720@60", "1920x0")
+    try:
+        r.until(lambda: r.SECOND in r.state()["pills"], "a second pill")
+        s = share_open(r)
+        r.move(2020, 100)
+        time.sleep(0.1)
+        r.mouse.button(True)
+        r.move(2200, 200)
+        r.move(2420, 400)
+        time.sleep(0.1)
+        r.mouse.button(False)
+        got = s.said()
+        m = re.fullmatch(r"\[SELECTION\]/region:%s@(\d+),(\d+),(\d+),(\d+)" % r.SECOND, got)
+        need(m and all(abs(int(v) - w) <= 3 for v, w in zip(m.groups(), (100, 100, 400, 300))), "the portal would get %r" % got)
+        share_gone(r)
+    finally:
+        r.run("hyprctl", "output", "remove", r.SECOND)
+        r.until(lambda: list(r.state()["pills"]) == [r.MON], "its pill to go")
+
+
+@check
+def share_no_hang(r):
+    """A pill that freezes or is busy hands over to Hyprland's own picker, and a portal that leaves closes the pill's."""
+    pill = next(p for p in r.procs if p.args[:3] == ["qs", "-c", "pill"])
+    s = share_open(r)
+    s.proc.terminate()
+    s.proc.communicate(timeout=3)
+    r.until(lambda: not r.find("^An app wants"), "the share picker to close with its script")
+
+    first = share_open(r)
+    second = Share(r, "--allow-token")
+    need(second.said() == "[SELECTION]/screen:STOCK", "a second request got no picker: " + second.err)
+    need(open(RUN + "/stock-args").read().strip() == "--allow-token", "the other picker did not get the portal's arguments")
+    time.sleep(0.3)
+    r.key("Escape")
+    share_got(r, first, "")
+
+    s = share_open(r)
+    time.sleep(1.2)
+    os.kill(pill.pid, signal.SIGSTOP)
+    try:
+        got = s.said(12)
+        need(got == "[SELECTION]/screen:STOCK", "frozen while open gave %r: %s" % (got, s.err))
+        s = Share(r)
+        got = s.said(8)
+        need(got == "[SELECTION]/screen:STOCK" and s.took < 5, "frozen before gave %r after %.1f s: %s" % (got, s.took, s.err))
+    finally:
+        os.kill(pill.pid, signal.SIGCONT)
+    r.until(lambda: r.up() and not r.find("^An app wants"), "the thawed pill to drop the old request", 12)
+
+    env = dict(os.environ, PATH=HOME + "/stock:/usr/bin", XDG_CONFIG_HOME="/nonexistent", XDPH_OUTPUT_SHARING_LIST="6:TEST-1:0:0:1920:1080;")
+    got = subprocess.run([HOME + "/.config/hypr/scripts/share-pick.py"], capture_output=True, text=True, timeout=8, env=env)
+    need(got.stdout.strip() == "[SELECTION]/screen:STOCK", "without a pill it gave %r: %s" % (got.stdout, got.stderr))
+    r.complaints()  # a dropped connection is logged, as it should be
 
 
 def inside(names):
