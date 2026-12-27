@@ -150,6 +150,8 @@ Item {
             Flags.gameMode = !Flags.gameMode;
         else if (a === "toggle-autohide")
             Screens.toggleHide();
+        else if (a === "screenshot")
+            ScreenRec.recording ? ScreenRec.stop() : ScreenRec.screenshot("region");
         else if (a === "stop-recording") {
             if (ScreenRec.recording)
                 ScreenRec.stop();

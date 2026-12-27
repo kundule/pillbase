@@ -50,6 +50,43 @@ Singleton {
     property bool quickScreenChoosing: false
     property string quickMon: ""
 
+    /** From asking for a screenshot until it is taken: the pill folds back meanwhile, so that it is not in the picture. */
+    property bool shooting: false
+    property string shotMode: ""
+
+    /** "region" (an area or a window) or "monitor", through the same script as the screenshot keys. */
+    function screenshot(mode) {
+        if (shooting)
+            return;
+        shotMode = mode;
+        shooting = true;
+        toastDue = true;
+        shotWait.restart();
+    }
+
+    /**
+     * The shot asked for on the pill has yet to answer with its Copy text and Pin toast, which a hidden pill comes out for even
+     * when notifications don't reveal it.
+     */
+    property bool toastDue: false
+    readonly property bool toastUp: Notifs.popups.some(n => n && n.appName === "Screenshot")
+    onToastUpChanged: if (!toastUp) toastDue = false
+
+    /** rishot freezes the picture as it starts, so panels and windows must have settled by then. */
+    Timer {
+        id: shotWait
+        interval: 600
+        onTriggered: {
+            Quickshell.execDetached(["env", "-u", "MALLOC_CONF", Quickshell.env("HOME") + "/.config/hypr/scripts/shot.sh", root.shotMode]);
+            shotDone.restart();
+        }
+    }
+    Timer {
+        id: shotDone
+        interval: 1500
+        onTriggered: root.shooting = false
+    }
+
     signal targetReady(string token)
     signal targetAborted()
 

@@ -773,6 +773,63 @@ def clipboard_preview(r):
 
 
 @check
+def capture(r):
+    """One icon for screenshots and recording: its panel and a right-click take one, with the pill out of the picture."""
+    missing = [p for p in ("jq", "notify-send", "wl-copy") if not shutil.which(p)]
+    if missing:
+        return "no " + ", ".join(missing)
+    # stands in for rishot: notes how it was asked and what the pill does at the moment the picture is frozen
+    self_made = RUN + "/bin/rishot"
+    r.write(self_made, "#!/bin/sh\nqs ipc -c pill call test state > %s/shot-state\necho \"$1\" > %s/shot-mode\nexec grim -o %s -\n" % (RUN, RUN, r.MON))
+    os.chmod(self_made, 0o755)
+
+    def shot(want):
+        done = RUN + "/shot-mode"
+        r.until(lambda: os.path.exists(done) and open(done).read().strip(), "the screenshot")
+        need(open(done).read().strip() == want, "it asked for " + open(done).read())
+        os.remove(done)
+        pill = json.load(open(RUN + "/shot-state"))["pills"][r.MON]
+        r.until(lambda: any(t == "Screenshot copied" for t in r.texts()), "the toast")
+        r.run("pkill", "-x", "notify-send")
+        r.ipc("pill", "hide")
+        return pill
+
+    def icon():
+        p = r.pill()
+        r.move(960, p["y"] + p["h"] / 2)
+        r.until(lambda: r.pill()["mode"] == "hover", "hover")
+        r.settled()
+        return r.point(r.until(lambda: r.find(name="captureIcon"), "the capture icon")[0])
+
+    try:
+        for label, mode in (("^Screenshot area$", "region"), ("^Screenshot screen$", "monitor")):
+            r.click(*icon())
+            r.opened("recorder")
+            r.settled()
+            r.picture("capture")
+            r.click_on(label)
+            at = shot(mode)
+            need(at["mode"] == "rest" and at["h"] < at["restH"] + 2, "the panel is in the picture: %s" % at)
+            r.move(960, 900)
+            r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest", 15)
+        r.click(*icon(), 0x111)
+        at = shot("region")
+        need(at["mode"] == "rest" and at["h"] < at["restH"] + 2, "the open pill is in the picture: %s" % at)
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest", 15)
+        r.ipc("test", "setFlag", "pillHideToasts", "false")
+        r.ipc("test", "setFlag", "pillAutoHide", "true")
+        r.click(*icon(), 0x111)
+        r.move(960, 900)
+        need(shot("region")["hidden"], "a pill that hides by itself is in the picture")
+        need(len(glob.glob(HOME + "/Pictures/Screenshots/*.png")) == 4, "the screenshots were not all saved")
+        need(not r.complaints(), "the pill complained")
+    finally:
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+        os.remove(self_made)
+
+
+@check
 def toast(r):
     """A notification shows in the pill and leaves."""
     r.run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method",

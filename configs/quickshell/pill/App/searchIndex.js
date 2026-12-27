@@ -24,7 +24,7 @@ var entries = [
     { page: "users", tab: "", group: "", label: "Users", sub: "Your picture, name and password, and other accounts", keywords: "account accounts user people profile avatar login", key: "", advanced: false },
     { page: "keybinds", tab: "", group: "", label: "Keybinds", sub: "Every shortcut, searchable and editable", keywords: "shortcuts hotkeys keys binds", key: "", advanced: false },
     { page: "idlelock", tab: "", group: "", label: "Idle & lock", sub: "When the screen locks, blanks and sleeps", keywords: "idle lock screen off suspend sleep timeout", key: "", advanced: false },
-    { page: "recorder", tab: "", group: "", label: "Recorder", sub: "Frame rate, quality, audio and where clips go", keywords: "screen recording record fps quality audio microphone folder", key: "", advanced: false },
+    { page: "recorder", tab: "", group: "", label: "Recorder", sub: "Frame rate, quality, audio and where clips go", keywords: "capture screen recording record fps quality audio microphone folder", key: "", advanced: false },
     { page: "weather", tab: "", group: "", label: "Weather", sub: "Town and units", keywords: "town city units celsius fahrenheit forecast", key: "", advanced: false },
     { page: "updates", tab: "", group: "", label: "Updates", sub: "Version, changelog and updates", keywords: "version changelog update upgrade", key: "", advanced: false },
     { page: "updates", tab: "", group: "Your settings", label: "Save to pillbase-personal", sub: "Back up flags, presets and monitor layout to your private repo", keywords: "save backup sync personal settings push github commit monitors presets flags", key: "updates.personal", advanced: false }

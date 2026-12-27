@@ -7,7 +7,7 @@ import Quickshell.Widgets
 import "Singletons"
 
 /**
- * 録 Record: pick a source at leisure, a countdown runs, then gpu-screen-recorder captures; a second click stops and saves.
+ * 撮 Capture: screenshots through the same script as the keys, and the recorder. Pick a source at leisure, a countdown runs, then gpu-screen-recorder captures; a second click stops and saves.
  */
 PillSurface {
     id: root
@@ -256,8 +256,8 @@ PillSurface {
 
         SurfaceHeader {
             s: root.s
-            glyph: "録"
-            title: "Recorder"
+            glyph: "撮"
+            title: "Capture"
 
             Row {
                 x: parent.width - width
@@ -281,12 +281,76 @@ PillSurface {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: ScreenRec.recording ? root.fmtTime(root.elapsed) : (root.counting ? "Get ready" : "Idle")
+                    text: ScreenRec.recording ? root.fmtTime(root.elapsed) : (root.counting ? "Get ready" : "")
                     color: ScreenRec.recording ? Theme.vermLit : Theme.textFaint
                     font.family: Theme.font
                     font.pixelSize: Theme.fs.meta * root.s
                     font.weight: Font.DemiBold
                     font.features: { "tnum": 1 }
+                }
+            }
+        }
+
+        Item { width: 1; height: Theme.sp.m * root.s }
+
+        Row {
+            id: shots
+            width: parent.width
+            height: 44 * root.s
+            spacing: Theme.sp.xs * root.s
+
+            Repeater {
+                model: [
+                    { mode: "region", label: "Screenshot area", glyph: "camera" },
+                    { mode: "monitor", label: "Screenshot screen", glyph: "monitor" }
+                ]
+
+                Rectangle {
+                    id: shotTile
+                    required property var modelData
+                    width: (shots.width - shots.spacing) / 2
+                    height: shots.height
+                    radius: Theme.r.l * root.s
+                    color: shotArea.containsMouse ? Qt.alpha(Theme.vermLit, 0.16) : Theme.tileBg
+                    border.width: 1
+                    border.color: shotArea.containsMouse ? Qt.alpha(Theme.vermLit, 0.5) : Theme.border
+                    scale: shotArea.pressed && !Motion.calm ? 0.97 : 1
+                    Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: Theme.sp.s * root.s
+
+                        GlyphIcon {
+                            width: 16 * root.s
+                            height: 16 * root.s
+                            name: shotTile.modelData.glyph
+                            color: shotArea.containsMouse ? Theme.vermLit : Theme.iconDim
+                            stroke: 1.7
+                        }
+                        Text {
+                            height: 16 * root.s
+                            verticalAlignment: Text.AlignVCenter
+                            text: shotTile.modelData.label
+                            textFormat: Text.PlainText
+                            color: shotArea.containsMouse ? Theme.cream : Theme.subtle
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fs.body * root.s
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    MouseArea {
+                        id: shotArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            ScreenRec.screenshot(shotTile.modelData.mode);
+                            root.requestClose();
+                        }
+                    }
                 }
             }
         }

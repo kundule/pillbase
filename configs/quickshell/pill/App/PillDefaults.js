@@ -113,7 +113,7 @@ var modules = [
     { id: "mixer", label: "Mixer", icon: "mixer", note: "" },
     { id: "sound", label: "Sound", icon: "music", note: "" },
     { id: "sysmon", label: "System monitor", icon: "monitor", note: "" },
-    { id: "recorder", label: "Recorder", icon: "video", note: "" },
+    { id: "recorder", label: "Capture", icon: "camera", note: "Click for screenshots and recording; right-click takes a screenshot, or stops a recording" },
     { id: "settings", label: "Settings", icon: "cog", note: "" },
     { id: "power", label: "Power", icon: "shutdown", note: "" }
 ];
@@ -136,7 +136,7 @@ var iconDefaults = {
     mixer: { left: "open", right: "none" },
     sound: { left: "open", right: "none" },
     sysmon: { left: "open", right: "none" },
-    recorder: { left: "open", right: "stop-recording" },
+    recorder: { left: "open", right: "screenshot" },
     settings: { left: "open", right: "none" },
     power: { left: "open", right: "none" }
 };
@@ -148,6 +148,7 @@ var actions = [
     { label: "Toggle do not disturb", value: "toggle-dnd" },
     { label: "Toggle game mode", value: "toggle-game" },
     { label: "Toggle pill auto-hide", value: "toggle-autohide" },
+    { label: "Screenshot, or stop recording", value: "screenshot" },
     { label: "Stop recording", value: "stop-recording" },
     { label: "Nothing", value: "none" },
     { label: "Run command…", value: "cmd" }

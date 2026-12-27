@@ -437,9 +437,10 @@ QtObject {
         HoverIcon {
             row: mods.row
             iconId: "recorder"
+            objectName: "captureIcon"
             surface: "recorder"
-            glyph: ScreenRec.recording ? "" : "video"
-            onRightClicked: if (ScreenRec.recording) ScreenRec.stop()
+            glyph: ScreenRec.recording ? "" : "camera"
+            onRightClicked: ScreenRec.recording ? ScreenRec.stop() : ScreenRec.screenshot("region")
             onDoubleClicked: if (ScreenRec.recording) ScreenRec.stop()
 
             Rectangle {

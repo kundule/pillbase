@@ -71,7 +71,7 @@ Item {
         onTriggered: pill.bootSettled = true
     }
 
-    readonly property bool expanded: surfaceOpen || held || hoverLatch
+    readonly property bool expanded: !ScreenRec.shooting && (surfaceOpen || held || hoverLatch)
 
     /**
      * The special workspace on this monitor, named in place of the clock; empty normally.

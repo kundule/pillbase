@@ -434,11 +434,20 @@ ShellRoot {
                 || (Dictate.active && Dictate.mon === pill.screenName)
                 || (pill.mode !== "rest" && !pill.osdOver && !((pill.mode === "toast"
                         || (pill.mode === "osd" && (pill.osdKind === "track" || pill.osdKind === "battery")))
-                    && idleCollapsed && !Flags.pillHideToasts))
+                    && idleCollapsed && !Flags.pillHideToasts
+                    && !(pill.mode === "toast" && ScreenRec.toastDue && Notifs.popups.some(n => n && n.appName === "Screenshot"))))
             /** Auto-hide applies here: the master is on and this screen is not in Flags.pillHideSkip. */
             readonly property bool hideHere: Screens.hidesOn(modelData.name)
             onHideHereChanged: if (!hideHere) idleCollapsed = false
             property bool idleCollapsed: false
+            /** A pill that hides anyway is not wanted in a screenshot either. */
+            Connections {
+                target: ScreenRec
+                function onShootingChanged() {
+                    if (ScreenRec.shooting && overlay.hideHere)
+                        overlay.idleCollapsed = true;
+                }
+            }
             onPillBusyChanged: if (pillBusy) Qt.callLater(() => { if (overlay.pillBusy) overlay.idleCollapsed = false; })
             Timer {
                 interval: Math.max(1, Flags.pillHideDelay) * 1000
