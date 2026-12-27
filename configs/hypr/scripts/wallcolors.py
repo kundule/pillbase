@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Wallpaper or Manual hue to OKLCH rice colours for the pill, lock, fastfetch, GTK, ghostty, Hyprland, OpenRGB and Spotify."""
+"""Wallpaper or Manual hue to OKLCH rice colours for the pill, lock, fastfetch, GTK, ghostty, Hyprland, OpenRGB, Zen and Spotify."""
 import base64
 import colorsys
+import configparser
 import fcntl
 import json
 import math
@@ -844,6 +845,82 @@ def rgb_start():
     rgb_wait_sync()
 
 
+ZEN_ROOTS = [Path.home() / ".zen", Path.home() / ".config" / "zen", Path.home() / ".var" / "app" / "app.zen_browser.zen" / ".zen"]
+ZEN_IMPORT = '@import url("pillbase.css"); /* Pillbase theme, turn it off in Settings > Appearance */\n'
+ZEN_PREF = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true); // Pillbase theme\n'
+
+
+def zen_profiles():
+    """The profile each installed Zen opens, or the one marked as default before any install has picked."""
+    found = []
+    for root in ZEN_ROOTS:
+        ini = configparser.RawConfigParser(strict=False)
+        try:
+            ini.read_string((root / "profiles.ini").read_text())
+        except (OSError, ValueError, configparser.Error):
+            continue
+        paths = [ini.get(s, "Default") for s in ini.sections() if s.startswith("Install") and ini.has_option(s, "Default")]
+        if not paths:
+            paths = [ini.get(s, "Path") for s in ini.sections() if ini.has_option(s, "Path") and ini.get(s, "Default", fallback="") == "1"]
+        for p in paths:
+            if (root / p).is_dir() and root / p not in found:  # an absolute path stands on its own here
+                found.append(root / p)
+    return found
+
+
+def zen_css(p):
+    """Zen writes its workspace colours into the page as it runs, so everything here has to be !important. Private windows stay as they are."""
+    r, g, b = (int(p["surface"][i:i + 2], 16) / 255 for i in (1, 3, 5))
+    scheme = "light" if colorsys.rgb_to_hls(r, g, b)[1] > 0.5 else "dark"
+    win = '#main-window[windowtype="navigator:browser"]:not([zen-private-window="true"])'
+    back = {"--zen-main-browser-background" + part + old: p["surface_container_low"] for part in ("", "-toolbar") for old in ("", "-old")}
+    top = dict(back, **{
+        "--zen-primary-color": p["primary"], "--toolbar-color-scheme": scheme, "color-scheme": scheme,
+        "--toolbox-textcolor": p["cream"], "--toolbar-text-color": p["cream"],
+        "--zen-branding-bg": p["surface"], "--zen-colors-tertiary": p["surface_container"],
+        "--zen-colors-border": p["outline_variant"], "--zen-colors-input-bg": p["surface_container"],
+        "--zen-urlbar-background-base": p["surface_container_high"], "--zen-urlbar-background": p["surface_container_high"],
+        "--arrowpanel-background": p["surface_container_high"], "--arrowpanel-color": p["cream"],
+        "--arrowpanel-border-color": p["outline_variant"],
+    })
+    rule = lambda sel, props: sel + " {\n" + "".join(f"  {k}: {v} !important;\n" for k, v in props.items()) + "}\n"
+    return rule(win, top) + rule(win + " .zen-browser-generic-background", back)
+
+
+def drop_line(path, line):
+    """Take our own line out again, and the file with it when nothing else is in there."""
+    try:
+        text = path.read_text()
+        if line not in text:
+            return
+        rest = text.replace(line, "")
+        path.write_text(rest) if rest.strip() else path.unlink()
+    except (OSError, ValueError):
+        pass
+
+
+def sync_zen(pill, on=True):
+    """Zen reads its styles only as it starts, so a running one keeps its colours until then."""
+    pill = STATIC if palette_mode() == "static" else pill
+    for prof in zen_profiles():
+        chrome, prefs = prof / "chrome" / "userChrome.css", prof / "user.js"
+        try:
+            if not on:
+                drop_line(chrome, ZEN_IMPORT)
+                drop_line(prefs, ZEN_PREF)
+                (prof / "chrome" / "pillbase.css").unlink(missing_ok=True)
+                continue
+            write_if_changed(prof / "chrome" / "pillbase.css", zen_css(pill))
+            own = chrome.read_text() if chrome.exists() else ""
+            if ZEN_IMPORT not in own:
+                chrome.write_text(ZEN_IMPORT + own)  # an @import only counts at the top
+            own = prefs.read_text() if prefs.exists() else ""
+            if ZEN_PREF not in own:
+                prefs.write_text(own + ("\n" if own and not own.endswith("\n") else "") + ZEN_PREF)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"wallcolors: Zen theme skipped: {exc}", file=sys.stderr)
+
+
 COMFY_INI = Path.home() / ".config" / "spicetify" / "Themes" / "Comfy" / "color.ini"
 SPOTIFY_DEBUG = ("127.0.0.1", 9222)  # set by ~/.config/spotify-flags.conf and spicetify's spotify_launch_flags
 
@@ -973,6 +1050,8 @@ def publish(pill, source_hex):
     render_fastfetch(pill)
     if flags().get("appTheme"):
         sync_apps(pill, need_flag=True)
+    if flags().get("zenTheme"):
+        sync_zen(pill)
     rgb_sync(pill)
     sync_spotify(pill)
 
@@ -1018,6 +1097,9 @@ def main():
         except (OSError, ValueError):
             pill = STATIC
         sync_apps(pill)
+        return 0
+    if sys.argv[1] == "--zen":
+        sync_zen(cached_pill(), sys.argv[2:3] != ["off"])
         return 0
     if sys.argv[1] == "--spotify":
         sync_spotify(cached_pill())

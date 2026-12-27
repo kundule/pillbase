@@ -46,6 +46,7 @@ var flags = {
     iconWeight: 1.0,
     appTheme: false,
     rgbTheme: true,
+    zenTheme: false,
     randomScope: "all",
     reduceMotion: false,
     time12h: false,

@@ -256,6 +256,17 @@ AppPage {
                 }
             },
             AppRow {
+                label: "Theme Zen Browser"
+                sub: "Its window follows the pill palette, from the next time Zen starts"
+                key: "app.zen"
+
+                AppToggle {
+                    s: page.s
+                    checked: Flags.zenTheme
+                    onToggled: (on) => Flags.zenTheme = on
+                }
+            },
+            AppRow {
                 label: "Theme RGB lighting"
                 sub: Flags.rgbTheme ? "Board and monitor LEDs fade to the palette accent"
                     : "Off: OpenRGB is left alone and doesn't start at login"

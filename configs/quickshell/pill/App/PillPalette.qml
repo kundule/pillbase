@@ -10,6 +10,7 @@ Item {
 
     property bool palettePending: false
     property bool appsPending: false
+    property bool zenPending: false
 
     readonly property string gate: 't="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallcolors"; echo $$ > "$t.$1"; exec 9>"$t.lock"; flock 9; [ "$(cat "$t.$1" 2>/dev/null)" = "$$" ] || exit 0; export PILLBASE_PALETTE="$2"; shift 2; '
     readonly property string wc: 'python3 "$HOME/.config/hypr/scripts/wallcolors.py"'
@@ -36,12 +37,17 @@ Item {
             else if (mode === "dynamic")
                 Quickshell.execDetached(["sh", "-c", gate + wallpaper + '[ -f "$pic" ] && ' + wc + ' "$pic" >/dev/null 2>&1; ' + ghostty,
                     "sh", "pal", mode]);
-            else if (Flags.appTheme)
-                appsPending = true;
+            else {
+                appsPending = appsPending || Flags.appTheme;
+                zenPending = zenPending || Flags.zenTheme;
+            }
         }
         if (appsPending)
             Quickshell.execDetached(["sh", "-c", gate + wc + ' --apps "$1"', "sh", "apps", mode, Flags.appTheme ? "on" : "off"]);
+        if (zenPending)
+            Quickshell.execDetached(["sh", "-c", gate + wc + ' --zen "$1"', "sh", "zen", mode, Flags.zenTheme ? "on" : "off"]);
         palettePending = false;
+        zenPending = false;
         appsPending = false;
     }
 
@@ -51,7 +57,7 @@ Item {
         onTriggered: root.flush()
     }
 
-    Component.onDestruction: if (palettePending || appsPending) flush()
+    Component.onDestruction: if (palettePending || appsPending || zenPending) flush()
 
     Connections {
         target: Flags
@@ -76,6 +82,10 @@ Item {
         }
         function onAppThemeChanged() {
             root.scheduleApps();
+        }
+        function onZenThemeChanged() {
+            root.zenPending = true;
+            debounce.restart();
         }
         function onRgbThemeChanged() {
             Quickshell.execDetached(["sh", "-c", root.wc + ' --rgb "$1"', "sh", Flags.rgbTheme ? "on" : "off"]);

@@ -50,6 +50,7 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 
 **Colours everywhere**
 - OpenRGB lighting follows the wallpaper palette, with a fade.
+- Zen Browser can follow the palette too: Settings > Appearance > Theme Zen Browser. It changes the next time Zen starts.
 - Spotify follows it live through Spicetify and a pinned (reviewed, offline) copy of the Comfy theme.
 
 **Dictation**

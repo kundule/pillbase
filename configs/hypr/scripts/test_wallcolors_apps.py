@@ -109,6 +109,29 @@ def run(tmp):
     assert magick() == 2, "a changed file is analysed again"
     print("H analyze cache: ok")
 
+    zen, other = tmp / "zen", tmp / "zen-new"
+    w.ZEN_ROOTS = [tmp / "none", zen, other]
+    os.environ["PILLBASE_PALETTE"] = "dynamic"
+    for d in (zen / "abc.Default (release)" / "chrome", zen / "old", other / "fresh"):
+        d.mkdir(parents=True)
+    (zen / "profiles.ini").write_text("[Profile0]\nName=a\nIsRelative=1\nPath=abc.Default (release)\n\n[Profile1]\nPath=old\nDefault=1\n\n"
+                                      "[Install29]\nDefault=abc.Default (release)\nLocked=1\n")
+    (other / "profiles.ini").write_text("[Profile0]\nPath=fresh\nDefault=1\n")
+    prof = zen / "abc.Default (release)"
+    (prof / "chrome" / "userChrome.css").write_text("#mine { color: red; }\n")
+    (prof / "user.js").write_text('user_pref("mine", 1);')
+    w.sync_zen(dict(w.STATIC, primary="#3b8ee0"))
+    w.sync_zen(dict(w.STATIC, primary="#3b8ee1"))
+    css = (prof / "chrome" / "userChrome.css").read_text()
+    assert css.startswith(w.ZEN_IMPORT) and css.count("@import") == 1 and css.endswith("#mine { color: red; }\n"), "own style kept, ours once on top"
+    assert "#3b8ee1 !important" in (prof / "chrome" / "pillbase.css").read_text(), "the newest colours"
+    assert (prof / "user.js").read_text() == 'user_pref("mine", 1);\n' + w.ZEN_PREF, "own settings kept"
+    assert (other / "fresh" / "chrome" / "userChrome.css").read_text() == w.ZEN_IMPORT and not (zen / "old" / "chrome").exists(), "the profile Zen opens"
+    w.sync_zen(w.STATIC, on=False)
+    assert (prof / "chrome" / "userChrome.css").read_text() == "#mine { color: red; }\n" and (prof / "user.js").read_text() == 'user_pref("mine", 1);\n'
+    assert not list(tmp.glob("zen*/*/chrome/pillbase.css")) and not (other / "fresh" / "user.js").exists(), "off leaves nothing behind"
+    print("I Zen: ok")
+
 
 if __name__ == "__main__":
     main()
