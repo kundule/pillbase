@@ -4,7 +4,8 @@ import Quickshell.Io
 import "Singletons"
 
 /**
- * Drop a file on the resting pill: app-install.sh installs apps, fonts and wallpapers while this face narrates it.
+ * Drop a file on the resting pill: app-install.sh installs apps, fonts and wallpapers while this face narrates it, or it goes to
+ * one of your other machines over Tailscale. With both on offer, or several machines, each gets a tile to drop on.
  */
 Item {
     id: root
@@ -25,6 +26,100 @@ Item {
     property string proto: ""
     property string pct: ""
     property int seconds: 0
+    property string error: ""
+
+    /** Where the carried files can go: { id: "install" } or a machine, { id: <address>, name, target }. */
+    property bool installable: false
+    /** A copy, read on entering: a portal may hand the files out only once, and the event's own list dies with it. */
+    property var heldUrls: []
+    readonly property var zones: (installable ? [{ id: "install", name: installName, glyph: "download" }] : [])
+        .concat(Taildrop.sending || !Tailscale.up ? [] : Taildrop.targets.filter(t => t.online).map(t => ({ id: t.ip, name: t.name, glyph: "mesh", target: t })))
+    property string installName: "Install"
+    property int zoneAt: -1
+    readonly property bool choosing: stage === "hover" && (zones.length > 1 || (zones.length === 1 && !installable))
+    readonly property int perRow: Math.min(4, Math.max(1, zones.length))
+    readonly property int rows: Math.ceil(zones.length / perRow)
+
+    readonly property real wantW: choosing ? Math.max(300, 22 + perRow * 104 - 8) : 300
+    readonly property real wantH: choosing ? 48 + rows * 82 - 8 : 126
+
+    /** The nearest tile takes the drop, but none does above them: that is where a file comes in, and nothing should be sent by a slip. */
+    function pickZone(x, y) {
+        const p = tiles.mapFromItem(catcher, x, y);
+        const col = Math.max(0, Math.min(perRow - 1, Math.floor(p.x / Math.max(1, tiles.width) * perRow)));
+        const line = Math.max(0, Math.min(rows - 1, Math.floor(p.y / Math.max(1, tiles.height) * rows)));
+        zoneAt = zones.length && p.y >= 0 ? Math.min(zones.length - 1, line * perRow + col) : -1;
+    }
+
+    function offer() {
+        stage = zones.length > 0 ? "hover" : "bad";
+        name = !zones.length || (zones.length === 1 && installable) ? dropLabel(heldUrls)
+            : heldUrls.length === 1 ? fileName(heldUrls[0]) : heldUrls.length + " files";
+    }
+
+    /** The machines may come in after the file, with the mouse held still. */
+    onZonesChanged: {
+        if (!catcher.containsDrag || (stage !== "hover" && stage !== "bad"))
+            return;
+        offer();
+        pickZone(catcher.drag.x, catcher.drag.y);
+    }
+
+    /** Known before the first file comes along. */
+    readonly property bool reachable: Tailscale.up
+    onReachableChanged: if (reachable) Taildrop.refresh()
+
+    /** A send this face started and still has to answer for, by a notification once the pill has gone back to rest. */
+    property bool sendMine: false
+    property string sendTo: ""
+
+    function sendFiles(target, urls) {
+        sendMine = true;
+        sendTo = target.name;
+        name = urls.length === 1 ? fileName(urls[0]) : urls.length + " files";
+        error = "";
+        stage = "sending";
+        Taildrop.send(target, urls.map(u => localPath(u)));
+        if (stage === "sending")
+            foldTimer.restart();
+    }
+
+    function sendOver(ok, message) {
+        if (!sendMine)
+            return;
+        sendMine = false;
+        foldTimer.stop();
+        if (stage === "sending") {
+            error = message;
+            stage = ok ? "sent" : "unsent";
+            (ok ? doneTimer : badTimer).restart();
+            return;
+        }
+        Quickshell.execDetached(["env", "-u", "MALLOC_CONF", "notify-send", "-a", "Tailscale", "-i", "folder-download", "--",
+            ok ? "Sent to " + sendTo : "Not sent to " + sendTo, ok ? name : message]);
+    }
+
+    Connections {
+        target: Taildrop
+        enabled: root.sendMine
+        function onSent(name, count) { root.sendOver(true, ""); }
+        function onFailed(message) { root.sendOver(false, message); }
+    }
+
+    /** Big files take a while: the pill steps aside and a notification says how it went. */
+    Timer {
+        id: foldTimer
+        interval: 4000
+        onTriggered: {
+            root.active = false;
+            root.stage = "";
+        }
+    }
+
+    function fileName(url) {
+        const p = localPath(url);
+        return p.substring(p.lastIndexOf("/") + 1);
+    }
 
     anchors.fill: parent
 
@@ -138,15 +233,25 @@ Item {
     }
 
     DropArea {
+        id: catcher
         anchors.fill: parent
-        enabled: !root.host.surfaceOpen && root.stage !== "installing" && root.stage !== "done"
+        /** Up to the edge of the screen, where a file carried to a hidden pill is held. */
+        anchors.topMargin: -30 * root.s
+        enabled: !root.host.surfaceOpen && !Cliphist.dragging && ["installing", "done", "sending", "sent"].indexOf(root.stage) === -1
         keys: ["text/uri-list"]
         onEntered: (drag) => {
             drag.acceptProposedAction();
             root.active = true;
-            root.stage = root.droppablePaths(drag.urls).length > 0 ? "hover" : "bad";
-            root.name = root.dropLabel(drag.urls);
+            root.heldUrls = Array.from(drag.urls, String);
+            if (Tailscale.up)
+                Taildrop.refresh();
+            const fit = root.droppablePaths(root.heldUrls);
+            root.installable = fit.length > 0;
+            root.installName = fit.every(p => /\.(png|jpe?g|webp)$/i.test(p)) ? "Set as wallpaper" : "Install";
+            root.offer();
+            root.pickZone(drag.x, drag.y);
         }
+        onPositionChanged: (drag) => root.pickZone(drag.x, drag.y)
         onExited: {
             if (root.stage === "hover" || root.stage === "bad") {
                 root.active = false;
@@ -155,11 +260,23 @@ Item {
         }
         onDropped: (drop) => {
             drop.acceptProposedAction();
-            var files = root.droppablePaths(drop.urls);
+            const urls = drop.urls.length ? drop.urls : root.heldUrls;
+            const files = root.droppablePaths(urls);
             root.active = true;
+            root.pickZone(drop.x, drop.y);
+            const zone = root.choosing ? root.zones[root.zoneAt] || null : null;
+            if (root.choosing && !zone) {
+                root.active = false;
+                root.stage = "";
+                return;
+            }
+            if (zone && zone.target && urls.length > 0) {
+                root.sendFiles(zone.target, urls);
+                return;
+            }
             if (files.length === 0) {
                 root.stage = "bad";
-                root.name = root.dropLabel(drop.urls);
+                root.name = root.dropLabel(urls);
                 badTimer.restart();
                 return;
             }
@@ -181,13 +298,14 @@ Item {
         mode: "dragOver"
         anchors.margins: 11 * root.s
 
-        readonly property bool bad: root.stage === "bad" || root.stage === "fail"
+        readonly property bool bad: root.stage === "bad" || root.stage === "fail" || root.stage === "unsent"
         readonly property color accent: bad ? Theme.danger : Theme.vermLit
+        readonly property bool working: root.stage === "installing" || root.stage === "sending"
         readonly property real brLen: 15 * root.s
         readonly property real brThick: 2 * root.s
 
         Repeater {
-            model: [[0, 0], [1, 0], [0, 1], [1, 1]]
+            model: root.choosing ? [] : [[0, 0], [1, 0], [0, 1], [1, 1]]
             delegate: Item {
                 id: corner
                 required property var modelData
@@ -222,6 +340,7 @@ Item {
         }
 
         Column {
+            visible: !root.choosing
             anchors.centerIn: parent
             width: parent.width - 44 * root.s
             spacing: 7 * root.s
@@ -236,23 +355,26 @@ Item {
                     stroke: 2
                     color: view.accent
                     name: view.bad ? "close"
-                        : (root.stage === "installing" ? "reboot"
-                        : (root.stage === "done" ? "check" : "download"))
+                        : (view.working ? "reboot"
+                        : (root.stage === "done" || root.stage === "sent" ? "check" : "download"))
 
                     RotationAnimation on rotation {
-                        running: root.stage === "installing"
+                        running: view.working
                         loops: Animation.Infinite
                         from: 0
                         to: 360
                         duration: 900
                     }
-                    onNameChanged: if (root.stage !== "installing") rotation = 0
+                    onNameChanged: if (!view.working) rotation = 0
                 }
             }
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.stage === "bad" ? "Can't install this"
+                    : root.stage === "sending" ? "Sending to " + root.sendTo
+                    : root.stage === "sent" ? "Sent to " + root.sendTo
+                    : root.stage === "unsent" ? "Not sent to " + root.sendTo
                     : root.stage === "fail" ? "Install failed"
                     : root.stage === "installing" ? "Installing"
                         + (root.pct.length > 0 ? " " + root.pct : "")
@@ -273,13 +395,85 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: root.stage === "installing" && root.line.length > 0 ? root.line : root.name
+                text: root.stage === "installing" && root.line.length > 0 ? root.line : root.stage === "unsent" ? root.error : root.name
                 textFormat: Text.PlainText
                 color: Theme.subtle
                 font.family: Theme.font
                 font.pixelSize: 11 * root.s
                 elide: Text.ElideMiddle
                 maximumLineCount: 1
+            }
+        }
+
+        Text {
+            id: carried
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            visible: root.choosing
+            horizontalAlignment: Text.AlignHCenter
+            text: root.name
+            textFormat: Text.PlainText
+            color: Theme.subtle
+            font.family: Theme.font
+            font.pixelSize: 11 * root.s
+            elide: Text.ElideMiddle
+            maximumLineCount: 1
+        }
+
+        Grid {
+            id: tiles
+            anchors.bottom: parent.bottom
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.choosing
+            columns: root.perRow
+            spacing: 8 * root.s
+
+            Repeater {
+                model: root.choosing ? root.zones : []
+
+                Rectangle {
+                    id: tile
+                    required property var modelData
+                    required property int index
+                    readonly property bool lit: index === root.zoneAt
+                    objectName: "dropTile"
+                    property string text: modelData.name
+                    width: ((root.wantW - 22) * root.s - (root.perRow - 1) * tiles.spacing) / root.perRow
+                    height: 74 * root.s
+                    radius: Theme.r.l * root.s
+                    color: lit ? Qt.alpha(Theme.vermLit, 0.16) : Theme.tileBg
+                    border.width: 1
+                    border.color: lit ? Qt.alpha(Theme.vermLit, 0.5) : Theme.border
+                    Behavior on color { ColorAnimation { duration: 100; easing.type: Easing.OutCubic } }
+
+                    Column {
+                        anchors.centerIn: parent
+                        width: parent.width - 12 * root.s
+                        spacing: 5 * root.s
+
+                        GlyphIcon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 18 * root.s
+                            height: 18 * root.s
+                            name: tile.modelData.glyph
+                            color: tile.lit ? Theme.vermLit : Theme.iconDim
+                        }
+                        Text {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            text: tile.modelData.name
+                            textFormat: Text.PlainText
+                            color: tile.lit ? Theme.cream : Theme.subtle
+                            font.family: Theme.font
+                            font.pixelSize: 11 * root.s
+                            font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
             }
         }
     }

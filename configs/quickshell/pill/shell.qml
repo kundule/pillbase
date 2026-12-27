@@ -601,6 +601,16 @@ ShellRoot {
                     e.accepted = pill.current !== null && pill.current.handleRelease(e) === true;
                 }
 
+                /** A file carried to the line brings the pill down to take it. */
+                DropArea {
+                    x: lineRegion.x
+                    width: lineRegion.width
+                    height: lineRegion.height
+                    enabled: overlay.autoHidden && !Cliphist.dragging
+                    keys: ["text/uri-list"]
+                    onEntered: overlay.idleCollapsed = false
+                }
+
                 Item {
                     id: hideLine
                     width: Math.round(pill.restW * 0.45)

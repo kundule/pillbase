@@ -984,6 +984,98 @@ def clipboard_drag(r):
 
 
 @check
+def file_drop(r):
+    """A file dragged onto the pill, hidden or not, goes to the machine whose tile it is dropped on."""
+    if not portal(r):
+        return "no python-gobject"
+    fake, log = RUN + "/bin/tailscale", RUN + "/sent"
+    r.write(fake, """#!/bin/sh
+case "$*" in
+    "file cp --targets") [ -e %s/asked ] || { touch %s/asked; exit; }; sleep 0.3; printf '100.0.0.1\\tlaptop\\n100.0.0.2\\told-tv\\toffline; last seen 5h ago\\n100.0.0.3\\tphone\\n' ;;
+    "file cp"*) sleep "$(cat %s/slow 2>/dev/null || echo 0.5)"; printf '%%s\\n' "$@" > %s ;;
+    "file get"*) exec sleep 1000 ;;
+    status*) echo '{"BackendState": "Running", "TailscaleIPs": ["100.0.0.9"], "Self": {"HostName": "me"}, "Peer": {}}' ;;
+esac
+""" % (RUN, RUN, RUN, log))
+    os.chmod(fake, 0o755)
+    notes, photo = HOME + "/my notes.pdf", HOME + "/photo.png"
+    r.write(notes, "x")
+    r.write(photo, "x")
+
+    def sent():
+        return open(log).read().split("\n")[3:-1] if os.path.exists(log) else None
+
+    def carry(file, start=(960, 700), still=False):
+        # a new window each time: Qt never tells this one that the button of its last drag went up
+        r.ipc("app", "clear", config="app")
+        r.until(lambda: not r.hypr("clients"), "the last window to go")
+        r.ipc("app", "carry", file, config="app")
+        r.window("Files")
+        time.sleep(0.5)
+        p = r.pill()
+        top = (960, 3) if p["hidden"] else (960, p["y"] + p["h"] / 2)
+        r.pull(start, (960, 300), top)
+        for i in range(0 if still else 4):
+            r.move(956 + i * 2, top[1])
+            time.sleep(0.1)
+        r.until(lambda: r.pill()["mode"] == "dragOver" and r.find(name="dropTile"), "the pill to offer machines")
+        r.settled()
+
+    try:
+        r.ipc("pill", "page", r.MON, "tailscale")  # reads the state now rather than in half a minute
+        r.opened("tailscale")
+        time.sleep(0.5)
+        r.key("Escape")
+        r.until(lambda: r.pill()["mode"] == "rest", "the panel to close")
+        carry(notes, still=True)  # the machines come in after the file, with the mouse held still
+        need([t["text"] for t in r.find(name="dropTile")] == ["laptop", "phone"], "offered: %s" % r.find(name="dropTile"))
+        r.move(*r.point(r.find("^phone$", "dropTile")[0]))
+        time.sleep(0.2)
+        r.picture("drop-machines")
+        need("my notes.pdf" in r.texts(), "the file is not named: %s" % r.texts())
+        r.drop()
+        r.until(lambda: "Sent to phone" in r.texts(), "the pill to say so")
+        need(sent() == [notes, "100.0.0.3:"], "sent %s" % sent())
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+
+        carry(photo)
+        need([t["text"] for t in r.find(name="dropTile")] == ["Set as wallpaper", "laptop", "phone"], "offered: %s" % r.find(name="dropTile"))
+        r.picture("drop-photo")
+        r.move(960, 700)  # away again: nothing happens
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to let go of it")
+        r.drop()
+        os.remove(log)
+        carry(photo)
+        r.drop()  # where it came in, above the tiles
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to let go of it")
+        time.sleep(0.8)
+        need(sent() is None, "a slip sent %s" % sent())
+
+        r.write(RUN + "/slow", "6")
+        r.ipc("test", "setFlag", "pillHideDelay", "1")
+        r.ipc("test", "setFlag", "pillAutoHide", "true")
+        r.move(960, 900)
+        r.until(lambda: r.pill()["hidden"], "the pill to hide")
+        carry(notes)
+        r.move(*r.point(r.find("^laptop$", "dropTile")[0]))
+        r.drop()
+        r.until(lambda: "Sending to laptop" in r.texts(), "the pill to say so")
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill not to wait for a slow send")
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+        r.until(lambda: "Sent to laptop" in r.texts(), "a notification afterwards")
+        need(sent() == [notes, "100.0.0.1:"], "sent %s" % sent())
+        need(not r.complaints(), "the pill complained")
+    finally:
+        r.mouse.button(False)
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+        r.ipc("app", "carry", "", config="app")
+        os.remove(fake)
+
+
+@check
 def capture(r):
     """One icon for screenshots and recording: its panel and a right-click take one, with the pill out of the picture."""
     missing = [p for p in ("jq", "notify-send", "wl-copy") if not shutil.which(p)]

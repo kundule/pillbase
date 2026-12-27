@@ -254,7 +254,7 @@ Item {
         hover: () => Qt.size(hoverW, hoverH),
         quickChoose: () => Qt.size(344 * s, 76 * s),
         quickCount:  () => Qt.size(150 * s, 64 * s),
-        dragOver:    () => Qt.size(300 * s, 126 * s),
+        dragOver:    () => Qt.size(dropFace.wantW * s, dropFace.wantH * s),
         game:        () => Qt.size(gameW, gameH)
     })
 
