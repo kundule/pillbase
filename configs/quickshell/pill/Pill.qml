@@ -137,6 +137,7 @@ Item {
         wsmap:      { file: "WsMapSurface.qml", size: it => Qt.size(it.implicitWidth + (it.mLeft + it.mRight) * s, it.implicitHeight + (it.mTop + it.mBottom) * s) },
         battery:    { file: "BatterySurface.qml", w: 316, extra: -6 },
         recorder:   { file: "Recorder.qml", w: 384, extra: 7 },
+        shotrename: { file: "ShotRename.qml", w: 320 },
         sysmon:     { file: "SysmonSurface.qml", w: 392, extra: 3 }
     })
     readonly property var surfaceNames: Object.keys(surfaceDefs)
@@ -650,6 +651,11 @@ Item {
                 if (Notifs.popups.length > 0)
                     toastFace.lastNotif = Notifs.popups[Notifs.popups.length - 1];
             }
+        }
+        /** Pressing one of its buttons ends a notification at once, with its card still on show. */
+        RetainableLock {
+            object: toastFace.lastNotif
+            locked: toastLoader.active
         }
 
         Loader {

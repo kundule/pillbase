@@ -157,7 +157,7 @@ long builds start.
 | `Super` + `T` | toggle floating |
 | `Super` + `L` | lock |
 | `Super` + `Home` / `Super` + `Shift` + `Home` | rishot: screenshot a region or window / a monitor and annotate it |
-| `Super` + `Ctrl` + `Home` / `Super` + `Ctrl` + `Shift` + `Home` | quick screenshot of a region or window / a monitor, then Copy text (OCR) or Pin it |
+| `Super` + `Ctrl` + `Home` / `Super` + `Ctrl` + `Shift` + `Home` | quick screenshot of a region or window / a monitor, then Copy text (OCR), Pin or Rename it |
 | `Super` + `R` | Ask AI |
 | `Right Alt` (hold) | dictation; tap twice to lock it on |
 

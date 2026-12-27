@@ -54,6 +54,9 @@ Singleton {
     property bool shooting: false
     property string shotMode: ""
 
+    /** The screenshot whose name the Rename panel asks for. */
+    property string renamePath: ""
+
     /** "region" (an area or a window) or "monitor", through the same script as the screenshot keys. */
     function screenshot(mode) {
         if (shooting)
@@ -65,7 +68,7 @@ Singleton {
     }
 
     /**
-     * The shot asked for on the pill has yet to answer with its Copy text and Pin toast, which a hidden pill comes out for even
+     * The shot asked for on the pill has yet to answer with its toast of follow-ups, which a hidden pill comes out for even
      * when notifications don't reveal it.
      */
     property bool toastDue: false

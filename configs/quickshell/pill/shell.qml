@@ -319,6 +319,12 @@ ShellRoot {
          * pixels: with a size the pin lands exactly there; "x,y 0x0" or empty centres it, at the image's own size, on the screen holding x,y.
          */
         function pin(path: string, geom: string): void { root.addPin(path, geom); }
+        /** Quick screenshot > Rename: asks for the file's new name on the focused monitor. */
+        function renameShot(path: string): void {
+            ScreenRec.renamePath = path;
+            if (root.openSurface !== "shotrename")
+                root.toggleSurface("", "shotrename");
+        }
         /** Drops every pinned screenshot. */
         function unpinAll(): void { root.pins = []; }
 

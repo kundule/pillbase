@@ -1133,6 +1133,48 @@ def capture(r):
 
 
 @check
+def shot_rename(r):
+    """The screenshot toast's Rename asks for a name, says when it is taken, and renames the file."""
+    missing = [p for p in ("jq", "notify-send", "wl-copy") if not shutil.which(p)]
+    if missing:
+        return "no " + ", ".join(missing)
+    self_made, shots = RUN + "/bin/rishot", HOME + "/Pictures/Screenshots"
+    r.write(self_made, "#!/bin/sh\nexec grim -o %s -\n" % r.MON)
+    os.chmod(self_made, 0o755)
+    r.write(shots + "/taken.png", "mine")
+    r.move(960, 900)
+    try:
+        before = set(os.listdir(shots))
+        r.start("shot", [HOME + "/.config/hypr/scripts/shot.sh", "region"])
+        shot = r.procs[-1]
+        r.until(lambda: r.find("^Rename$"), "the toast to offer it")
+        r.settled()
+        r.picture("shot-toast")
+        new = (set(os.listdir(shots)) - before).pop()
+        r.click_on("^Rename$")
+        r.opened("shotrename")
+        r.settled()
+        time.sleep(0.2)
+        need(new[:-4] in r.texts(), "the old name is not filled in: %s" % r.texts())
+        r.type("taken")  # replaces it: the old name comes selected
+        r.key("Return")
+        r.until(lambda: "That name is taken" in r.texts(), "the pill to refuse a name in use")
+        r.picture("shot-rename")
+        need(open(shots + "/taken.png").read() == "mine", "the other file was overwritten")
+        r.type(" ../My plan.PNG")
+        r.key("Return")
+        r.until(lambda: r.pill()["mode"] != "shotrename", "the panel to close")
+        need(set(os.listdir(shots)) - before == {"taken ..-My plan.png"}, "it became %s" % (set(os.listdir(shots)) - before))
+        r.until(lambda: "Screenshot renamed" in r.texts(), "the pill to say so")
+        need(shot.wait(5) == 0, "shot.sh failed")
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest", 12)
+        need(not r.complaints(), "the pill complained")
+    finally:
+        os.remove(self_made)
+        os.remove(shots + "/taken.png")
+
+
+@check
 def toast(r):
     """A notification shows in the pill and leaves."""
     r.run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method",
