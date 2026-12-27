@@ -258,7 +258,7 @@ AppPage {
             AppRow {
                 label: "Theme RGB lighting"
                 sub: Flags.rgbTheme ? "Board and monitor LEDs fade to the palette accent"
-                    : "Off: OpenRGB's main profile drives the LEDs"
+                    : "Off: OpenRGB is left alone and doesn't start at login"
                 key: "app.rgb"
 
                 AppToggle {

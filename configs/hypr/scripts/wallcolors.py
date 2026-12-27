@@ -829,6 +829,21 @@ def rgb_wait_sync(seconds=60):
         rgb_apply(cached_pill())
 
 
+def rgb_start():
+    """Login, or the switch turned on later: start OpenRGB's server where it is installed, then paint."""
+    if rgb_server_up():
+        rgb_wait_sync()
+        return
+    if not shutil.which("openrgb"):
+        return
+    try:
+        subprocess.Popen(["openrgb", "--startminimized", "--server", "--profile", RGB_PROFILE], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return
+    rgb_wait_sync()
+
+
 COMFY_INI = Path.home() / ".config" / "spicetify" / "Themes" / "Comfy" / "color.ini"
 SPOTIFY_DEBUG = ("127.0.0.1", 9222)  # set by ~/.config/spotify-flags.conf and spicetify's spotify_launch_flags
 
@@ -1009,10 +1024,13 @@ def main():
         return 0
     if sys.argv[1] == "--rgb":
         arg = sys.argv[2] if len(sys.argv) > 2 else ""
-        if arg == "wait":
-            rgb_wait_sync()
+        if arg == "start":
+            if flags().get("rgbTheme") is not False:
+                rgb_start()
         elif arg == "off":
             rgb_restore()
+        elif arg == "on" and not rgb_server_up():
+            rgb_start()
         elif arg == "on" or flags().get("rgbTheme") is not False:
             rgb_apply(cached_pill())
         return 0
