@@ -166,8 +166,13 @@ Item {
 
     readonly property Item current: (surfaceOpen && surfaceDefs[surface] !== undefined) ? surfaceItem(surface) : null
 
+    /** An answer is being typed in this pill's toast, which then goes before everything but a panel. */
+    readonly property bool replying: Notifs.replying !== null && Notifs.replyMon === screenName && !surfaceOpen && !Flags.gameMode
+    Component.onDestruction: if (replying) Notifs.endReply()
+
     readonly property string mode: dropFace.active ? "dragOver"
         : current ? surface
+        : replying ? "toast"
         : Flags.gameMode && !osdOver ? "game"
         : quickChoosing ? "quickChoose"
         : quickCounting && !osdOver ? "quickCount"
@@ -206,6 +211,8 @@ Item {
     onSurfaceOpenChanged: if (surfaceOpen) {
         unloadIdle.stop();
         pinned = false;
+        if (Notifs.replyMon === screenName)
+            Notifs.endReply();
         if (quickHere && ScreenRec.quickChoosing) {
             ScreenRec.quickChoosing = false;
             ScreenRec.quickScreenChoosing = false;
@@ -644,12 +651,14 @@ Item {
          * The last card stays drawn while it fades out instead of vanishing with its notification.
          */
         property var lastNotif: null
+        function pick() {
+            if (Notifs.popups.length > 0)
+                lastNotif = Notifs.replying || Notifs.popups[Notifs.popups.length - 1];
+        }
         Connections {
             target: Notifs
-            function onPopupsChanged() {
-                if (Notifs.popups.length > 0)
-                    toastFace.lastNotif = Notifs.popups[Notifs.popups.length - 1];
-            }
+            function onPopupsChanged() { toastFace.pick(); }
+            function onReplyingChanged() { toastFace.pick(); }
         }
 
         Loader {

@@ -64,6 +64,8 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 **Answers from the pill**
 - Bluetooth devices that ask for something while pairing (compare a number, type a PIN, type a code on the new
   keyboard) get their answer in the Bluetooth panel or Settings > Connections.
+- Reply to a message in its notification, or later in the inbox, for apps that offer it (KDE Connect, Telegram).
+  The toast waits while you type, `Enter` sends and `Escape` leaves.
 
 **AI, if you want it**
 - `Super` + `R` asks a local Ollama model about highlighted text or the screen, or has it open programs, find

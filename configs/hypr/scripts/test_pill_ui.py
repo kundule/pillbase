@@ -1162,6 +1162,115 @@ def toast(r):
     r.until(lambda: r.pill()["mode"] == "rest", "it to leave", 12)
 
 
+# A chat app: sends a message that can be answered and notes what comes back.
+CHAT = """
+import sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+def call(method, args=None):
+    return bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", method, args, None, 0, 5000, None).unpack()
+def heard(b, sender, path, interface, signal, args):
+    print(signal, *args.unpack(), flush=True)
+bus.signal_subscribe(None, "org.freedesktop.Notifications", None, None, None, 0, heard)
+print("can reply" if "inline-reply" in call("GetCapabilities")[0] else "cannot reply", flush=True)
+for text in sys.argv[1:]:
+    print("sent", *call("Notify", GLib.Variant("(susssasa{sv}i)", ("Chat", 0, "", "Robin", text, ["inline-reply", "Reply", "read", "Mark as read"], {}, 0))), flush=True)
+GLib.MainLoop().run()
+"""
+
+
+@check
+def reply(r):
+    """A message is answered in its toast, which waits meanwhile, or in the inbox; the keyboard goes back afterwards."""
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    log = RUN + "/chat"
+    open(log, "w").close()
+
+    def message(*texts):
+        with open(log, "a") as f:
+            r.procs.append(subprocess.Popen([sys.executable, "-c", CHAT, *texts], stdout=f))
+
+    def heard(line):
+        return re.search(line, open(log).read(), re.M)
+
+    def answering(text):
+        r.until(lambda: r.pill()["mode"] == "toast" and text in r.texts(), "the message")
+        r.settled()
+        r.click_on("^Reply$")
+        r.until(lambda: "Send" in r.texts() and r.pill()["keyboard"], "the field")
+
+    r.window("Editor")
+    message("Tea at four?")
+    r.until(lambda: heard("^can reply$"), "the pill to say it takes answers")
+    r.move(960, 60)
+    answering("Tea at four?")
+    r.type("Yes, ")
+    r.settled()
+    r.picture("reply-toast")
+    r.move(960, 900)
+    message("Or five?")  # a second one waits its turn, and the volume display too
+    r.key("XF86AudioLowerVolume")
+    r.key("XF86AudioRaiseVolume")
+    r.ipc("test", "setFlag", "pillHideDelay", "1")
+    r.ipc("test", "setFlag", "pillAutoHide", "true")
+    time.sleep(5)
+    r.ipc("test", "setFlag", "pillAutoHide", "false")
+    need(not r.pill()["hidden"] and r.pill()["mode"] == "toast" and "Tea at four?" in r.texts() and "+1" in r.texts(), "the toast did not wait: %s" % r.texts())
+    r.type("four!")
+    r.key("Return")
+    r.until(lambda: heard(r"^NotificationReplied \d+ Yes, four!$"), "the answer to arrive")
+    r.until(lambda: "Or five?" in r.texts(), "the next message to show")
+    r.until(lambda: not r.pill()["keyboard"], "the keyboard to go back")
+    need(r.hypr("activewindow")["title"] == "Editor", "the window lost the keyboard")
+
+    r.move(960, 60)
+    answering("Or five?")
+    r.type("Hm")
+    r.key("Escape")
+    r.until(lambda: "Send" not in r.texts() and not r.pill()["keyboard"], "Escape to leave the field")
+    need("Or five?" in r.texts(), "the toast left along with the field")
+    r.move(960, 900)
+    r.until(lambda: r.pill()["mode"] == "rest", "the toast to leave in its own time")
+    need(not heard("^NotificationReplied .*Hm"), "Escape sent it")
+
+    r.ipc("pill", "page", r.MON, "link")
+    r.opened("link")
+    r.settled()
+    r.click_on("^Chat$")
+    r.until(lambda: r.find(name="inboxReply"), "the message in the inbox")
+    r.settled()
+    r.click_on(name="inboxReply")
+    r.until(lambda: "Hm" in r.texts(), "what was typed before")
+    r.type(", ok")
+    r.settled()
+    r.picture("reply-inbox")
+    message("Bring cake")  # the list is made anew, the answer stays
+    r.until(lambda: "Bring cake" in r.texts(), "another message in the inbox")
+    r.type("ay")
+    r.key("Return")
+    r.until(lambda: heard(r"^NotificationReplied \d+ Hm, okay$"), "the answer from the inbox")
+    r.until(lambda: "Or five?" not in r.texts(), "the answered message to go")
+    r.key("Escape")
+    r.until(lambda: r.pill()["mode"] == "rest", "the inbox to close and the pill to rest, with the mouse still", 12)
+
+    # what takes the toast away ends the answer too
+    message("Hello?")
+    answering("Hello?")
+    r.dispatch("hl.dsp.window.fullscreen()")
+    r.until(lambda: r.pill()["hidden"] and not r.pill()["keyboard"], "the pill to leave for a fullscreen window")
+    r.dispatch("hl.dsp.window.fullscreen()")
+    r.until(lambda: not r.pill()["hidden"], "the pill to return")
+    r.until(lambda: r.pill()["mode"] == "rest", "the toast to leave", 12)
+    message("Last one")
+    answering("Last one")
+    r.click(300, 900)
+    r.until(lambda: "Send" not in r.texts() and not r.pill()["keyboard"], "a click elsewhere to leave the field")
+    need(not r.complaints(), "the pill complained")
+
+
 @check
 def bluetooth_pair(r):
     """A device is paired from the panel and from Settings, whatever it asks: a number to compare, a code to type here or there."""
@@ -2272,7 +2381,7 @@ def main():
     ap.add_argument("names", nargs="*", metavar="CHECK")
     ap.add_argument("--out", help="keep pictures and logs here")
     ap.add_argument("--list", action="store_true", help="name the checks")
-    ap.add_argument("--timeout", type=int, default=240)
+    ap.add_argument("--timeout", type=int, default=360)
     ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.list:

@@ -217,7 +217,48 @@ Singleton {
         root.flash = null;
     }
 
+    /** The notification being answered in its toast, and the screen that has the field. It stays up meanwhile. */
+    property var replying: null
+    property string replyMon: ""
+    /** Unsent answers by notification id, so a slip doesn't lose one. */
+    readonly property var drafts: ({})
+
+    function startReply(n, mon) {
+        replyMon = mon;
+        replying = n;
+    }
+
+    /** The toast gets its usual time again, and so do those that waited behind it. */
+    function endReply() {
+        if (!replying)
+            return;
+        const e = Object.assign({}, expireAt);
+        for (const p of popups)
+            e[p.id] = Date.now() + Math.max(1, Flags.notifSecs || 4) * 1000;
+        expireAt = e;
+        replying = null;
+    }
+
+    /** An answered notification is dealt with: it closes and does not stay in the inbox. */
+    function sendReply(n, text) {
+        if (!n || !n.hasInlineReply || text.trim().length === 0)
+            return;
+        if (!n.resident)
+            userDismissed = Object.assign({}, userDismissed, { [n.id]: true });
+        delete drafts[n.id];
+        n.sendInlineReply(text);
+        if (n)
+            removePopup(n);
+    }
+
+    Connections {
+        target: Flags
+        function onGameModeChanged() { if (Flags.gameMode) root.endReply(); }
+    }
+
     function removePopup(n) {
+        if (replying === n)
+            endReply();
         root.popups = root.popups.filter(function(p) { return p !== n; });
     }
 
@@ -257,6 +298,7 @@ Singleton {
                     root.flash = null;
             }
             root.removePopup(n);
+            delete root.drafts[n.id];
             var b = Object.assign({}, root.arrivalMs);
             delete b[n.id];
             root.arrivalMs = b;
@@ -306,6 +348,7 @@ Singleton {
         bodySupported: true
         actionsSupported: true
         imageSupported: true
+        inlineReplySupported: true
 
         Component.onCompleted: {
             var l = trackedNotifications.values;
@@ -341,7 +384,8 @@ Singleton {
             root.expireAt = e;
             var critical = n.urgency === NotificationUrgency.Critical;
             if (critical || (!Flags.dnd && !root.isMuted(root.appOf(n)))) {
-                root.popups = root.popups.concat([n]).slice(-3);
+                const others = root.popups.filter(p => p !== root.replying).concat([n]);
+                root.popups = root.replying ? [root.replying].concat(others.slice(-2)) : others.slice(-3);
                 root.flash = {
                     id: n.id,
                     app: (n.appName && n.appName.length) ? n.appName : "System",
