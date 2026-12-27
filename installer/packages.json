@@ -123,6 +123,9 @@
     { "id": "bluez-utils", "group": "core", "required": true, "desc": "Bluetooth CLI tools (bundled into bluez off Arch)", "aur": false,
       "names": { "arch": "bluez-utils", "debian": null, "fedora": null, "suse": null, "gentoo": null }, "fallback": null },
 
+    { "id": "python-gobject", "group": "core", "required": false, "desc": "Bluetooth pairing with a code", "aur": false,
+      "names": { "arch": "python-gobject", "debian": "python3-gi", "fedora": "python3-gobject-base", "suse": "python3-gobject", "gentoo": "dev-python/pygobject" }, "fallback": null },
+
     { "id": "pipewire", "group": "core", "required": true, "desc": "Audio server", "aur": false,
       "names": { "arch": "pipewire", "debian": "pipewire", "fedora": "pipewire", "suse": "pipewire", "gentoo": "media-video/pipewire" }, "fallback": null },
 

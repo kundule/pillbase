@@ -30,6 +30,7 @@ singleton Agents Agents.qml
 singleton Lyrics Lyrics.qml
 singleton Tailscale Tailscale.qml
 singleton Taildrop Taildrop.qml
+singleton BtPair BtPair.qml
 singleton WallEngine WallEngine.qml
 singleton WallCycle WallCycle.qml
 singleton WallCover WallCover.qml

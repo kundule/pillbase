@@ -7,7 +7,7 @@ import Quickshell.Bluetooth
 import "Singletons"
 
 /**
- * 歯 BLUETOOTH surface: connected devices with their battery on top, nearby ones below; unknown devices pair through bluetoothctl.
+ * 歯 BLUETOOTH surface: connected devices with their battery on top, nearby ones below; unknown devices pair through BtPair.
  */
 PillSurface {
     id: root
@@ -21,13 +21,18 @@ PillSurface {
     readonly property bool btOn: Net.btOn
     readonly property var devices: Bluetooth.devices.values
 
+    /** Already linked while it pairs, but it keeps its place below: its question is there. */
+    function isLinked(d) {
+        return d.connected && d.address !== BtPair.address;
+    }
+
     /** Connected, then paired, then named, nameless last; reads connectedCount because a connect flip never touches the list. */
     readonly property var devicesSorted: {
         var tick = Peripherals.connectedCount;
         function rank(d) {
             if (!d) return 3;
-            if (d.connected) return 0;
-            if (d.paired) return 1;
+            if (root.isLinked(d)) return 0;
+            if (d.paired && d.address !== BtPair.address) return 1;
             return root.nameOf(d).length ? 2 : 3;
         }
         return devices.slice().sort(function(a, b) {
@@ -43,7 +48,7 @@ PillSurface {
         var byMac = Peripherals.byMac;
         for (var i = 0; i < devicesSorted.length; i++) {
             var d = devicesSorted[i];
-            if (!d || !d.connected) continue;
+            if (!d || !isLinked(d)) continue;
             rows.push({ key: d, bt: d, up: byMac[String(d.address || "").toUpperCase()] || null });
         }
         var usb = Peripherals.usb;
@@ -51,7 +56,7 @@ PillSurface {
             rows.push({ key: usb[j], bt: null, up: usb[j] });
         return rows;
     }
-    readonly property var nearbyRows: btOn ? devicesSorted.filter(function(d) { return d && !d.connected; }) : []
+    readonly property var nearbyRows: btOn ? devicesSorted.filter(function(d) { return d && !root.isLinked(d); }) : []
     readonly property bool hasRows: connectedRows.length > 0 || nearbyRows.length > 0
     readonly property bool discovering: adapter ? adapter.discovering === true : false
 
@@ -59,10 +64,11 @@ PillSurface {
     readonly property var navDevices: connectedRows.filter(function(r) { return r.bt !== null; })
         .map(function(r) { return r.bt; }).concat(nearbyRows)
 
-    property string pairingAddress: ""
-    property string failedAddress: ""
     property string expandedAddress: ""
     property string kbAddr: ""
+
+    /** A code is being typed, or was until its question went away. */
+    holdsFocus: active && BtPair.typed
 
     implicitHeight: listFrame.y + listFrame.height
 
@@ -117,7 +123,8 @@ PillSurface {
             expandedAddress = (addr.length && expandedAddress === addr) ? "" : addr;
             return;
         }
-        pairDevice(d);
+        if (!BtPair.busy)
+            BtPair.pair(d, nameOf(d));
     }
 
     function connectDevice(d) {
@@ -138,17 +145,6 @@ PillSurface {
             d.forget();
     }
 
-    function pairDevice(d) {
-        if (!d || !d.address || pairProc.running)
-            return;
-        pairingAddress = d.address;
-        failedAddress = "";
-        pairProc.command = ["sh", "-c",
-            'timeout 30 bluetoothctl pair "$1" && bluetoothctl trust "$1" && timeout 30 bluetoothctl connect "$1"',
-            "sh", d.address];
-        pairProc.running = true;
-    }
-
     function setScan(on) {
         if (!adapter)
             return;
@@ -162,6 +158,10 @@ PillSurface {
     function back() {
         if (expandedAddress.length) {
             expandedAddress = "";
+            return true;
+        }
+        if (BtPair.ask.length > 0) {
+            BtPair.cancel();
             return true;
         }
         return false;
@@ -188,7 +188,10 @@ PillSurface {
             var d = navDevices.find(function(x) { return (x.address || "") === root.kbAddr; });
             if (!d)
                 return false;
-            activateDevice(d);
+            if (d.address === BtPair.address && (BtPair.ask === "confirm" || BtPair.ask === "authorize"))
+                BtPair.answer(true);
+            else
+                activateDevice(d);
             return true;
         }
         return false;
@@ -211,6 +214,7 @@ PillSurface {
     }
 
     onActiveChanged: {
+        BtPair.watchers += active ? 1 : -1;
         if (active) {
             if (btOn)
                 setScan(true);
@@ -223,6 +227,8 @@ PillSurface {
         }
     }
 
+    Component.onDestruction: if (active) BtPair.watchers--
+
     onBtOnChanged: if (btOn && active) setScan(true)
 
     Timer {
@@ -230,27 +236,6 @@ PillSurface {
         interval: 25000
         repeat: false
         onTriggered: if (root.adapter) root.adapter.discovering = false
-    }
-
-    Timer {
-        id: failTimer
-        interval: 4000
-        repeat: false
-        onTriggered: root.failedAddress = ""
-    }
-
-    Process {
-        id: pairProc
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onExited: function(exitCode) {
-            var addr = root.pairingAddress;
-            root.pairingAddress = "";
-            if (exitCode !== 0) {
-                root.failedAddress = addr;
-                failTimer.restart();
-            }
-        }
     }
 
     component Pulse: Rectangle {
@@ -566,12 +551,15 @@ PillSurface {
                             required property var modelData
                             readonly property bool isPaired: modelData ? modelData.paired === true : false
                             readonly property string addr: (modelData && modelData.address) ? modelData.address : ""
-                            readonly property bool pairing: addr.length > 0 && root.pairingAddress === addr
-                            readonly property bool failed: addr.length > 0 && root.failedAddress === addr
+                            readonly property bool pairing: addr.length > 0 && BtPair.address === addr
+                            readonly property bool asksYesNo: pairing && (BtPair.ask === "confirm" || BtPair.ask === "authorize")
+                            readonly property bool failed: addr.length > 0 && BtPair.failedAddress === addr
                             readonly property bool busy: modelData ? modelData.state === BluetoothDeviceState.Connecting : false
                             readonly property bool confirming: addr.length > 0 && root.expandedAddress === addr
                             readonly property bool lit: addr.length > 0 && root.kbAddr === addr
                             readonly property string meta: root.metaFor(modelData, pairing)
+                            /** The question opens under its row, maybe below the visible part of the list. */
+                            onHeightChanged: if (pairing || failed) Qt.callLater(root.reveal, addr)
                             width: devCol.width
                             spacing: Theme.sp.xxs * root.s
 
@@ -660,16 +648,71 @@ PillSurface {
 
                                     Button {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        visible: !devItem.isPaired && !devItem.pairing
+                                        visible: devItem.pairing ? !devItem.asksYesNo : !devItem.isPaired
+                                        enabled: devItem.pairing || !BtPair.busy
                                         s: root.s
-                                        text: "Pair"
-                                        onClicked: root.activateDevice(devItem.modelData)
+                                        kind: devItem.pairing ? "ghost" : "secondary"
+                                        text: devItem.pairing ? "Cancel" : "Pair"
+                                        onClicked: devItem.pairing ? BtPair.cancel() : root.activateDevice(devItem.modelData)
                                     }
                                 }
                             }
 
                             ConfirmRow {
-                                visible: devItem.confirming
+                                visible: devItem.pairing && BtPair.ask.length > 0 && !BtPair.typed
+                                s: root.s
+                                inset: Theme.sp.s
+                                status: BtPair.question
+                                statusColor: Theme.cream
+
+                                Button {
+                                    visible: devItem.asksYesNo
+                                    s: root.s
+                                    kind: "ghost"
+                                    text: "No"
+                                    onClicked: BtPair.answer(false)
+                                }
+                                Button {
+                                    visible: devItem.asksYesNo
+                                    s: root.s
+                                    kind: "primary"
+                                    text: "Yes"
+                                    onClicked: BtPair.answer(true)
+                                }
+                            }
+
+                            Loader {
+                                active: devItem.pairing && BtPair.typed && root.active
+                                visible: active
+                                width: parent.width - Theme.sp.s * root.s
+                                height: active ? 36 * root.s : 0
+
+                                sourceComponent: SearchField {
+                                    id: codeField
+                                    s: root.s
+                                    lead: Theme.sp.s
+                                    fontSize: Theme.fs.body
+                                    showCursor: true
+                                    restOpacity: 0.7
+                                    catchEscape: false
+                                    placeholder: BtPair.question
+                                    input.maximumLength: BtPair.ask === "passkey" ? 6 : 16
+                                    onAccepted: if (text.length > 0) BtPair.answer(text)
+                                    Component.onCompleted: input.forceActiveFocus()
+
+                                    Button {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        s: root.s
+                                        kind: "primary"
+                                        enabled: codeField.text.length > 0
+                                        text: "Pair"
+                                        onClicked: BtPair.answer(codeField.text)
+                                    }
+                                }
+                            }
+
+                            ConfirmRow {
+                                visible: devItem.confirming && !devItem.pairing
                                 s: root.s
                                 inset: Theme.sp.s
                                 status: "Paired"
@@ -690,7 +733,9 @@ PillSurface {
 
                             Text {
                                 visible: devItem.failed
-                                text: "Pairing failed, try again"
+                                text: BtPair.error
+                                width: parent.width
+                                wrapMode: Text.WordWrap
                                 color: Theme.danger
                                 font.family: Theme.font
                                 font.pixelSize: Theme.fs.meta * root.s

@@ -35,6 +35,9 @@ CHECKS = []
 # What the pill logs on any machine without a system bus or network, word for word, so that anything else counts.
 EXPECTED = re.compile(r"quickshell\.(service\.upower|network\.networkmanager|bluetooth|service\.powerprofiles): Could not connect to DBus\."
                       r"|quickshell\.network: Network will not work\. Could not find an available backend\."
+                      # with a system bus that only has a made-up BlueZ on it
+                      r"|quickshell\.dbus: Could not launch service org\.freedesktop\.UPower"
+                      r"|quickshell\.service\.(upower|powerprofiles): Could not start \w+\. The \w+ service will not work\."
                       # a pinned screenshot's own `closed` signal, harmless so far
                       r"|qt\.qml\.invalidOverride: \S*/PinShot\.qml:\d+:\d+: Duplicate signal name")
 
@@ -422,6 +425,8 @@ class Rig:
 
     def __init__(self):
         self.procs = []
+        self.started = set()
+        self.odd_pill = False
         self.seen_log = 0
         for d in (HOME, RUN):
             os.makedirs(d, exist_ok=True)
@@ -486,8 +491,20 @@ class Rig:
             f.write(text)
 
     def start(self, name, cmd, **env):
-        log = open("/run/out/%s.log" % name, "w")
+        log = open("/run/out/%s.log" % name, "a" if name in self.started else "w")
+        self.started.add(name)
         self.procs.append(subprocess.Popen(cmd, stdout=log, stderr=log, env=dict(os.environ, **env)))
+
+    def restart_pill(self, **env):
+        """The pill with other surroundings; reset() brings the usual ones back."""
+        self.odd_pill = bool(env)
+        old = [p for p in self.procs if p.args[:3] == ["qs", "-c", "pill"]][0]
+        old.terminate()
+        old.wait(10)
+        self.procs.remove(old)
+        self.start("pill", ["qs", "-c", "pill", "--no-color"], **env)
+        self.until(self.up, "the pill", 20)
+        self.until(lambda: self.pill()["bootSettled"], "the pill to take the mouse")
 
     def sound(self):
         """A sound server with one silent output, so volume keys have something to turn."""
@@ -655,6 +672,8 @@ class Rig:
 
     def reset(self):
         """Back to an empty first workspace with the pill at rest."""
+        if self.odd_pill:
+            self.restart_pill()
         self.ipc("app", "clear", config="app")
         self.ipc("pill", "hide")
         for c in self.hypr("clients") or []:
@@ -1141,6 +1160,101 @@ def toast(r):
     r.settled()
     r.picture("toast")
     r.until(lambda: r.pill()["mode"] == "rest", "it to leave", 12)
+
+
+@check
+def bluetooth_pair(r):
+    """A device is paired from the panel and from Settings, whatever it asks: a number to compare, a code to type here or there."""
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    log = RUN + "/bluez"
+    bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address"], stdout=subprocess.PIPE, text=True)
+    r.procs.append(bus)
+    system = {"DBUS_SYSTEM_BUS_ADDRESS": bus.stdout.readline().strip()}
+    fake = subprocess.Popen([sys.executable, HOME + "/.config/hypr/scripts/test_bt_pair.py", "serve", log], stdout=subprocess.PIPE, text=True, env=dict(os.environ, **system))
+    r.procs.append(fake)
+    need(fake.stdout.readline().strip() == "ready", "the made-up BlueZ did not start")
+
+    def did():
+        return open(log).read().split("\n")
+
+    def pair(name):
+        """Clicks the Pair button in the row of that device."""
+        last, tries = [None], [0]
+
+        def still():  # a device that connects moves to the top, and the others with it
+            now = r.find("^%s$" % name)
+            if not now:  # further down, or back up
+                tries[0] += 1
+                r.mouse.wheel(1 if tries[0] % 20 < 10 else -1)
+            same, last[0] = now and now == last[0], now
+            return now if same else None
+        row = r.until(still, name)[0]
+        y = row["y"] + row["h"] / 2
+        r.until(lambda: [b for b in r.find("^Pair$") if b["mon"] == row["mon"] and abs(b["y"] + b["h"] / 2 - y) < 20 * r.pill()["restH"] / 36], "its button")
+        r.click(*r.point(min(r.find("^Pair$"), key=lambda b: abs(b["y"] + b["h"] / 2 - y))))
+
+    def says(text):
+        r.until(lambda: any(re.search(text, t) for t in r.texts()), "%r to show" % text)
+
+    r.restart_pill(**system)
+    r.ipc("pill", "page", r.MON, "bt")
+    r.opened("bt")
+    r.settled()
+    pair("Test Phone")
+    says("^Does it show 012345\\?$")
+    r.settled()
+    r.picture("bt-confirm")
+    r.click_on("^Yes$")
+    r.until(lambda: "Connect 01" in did() and "Trusted True 01" in did(), "the phone to be paired and connected")
+    need("stranger refused" in did(), "another device's question was answered")
+
+    pair("Old Headset")
+    says("^Type its PIN")
+    r.settled()
+    r.picture("bt-pin")
+    r.type("0000")
+    r.key("Return")
+    r.until(lambda: "Connect 02" in did(), "the headset to connect")
+
+    pair("Travel Keyboard")
+    says("^Type 004242 on it, then Enter$")
+    says("3 of 6$")
+    r.until(lambda: "Connect 04" in did(), "the keyboard to connect")
+
+    pair("Door Lock")
+    says("^Type the code it shows$")
+    r.key("Escape")  # calls it off, and the panel stays
+    r.until(lambda: "CancelPairing 03" in did(), "the pairing to be called off")
+    need(r.pill()["mode"] == "bt", "the panel closed along with the question")
+    r.key("Escape")
+    r.until(lambda: r.pill()["mode"] == "rest", "Escape to close the panel")  # so it has the keyboard back
+
+    r.ipc("pill", "connections", "Bluetooth")
+    r.until(lambda: "Add a device" in r.texts(), "Settings", 12)
+    r.until(lambda: r.hypr("activewindow").get("title") == "Pillbase Settings", "Settings to have the keyboard")
+    time.sleep(0.5)
+    r.move(1050, 700)
+    r.mouse.wheel(10)
+    pair("Door Lock")
+    says("^Type the code it shows$")
+    r.picture("bt-settings")
+    r.type("9999")
+    r.key("Return")
+    says("^The code didn't match$")
+    pair("Old Tablet")
+    says("^Let it pair")
+    r.click_on("^No$")
+    r.until(lambda: "RequestAuthorization org.bluez.Error.Rejected" in did(), "the no to arrive")
+    need("Connect 03" not in did() and "Connect 06" not in did(), "connected anyway: %s" % did())
+    r.dispatch('hl.dsp.window.close({ window = "address:%s" })' % r.hypr("activewindow")["address"])
+    r.ipc("pill", "page", r.MON, "bt")
+    r.opened("bt")
+    pair("Desk Speaker")
+    r.until(lambda: "Connect 05" in did(), "a device without a code to connect")
+    need(not r.complaints(), "the pill complained")
 
 
 @check

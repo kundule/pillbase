@@ -61,6 +61,10 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 
 <img src="assets/features/dictation.png" alt="Settings > Dictation: engine, microphone, key and word count" width="720">
 
+**Answers from the pill**
+- Bluetooth devices that ask for something while pairing (compare a number, type a PIN, type a code on the new
+  keyboard) get their answer in the Bluetooth panel or Settings > Connections.
+
 **AI, if you want it**
 - `Super` + `R` asks a local Ollama model about highlighted text or the screen, or has it open programs, find
   files, set timers and play music. Commands only run after your yes.
