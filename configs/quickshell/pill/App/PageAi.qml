@@ -1,6 +1,7 @@
 import QtQuick
 import "../Singletons"
 import "app.js" as App
+import "../lib/languages.js" as Languages
 
 /** Which AI features run. The switch on top is only both others at once, so there is no hidden third state. */
 AppPage {
@@ -47,6 +48,20 @@ AppPage {
             AppToggle {
                 checked: Flags.askAi
                 onToggled: on => Flags.askAi = on
+            }
+        }
+
+        AppRow {
+            label: "Translate into"
+            sub: "Super+Shift+T picks an area of the screen and translates its text. Needs a model that can see, such as gemma4"
+            key: "ai.translate"
+            enabled: Flags.askAi
+            opacity: enabled ? 1 : 0.5
+            AppSelect {
+                minWidth: 240
+                options: Languages.options(Qt.locale().name)
+                value: Flags.translateTo
+                onPicked: v => Flags.translateTo = v
             }
         }
 

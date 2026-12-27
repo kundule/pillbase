@@ -286,6 +286,15 @@ ShellRoot {
         function clipboard(mon: string): void { root.toggleSurface(mon, "clipboard"); }
         /** Ask AI about the text highlighted in the focused window. */
         function askai(mon: string): void { root.toggleSurface(mon, "askai"); }
+        /** Pick an area of the screen and read it in your own language. */
+        function translate(mon: string): void {
+            if (!Flags.askAi) {
+                root.toggleSurface(mon, "askai");
+                return;
+            }
+            root.close();
+            TextAi.look("translate");
+        }
         /** Ask AI about a picture: "region" picks a part of the screen, "copied" takes the copied one. */
         function askLook(what: string): void {
             if (!Flags.askAi) {

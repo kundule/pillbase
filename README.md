@@ -64,6 +64,8 @@ QML, shell and Python in `configs/`, and the installer, updater and package reci
 **AI, if you want it**
 - `Super` + `R` asks a local Ollama model about highlighted text or the screen, or has it open programs, find
   files, set timers and play music. Commands only run after your yes.
+- `Super` + `Shift` + `T` translates an area of the screen, all on this computer. It needs an Ollama model that
+  can see pictures, such as `gemma4:12b`; Settings > AI picks the language.
 - Settings > AI turns Ask AI and dictation on or off. They start off on a fresh `--lite` install and on
   machines with 8 GB of RAM or less.
 
@@ -159,6 +161,7 @@ long builds start.
 | `Super` + `Home` / `Super` + `Shift` + `Home` | rishot: screenshot a region or window / a monitor and annotate it |
 | `Super` + `Ctrl` + `Home` / `Super` + `Ctrl` + `Shift` + `Home` | quick screenshot of a region or window / a monitor, then Copy text (OCR) or Pin it |
 | `Super` + `R` | Ask AI |
+| `Super` + `Shift` + `T` | translate an area of the screen, with a local model that can see |
 | `Right Alt` (hold) | dictation; tap twice to lock it on |
 
 ## Credits

@@ -25,10 +25,12 @@ PillSurface {
         { key: "shorten", label: "Shorten" },
         { key: "summarise", label: "Summarise" },
         { key: "explain", label: "Explain" },
-        { key: "translate", label: "To English" }
+        { key: "translate", label: "To " + TextAi.language }
     ]
     readonly property bool hasText: TextAi.source.length > 0
     readonly property bool hasImage: TextAi.image.length > 0
+    /** Reading a part of the screen in another language: no conversation, and nothing typed goes to the agent. */
+    readonly property bool translating: TextAi.translating
     readonly property bool talked: TextAi.history.length > 0 || TextAi.result.length > 0
     readonly property bool asking: TextAi.confirm.length > 0
     readonly property bool picking: TextAi.picks.length > 0
@@ -50,6 +52,13 @@ PillSurface {
                 field.text = "";
             } else {
                 TextAi.pick(0);
+            }
+        } else if (translating) {
+            if (t.length > 0) {
+                TextAi.translateInto(t);
+                field.text = "";
+            } else if (ready) {
+                copy();
             }
         } else if (t.length > 0) {
             if (TextAi.start("custom", t))
@@ -75,6 +84,11 @@ PillSurface {
     function look() {
         root.requestClose();
         TextAi.look("region");
+    }
+
+    function translate() {
+        root.requestClose();
+        TextAi.look("translate");
     }
 
     function askClaude() {
@@ -129,7 +143,7 @@ PillSurface {
                 id: head
                 s: root.s
                 glyph: "文"
-                title: "Ask AI"
+                title: root.translating ? "Translate" : "Ask AI"
             }
 
             Text {
@@ -163,7 +177,7 @@ PillSurface {
 
         Text {
             width: parent.width - (root.hasText ? 24 * root.s : 0)
-            visible: !root.hasImage
+            visible: !root.hasImage && !root.translating
             text: TextAi.loading ? "Reading the highlighted text…"
                 : root.hasText ? root.preview : "Ask something, or say what to do: open a program, find a file, check a log, set a timer."
             color: root.hasText ? Theme.subtle : Theme.textFaint
@@ -223,6 +237,7 @@ PillSurface {
             }
 
             GlyphIcon {
+                visible: !root.translating
                 anchors.right: parent.right
                 width: 11 * root.s
                 height: width
@@ -272,13 +287,15 @@ PillSurface {
             showCursor: true
             restOpacity: 0.4
             catchEscape: false
-            placeholder: root.picking ? "Press a number, or say which one" : root.hasImage ? "Ask about it, or press Enter to have it explained"
+            placeholder: root.translating ? "In " + TextAi.language + ". Type another language"
+                : root.picking ? "Press a number, or say which one" : root.hasImage ? "Ask about it, or press Enter to have it explained"
                 : root.hasText ? "Or say what to do with it" : TextAi.history.length > 0 ? "Ask a follow-up" : "Ask anything"
             onAccepted: root.accept()
             onKeyPressed: (e) => {
                 const n = e.key - Qt.Key_1;
                 if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ControlModifier)) {
-                    root.askClaude();
+                    if (!root.translating)
+                        root.askClaude();
                     e.accepted = true;
                 } else if (field.text.length === 0 && root.picking && n >= 0 && n < TextAi.picks.length && !(e.modifiers & ~Qt.KeypadModifier)) {
                     TextAi.pick(n);
@@ -300,7 +317,7 @@ PillSurface {
 
             Button {
                 s: root.s
-                visible: root.talked
+                visible: root.talked && !root.translating
                 kind: "ghost"
                 text: "Start over"
                 onClicked: {
@@ -312,13 +329,20 @@ PillSurface {
 
             Button {
                 s: root.s
+                visible: !root.translating
                 kind: "ghost"
                 text: "Look at the screen"
                 onClicked: root.look()
             }
             Button {
                 s: root.s
-                visible: TextAi.older.length > 0 && !root.hasText && !root.hasImage
+                kind: "ghost"
+                text: root.translating ? "Another area" : "Translate an area"
+                onClicked: root.translate()
+            }
+            Button {
+                s: root.s
+                visible: TextAi.older.length > 0 && !root.hasText && !root.hasImage && !root.translating
                 kind: "ghost"
                 text: "Use last highlighted text"
                 onClicked: {
@@ -328,7 +352,7 @@ PillSurface {
             }
             Button {
                 s: root.s
-                visible: TextAi.imageCopied && !root.hasImage
+                visible: TextAi.imageCopied && !root.hasImage && !root.translating
                 kind: "ghost"
                 text: "Use copied image"
                 onClicked: {
@@ -338,7 +362,7 @@ PillSurface {
             }
             Button {
                 s: root.s
-                visible: field.text.trim().length > 0 || root.hasText || root.hasImage || TextAi.instruction.length > 0
+                visible: !root.translating && (field.text.trim().length > 0 || root.hasText || root.hasImage || TextAi.instruction.length > 0)
                 kind: "ghost"
                 text: "Ask Claude online  ctrl ↵"
                 onClicked: root.askClaude()
