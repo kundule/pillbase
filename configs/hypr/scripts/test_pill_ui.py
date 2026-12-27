@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the pill and Settings like a person would, on a screen nobody sees.
 
-    test_pill_ui.py [--out DIR] [--list] [CHECK ...]
+    test_pill_ui.py [--out DIR] [--quickshell FILE] [--list] [CHECK ...]
 
 Everything runs in a bubblewrap sandbox: its own home, processes, message bus and sound server, no network, and
 no way to reach the real monitors, keyboard or session. Inside, KWin draws a virtual screen that is never shown,
@@ -9,6 +9,7 @@ the real Hyprland runs on it with Pillbase's own config, and the pill starts as 
 mouse, type, and ask the pill what it shows through an IPC door that only this copy has.
 
 Without a name every check runs, in order. Pictures go to --out; a failing check always leaves one there.
+--quickshell tries a Quickshell that isn't installed yet.
 Prints "skipped" when a needed program is missing. Not covered: HDR, tearing, the live wallpaper and the lock.
 """
 
@@ -84,6 +85,8 @@ def outside(args):
     for own in ("/usr/bin/linux-wallpaperengine", "/usr/bin/ricelin-steam"):  # optional, so every computer starts without them
         if os.path.exists(own):
             cmd += ["--ro-bind", "/dev/null", os.path.realpath(own)]
+    if args.quickshell:
+        cmd += ["--ro-bind", os.path.abspath(args.quickshell), os.path.realpath(shutil.which("qs"))]
     # a seat that cannot be opened: Hyprland must never find the real monitors
     env = {"PATH": RUN + "/bin:/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC", "USER": "tester", "HOME": HOME, "XDG_RUNTIME_DIR": RUN,
            "LIBSEAT_BACKEND": "seatd", "SEATD_SOCK": "/nonexistent", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -661,7 +664,11 @@ class Rig:
     def failure(self, name):
         """What the screen and the pill's state were when a check failed."""
         self.picture("FAIL-" + name)
-        self.write("/run/out/FAIL-%s.json" % name, self.ipc("test", "state") or "the pill does not answer\n")
+        try:
+            state = self.ipc("test", "state")
+        except subprocess.TimeoutExpired:
+            state = ""
+        self.write("/run/out/FAIL-%s.json" % name, state or "the pill does not answer\n")
 
     def window(self, title, workspace=None):
         self.ipc("app", "add", title, config="app")
@@ -2505,6 +2512,352 @@ def share_no_hang(r):
     r.complaints()  # a dropped connection is logged, as it should be
 
 
+def painted(r, colour):
+    """How many pixels of the screen have exactly this colour."""
+    raw = subprocess.run(["grim", "-t", "ppm", "-o", r.MON, "-"], capture_output=True, timeout=10, check=True).stdout
+    pixels = raw[-3 * r.SIZE[0] * r.SIZE[1]:]
+    return sum(m.start() % 3 == 0 for m in re.finditer(re.escape(bytes(colour)), pixels))
+
+
+# Sends one notification per line of JSON: {"icon", "summary", "hints", "pixels": [width, height, row length, alpha, bits, channels, data in hex, times]}.
+SENDER = """
+import json, sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+for line in sys.stdin:
+    d = json.loads(line)
+    hints = {k: GLib.Variant("s", v) for k, v in d.get("hints", {}).items()}
+    if "pixels" in d:
+        w, h, row, alpha, bits, channels, data, times = d["pixels"]
+        hints["image-data"] = GLib.Variant("(iiibiiay)", (w, h, row, alpha, bits, channels, bytes.fromhex(data) * times))
+    try:
+        bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+                      GLib.Variant("(susssasa{sv}i)", ("Tester", 0, d.get("icon", ""), d["summary"], "", [], hints, 0)), None, 0, 5000, None)
+        print("sent", flush=True)
+    except GLib.Error as e:
+        print(e, flush=True)
+"""
+
+# A tray item and a music player, as the arguments say; the player takes new tracks as lines of JSON.
+TRAY_ITEM = """
+import json, sys
+from gi.repository import Gio, GLib
+bus, V = Gio.bus_get_sync(Gio.BusType.SESSION, None), GLib.Variant
+name, folder, pixels = json.loads(sys.argv[1])
+P = {"Category": V("s", "ApplicationStatus"), "Id": V("s", "odd"), "Title": V("s", "odd"), "Status": V("s", "Active"), "IconName": V("s", name),
+     "IconThemePath": V("s", folder), "IconPixmap": V("a(iiay)", [(w, h, bytes.fromhex(d) * n) for w, h, d, n in pixels])}
+XML = '<node><interface name="org.kde.StatusNotifierItem">%s</interface></node>' % "".join('<property name="%s" type="%s" access="read"/>' % (k, v.get_type_string()) for k, v in P.items())
+bus.register_object("/StatusNotifierItem", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], None, lambda b, s, p, i, k: P[k], None)
+bus.call_sync("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher", "RegisterStatusNotifierItem", V("(s)", (bus.get_unique_name(),)), None, 0, 5000, None)
+print("ready", flush=True)
+GLib.MainLoop().run()
+"""
+
+PLAYER = """
+import json, sys
+from gi.repository import Gio, GLib
+bus, V = Gio.bus_get_sync(Gio.BusType.SESSION, None), GLib.Variant
+track = {"title": "Quiet", "art": ""}
+def values():
+    meta = {"mpris:trackid": V("o", "/t/1"), "mpris:length": V("x", 200000000), "xesam:title": V("s", track["title"]), "mpris:artUrl": V("s", track["art"])}
+    return {"PlaybackStatus": V("s", "Playing"), "Metadata": V("a{sv}", meta), "Rate": V("d", 1), "MinimumRate": V("d", 1), "MaximumRate": V("d", 1), "Volume": V("d", 1), "Position": V("x", 0),
+            **{"Can" + c: V("b", True) for c in ("GoNext", "GoPrevious", "Play", "Pause", "Seek", "Control")}}
+base = {"Identity": V("s", sys.argv[1]), "DesktopEntry": V("s", sys.argv[1]), "CanQuit": V("b", False), "CanRaise": V("b", False), "HasTrackList": V("b", False), "SupportedUriSchemes": V("as", []), "SupportedMimeTypes": V("as", [])}
+for name, get in (("org.mpris.MediaPlayer2", lambda: base), ("org.mpris.MediaPlayer2.Player", values)):
+    xml = '<node><interface name="%s">%s</interface></node>' % (name, "".join('<property name="%s" type="%s" access="read"/>' % (k, v.get_type_string()) for k, v in get().items()))
+    bus.register_object("/org/mpris/MediaPlayer2", Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], None, lambda b, s, p, i, k, get=get: get()[k], None)
+Gio.bus_own_name_on_connection(bus, "org.mpris.MediaPlayer2.odd", 0, None, None)
+def heard(channel, condition):
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit()
+    track.update(json.loads(line))
+    bus.emit_signal(None, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "PropertiesChanged", V("(sa{sv}as)", ("org.mpris.MediaPlayer2.Player", {"Metadata": values()["Metadata"]}, [])))
+    return True
+GLib.io_add_watch(sys.stdin, GLib.IO_IN, heard)
+GLib.MainLoop().run()
+"""
+
+# A window that offers the given addresses, byte for byte, which Qt would tidy up first. Its class is a path as well.
+GTK_FILES = """
+import sys
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+GLib.set_prgname(sys.argv[1])
+window = Gtk.Window(title="GtkFiles", default_width=600, default_height=400)
+box = Gtk.EventBox()
+box.add(Gtk.Label(label="files"))
+window.add(box)
+box.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
+box.connect("drag-data-get", lambda w, c, s, i, t: s.set(Gdk.Atom.intern("text/uri-list", False), 8, "".join(u + "\\r\\n" for u in sys.argv[2:]).encode()))
+window.show_all()
+Gtk.main()
+"""
+
+
+def script(r, code, *args, **pipes):
+    p = subprocess.Popen([sys.executable, "-c", code, *args], text=True, **pipes)
+    r.procs.append(p)
+    return p
+
+
+def tell(program, **what):
+    program.stdin.write(json.dumps(what) + "\n")
+    program.stdin.flush()
+
+
+def gtk_window(r, *args):
+    """The program, or None where GTK 3 for Python is missing."""
+    p = script(r, GTK_FILES, *args, stderr=subprocess.DEVNULL)
+    r.until(lambda: p.poll() is not None or any(c["title"] == "GtkFiles" and c["mapped"] for c in r.hypr("clients")), "the GTK window")
+    return p if p.poll() is None else None
+
+
+@check
+def drop_odd_names(r):
+    """File names that aren't valid UTF-8 are passed over, and a garbled answer or failure of one install doesn't stop the next."""
+    installer, log = HOME + "/.config/hypr/scripts/app-install.sh", RUN + "/installs"
+    real = open(installer).read()
+    r.write(installer, """echo "${2##*/}" >> %s
+case "$2" in
+    *broken*) printf 'wallpaper\\tbro\\nken\\tnew\\n' ;;
+    *short*) printf 'font\\t\\n' ;;
+    *silent*) ;;
+    *) printf 'app\\tFine\\tupdated\\n' ;;
+esac
+""" % log)
+    H = "file://" + HOME + "/"
+
+    def carry(*urls):
+        files = gtk_window(r, "files", *urls)
+        if not files:
+            return None
+        time.sleep(0.4)
+        p = r.pill()
+        top = (960, p["y"] + p["h"] / 2)
+        r.pull((960, 700), (960, 300), top)
+        for i in range(4):
+            r.move(956 + i * 2, top[1])
+            time.sleep(0.1)
+        r.until(lambda: r.pill()["mode"] == "dragOver", "the pill to take notice")
+        return files
+
+    def done(files):
+        r.move(960, 900)
+        files.kill()
+        files.wait()
+        r.until(lambda: not r.hypr("clients"), "the window to go")
+
+    mine = len(r.procs)
+    try:
+        files = carry(H + "caf%E9.png")
+        if not files:
+            return "no GTK 3 for Python"
+        r.picture("drop-odd-name")
+        r.move(960, 700)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to let go of a file with an odd name")
+        r.drop()
+        done(files)
+
+        files = carry(H + "caf%E9.png")
+        r.drop()
+        r.until(lambda: "Can't install this" in r.texts(), "the pill to turn the file down")
+        done(files)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        need(not os.path.exists(log), "it was installed: %s" % (os.path.exists(log) and open(log).read()))
+
+        files = carry(H + "caf%E9.png", H + "broken.png", H + "short.ttf", H + "silent.zip", H + "good.appimage")
+        r.drop()
+        r.until(lambda: "Installed, some failed" in r.texts(), "all the files to be tried")
+        need(open(log).read().split() == ["broken.png", "short.ttf", "silent.zip", "good.appimage"], "tried only %s" % open(log).read().split())
+        done(files)
+        r.until(lambda: r.pill()["mode"] == "launcher", "the launcher, for the app")
+        r.key("Escape")
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        need(not r.complaints(), "the pill complained")
+    finally:
+        r.mouse.button(False)
+        r.write(installer, real)
+        for p in r.procs[mine:]:
+            p.kill()
+
+
+@check
+def pipes_as_pictures(r):
+    """Icons and covers that are named pipes, sockets or devices are left out; ones that are files, or links to them, show."""
+    if not shutil.which("magick"):
+        return "no magick"
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    pipe, link, sock, good, late = (RUN + "/" + n for n in ("pipe", "link", "sock", "good", "late.png"))
+    os.mkfifo(pipe)
+    os.mkfifo(RUN + "/iconpipe.png")
+    os.symlink(pipe, link)
+    keep = socket.socket(socket.AF_UNIX)
+    keep.bind(sock)
+    colours = {"#1 é%41 ?.png": (18, 200, 91), "plain.png": (201, 33, 180), "second.png": (30, 90, 222)}
+    os.makedirs(good)
+    for name, colour in colours.items():
+        subprocess.run(["magick", "-size", "64x64", "xc:rgb(%d,%d,%d)" % colour, "png:%s/%s" % (good, name)], check=True)
+    os.symlink(good + "/plain.png", RUN + "/goodlink")
+    odd, plain, second = colours
+    from urllib.parse import quote
+
+    def answers(what):
+        try:
+            need(r.up(), what + " ended the pill")
+        except subprocess.TimeoutExpired:
+            raise Failed(what + " froze the pill") from None
+
+    def shows(name, what):
+        r.until(lambda: painted(r, colours[name]) > 150, what)
+
+    mine = len(r.procs)
+    try:
+        sender = script(r, SENDER, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+        def notify(**what):
+            tell(sender, summary="Picture", **what)
+            sender.stdout.readline()
+
+        for what in (dict(icon=pipe), dict(icon="file://" + link), dict(icon="FILE:" + pipe), dict(icon="file://localhost" + pipe.replace("p", "%70")), dict(icon=sock), dict(icon="/dev/zero"),
+                     dict(hints={"image-path": pipe}), dict(hints={"image-path": "file:" + pipe}), dict(hints={"desktop-entry": pipe}), dict(icon="../" * 12 + RUN[1:] + "/iconpipe")):
+            notify(**what)
+            time.sleep(0.4)
+            answers(str(what))
+        for what, name in ((dict(icon=good + "/" + odd), odd), (dict(icon="file://" + quote(good + "/" + odd)), odd), (dict(icon=RUN + "/goodlink"), plain),
+                           (dict(hints={"image-path": good + "/second.png"}), second), (dict(icon=good + "/" + odd, hints={"image-path": pipe}), odd)):
+            r.ipc("pill", "page", r.MON, "calendar")  # sends the last toast away
+            r.opened("calendar")
+            r.key("Escape")
+            r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest", 12)
+            notify(**what)
+            shows(name, "the icon of %s" % what)
+        r.picture("picture-toast")
+        r.until(lambda: r.pill()["mode"] == "rest", "the toast to leave", 12)
+
+        player = script(r, PLAYER, pipe, stdin=subprocess.PIPE)
+        r.until(lambda: r.pill()["mode"] == "osd", "the player")
+        for art in ("file://" + pipe, pipe, "image://icon/" + link, "file://" + sock):
+            tell(player, title="Song " + art[-4:], art=art)
+            time.sleep(0.5)
+            answers("cover " + art)
+        r.ipc("pill", "page", r.MON, "media")
+        r.opened("media")
+        answers("the media panel")
+        tell(player, title="One", art="file://" + quote(good + "/" + odd))
+        shows(odd, "a cover")
+        tell(player, title="Two", art="file://" + good + "/second.png")
+        shows(second, "the next cover")
+        tell(player, title="Three", art="file://" + late)
+        time.sleep(0.5)
+        answers("a missing cover")
+        shutil.copy(good + "/plain.png", late)
+        time.sleep(2)
+        tell(player, title="Four")
+        shows(plain, "a cover that was written later, under the same name")
+        r.picture("picture-cover")
+        r.key("Escape")
+        r.until(lambda: r.pill()["mode"] == "rest", "the panel to close", 12)
+        player.kill()
+
+        def tray(name, folder, what, colour=None):
+            item = script(r, TRAY_ITEM, json.dumps([name, folder, []]), stdout=subprocess.PIPE)
+            item.stdout.readline()
+            time.sleep(0.4)
+            answers(what)
+            r.move(960, 25)
+            r.until(lambda: r.pill()["mode"] == "hover", "hover")
+            time.sleep(0.4)
+            answers(what)
+            if colour:
+                shows(colour, what)
+                r.picture("picture-tray")
+            item.kill()
+            r.move(960, 900)
+            r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+
+        tray(pipe, "", "a tray icon that is a pipe")
+        tray("iconpipe", RUN, "a pipe in a tray item's folder")
+        tray("plain", good, "an icon in the tray item's folder", plain)
+        tray(good + "/second.png", "", "a tray icon by its path", second)
+
+        window = gtk_window(r, pipe)
+        if window:
+            need(r.hypr("clients")[0]["class"] == pipe, "the window has another class")
+            r.ipc("pill", "page", r.MON, "wsmap")
+            r.opened("wsmap")
+            time.sleep(0.5)
+            answers("a window's class")
+            r.key("Escape")
+            window.kill()
+            r.until(lambda: not r.hypr("clients"), "the window to go")
+        need(not r.complaints(), "the pill complained")
+    finally:
+        for p in r.procs[mine:]:
+            p.kill()
+
+
+@check
+def picture_data(r):
+    """Picture data that lies about its size gives no picture instead of a crash (dbus-image-bounds.patch in the Quickshell package)."""
+    if b"pixmap as data is missing" not in open(os.path.realpath(shutil.which("qs")), "rb").read():
+        return "NOT PROTECTED: this Quickshell lacks dbus-image-bounds.patch, so any notification can crash the pill"
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    r.restart_pill()  # fresh, with little memory around a picture to read by mistake
+    pill = [p for p in r.procs if p.args[:3] == ["qs", "-c", "pill"]][0]
+    big = 2**31 - 1
+
+    def alive(what):
+        time.sleep(0.5)
+        need(pill.poll() is None and r.up(), "%s ended the pill" % (what,))
+
+    mine = len(r.procs)
+    try:
+        sender = script(r, SENDER, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        for pixels in ((4000, 4000, 16000, True, 8, 4, "80", 100), (2000, 2000, 6000, False, 8, 3, "80", 0), (1000, 1000, 4000, True, 8, 4, "80", 10), (100, 100, 100, False, 8, 1, "80", 10000),
+                       (100, 100, 300, False, 16, 3, "80", 30000), (100, 100, 4, True, 8, 4, "80", 40000), (100, 100, -400, True, 8, 4, "80", 40000), (-5, 10, 40, True, 8, 4, "80", 400),
+                       (10, -5, 40, True, 8, 4, "80", 400), (0, 0, 0, False, 8, 3, "80", 4), (big, big, big, True, 8, 4, "80", 16), (65536, 65536, 0, True, 8, 4, "80", 4),
+                       (1, 1, big, True, 8, 4, "80", 4), (10, 10, 40, True, 8, 4, "80", 399)):
+            tell(sender, summary="Data", pixels=pixels)
+            sender.stdout.readline()
+            alive("picture data %s" % (pixels,))
+        need(not any(l for l in r.complaints() if "pixmap" not in l and "from provider" not in l), "the pill complained")
+
+        # 61 pixels of 3 bytes: rows close together, then rows filled up to 4 bytes but for the last one, as gdk-pixbuf sends them
+        colour, row = (200, 30, 90), "c81e5a" * 61
+        for what, pixels in (("close rows", (61, 60, 183, False, 8, 3, row, 60)), ("padded rows", (61, 2, 184, False, 8, 3, row + "00" + row, 1))):
+            r.until(lambda: r.pill()["mode"] == "rest", "the toasts to leave", 20)
+            tell(sender, summary="Data", pixels=pixels)
+            r.until(lambda: painted(r, colour) > 500, "a picture with " + what)
+            r.picture("picture-data")
+        r.until(lambda: r.pill()["mode"] == "rest", "the toast to leave", 12)
+
+        for pixels in ([4000, 4000, "80", 16], [9000, 9000, "80", 0], [-5, 10, "80", 200], [big, big, "80", 16], [32, 32, "ff12c85b", 1024]):
+            item = script(r, TRAY_ITEM, json.dumps(["", "", [pixels]]), stdout=subprocess.PIPE)
+            item.stdout.readline()
+            alive("tray icon data %s" % pixels)
+            r.move(960, 25)
+            r.until(lambda: r.pill()["mode"] == "hover", "hover")
+            alive("tray icon data %s" % pixels)
+            if pixels[0] == 32:
+                r.until(lambda: painted(r, (18, 200, 91)) > 100, "a proper tray icon")
+            item.kill()
+            r.move(960, 900)
+            r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        r.complaints()
+    finally:
+        for p in r.procs[mine:]:
+            p.kill()
+
+
 def inside(names):
     sys.stderr = sys.stdout  # the other one goes to a log
     unknown = set(names) - {c.__name__ for c in CHECKS}
@@ -2531,6 +2884,7 @@ def inside(names):
             except TROUBLE as e:
                 why = "%s" % e if isinstance(e, Failed) else repr(e)
                 rig.failure(c.__name__)
+                rig.odd_pill = True  # it may hang or be gone: the next check gets a new one
             print("%s %s, %.1f s%s" % ("FAIL" if why else "skip" if skip else "ok  ", c.__name__, time.monotonic() - t, ": " + (why or skip) if why or skip else ""), flush=True)
             failed += bool(why)
             try:
@@ -2555,7 +2909,8 @@ def main():
     ap.add_argument("names", nargs="*", metavar="CHECK")
     ap.add_argument("--out", help="keep pictures and logs here")
     ap.add_argument("--list", action="store_true", help="name the checks")
-    ap.add_argument("--timeout", type=int, default=360)
+    ap.add_argument("--quickshell", metavar="FILE", help="use this quickshell program instead of the installed one")
+    ap.add_argument("--timeout", type=int, default=480)
     ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.list:

@@ -135,7 +135,7 @@ Singleton {
 
     /** Browsers reuse one art path per video, so fold player and title in to catch a new song. */
     function keyFor(p) {
-        return p ? ((p.dbusName || "") + "|" + (p.trackTitle || "") + "|" + artUrlFor(p)) : "";
+        return p ? ((p.dbusName || "") + "|" + (p.trackTitle || "") + "|" + (p.trackArtUrl || artUrlFor(p))) : "";
     }
     readonly property string trackKey: has ? keyFor(active) : ""
 
@@ -186,14 +186,19 @@ Singleton {
             if (e && e.id && e.id.toLowerCase() === id.toLowerCase() && e.icon)
                 return Quickshell.iconPath(e.icon, "application-x-executable");
         }
-        return Quickshell.iconPath(id.toLowerCase(), "application-x-executable");
+        return LocalPic.themed(id.toLowerCase(), "application-x-executable");
+    }
+
+    /** The player's own cover is a file still being checked: artUrlFor says "" for a moment, not for good. */
+    function artPending(p) {
+        return !!p && !!p.trackArtUrl && LocalPic.check(p.trackArtUrl) === null;
     }
 
     function artUrlFor(p) {
         if (!p)
             return "";
         if (p.trackArtUrl)
-            return p.trackArtUrl;
+            return LocalPic.check(p.trackArtUrl) || "";
         var u = urlOf(p);
         if (p === active && twitchAvatar.length > 0 && isTwitch(u))
             return twitchAvatar;

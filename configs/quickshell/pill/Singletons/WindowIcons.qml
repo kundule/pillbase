@@ -11,6 +11,6 @@ Singleton {
             return "";
         const id = cls.toLowerCase();
         const entry = DesktopEntries.applications.values.find(e => e && e.id && e.id.toLowerCase() === id && e.icon);
-        return Quickshell.iconPath(entry ? entry.icon : cls, "application-x-executable");
+        return entry ? Quickshell.iconPath(entry.icon, "application-x-executable") : LocalPic.themed(cls, "application-x-executable");
     }
 }

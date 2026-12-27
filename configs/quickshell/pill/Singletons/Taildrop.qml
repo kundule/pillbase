@@ -34,9 +34,14 @@ Singleton {
         targetProc.running = true;
     }
 
+    /** "" for a name that isn't valid UTF-8, such as one from an old zip: no program could be told it. */
     function localPath(url) {
         const p = String(url);
-        return p.indexOf("file://") === 0 ? decodeURIComponent(p.substring(7)) : p;
+        try {
+            return p.indexOf("file://") === 0 ? decodeURIComponent(p.substring(7)) : p;
+        } catch (e) {
+            return "";
+        }
     }
 
     /** One send at a time; an offline machine is refused, because the command would wait for it forever. */

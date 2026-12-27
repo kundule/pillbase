@@ -117,6 +117,7 @@ Singleton {
         return String(text || "").replace(/\x1b\[[0-9;]*m/g, "");
     }
 
+    /** The first of the notification's icons that can be shown; "" while its file is being checked, rather than another one first. */
     function iconFor(n) {
         if (!n) return "";
         var img = n.image || "";
@@ -124,13 +125,19 @@ Singleton {
         if (img.indexOf("image://icon/") === 0) {
             names.push(img.substring(13));
         } else if (img.length && !/\.svg$/i.test(img)) {
-            return img;
+            if (img.indexOf("image://") === 0) return img;
+            names.push(img);
         }
         names.push(n.appIcon, n.desktopEntry, (n.appName || n.app || "").toLowerCase());
         for (var i = 0; i < names.length; i++) {
             var nm = names[i];
             if (!nm || !nm.length) continue;
-            if (nm.indexOf("/") === 0 || nm.indexOf("file://") === 0) return nm;
+            if (/^(\/|file:)/i.test(nm)) {
+                var u = LocalPic.check(nm);
+                if (u === "") continue;
+                return u || "";
+            }
+            if (!LocalPic.isThemeName(nm)) continue;
             var p = Quickshell.iconPath(nm, true);
             if (p.length) return p;
         }

@@ -22,14 +22,19 @@ PillSurface {
     /**
      * Decodes only while open, keyed on the track so a browser's reused file path still reloads.
      */
-    readonly property string coverSource: {
+    readonly property var wantedCover: {
         if (!root.active)
             return "";
-        var u = Players.artUrl;
+        if (Players.artPending(Players.active))
+            return null;
+        var u = Players.artUrlFor(Players.active);
         if (!u)
             return "";
-        return u.indexOf("file:") === 0 ? u + "#" + Players.trackKey : u;
+        return u.indexOf("file:") === 0 ? u + "#" + Players.keyFor(Players.active) : u;
     }
+    /** The last cover stays while the next one's file is checked, so it can fade over. */
+    property string coverSource: ""
+    onWantedCoverChanged: if (wantedCover !== null) coverSource = wantedCover
     /**
      * Latched on first decode so the fallback glyph never flashes back behind a retained cover.
      */

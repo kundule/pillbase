@@ -36,6 +36,8 @@ Item {
         .concat(Taildrop.sending || !Tailscale.up ? [] : Taildrop.targets.filter(t => t.online).map(t => ({ id: t.ip, name: t.name, glyph: "mesh", target: t })))
     property string installName: "Install"
     property int zoneAt: -1
+    /** Past the point where the drag decides: these end by themselves. */
+    readonly property bool busy: ["installing", "done", "sending", "sent"].indexOf(stage) !== -1
     readonly property bool choosing: stage === "hover" && (zones.length > 1 || (zones.length === 1 && !installable))
     readonly property int perRow: Math.min(4, Math.max(1, zones.length))
     readonly property int rows: Math.ceil(zones.length / perRow)
@@ -76,10 +78,18 @@ Item {
     function sendFiles(target, urls) {
         sendMine = true;
         sendTo = target.name;
-        name = urls.length === 1 ? fileName(urls[0]) : urls.length + " files";
+        const paths = urls.map(u => Taildrop.localPath(u)).filter(p => p.length > 0);
+        name = urls.length === 1 ? fileName(urls[0]) : (paths.length < urls.length ? paths.length + " of " : "") + urls.length + " files";
+        if (paths.length === 0) {
+            sendMine = false;
+            error = "The file's name can't be read";
+            stage = "unsent";
+            badTimer.restart();
+            return;
+        }
         error = "";
         stage = "sending";
-        Taildrop.send(target, urls.map(u => localPath(u)));
+        Taildrop.send(target, paths);
         if (stage === "sending")
             foldTimer.restart();
     }
@@ -116,19 +126,13 @@ Item {
         }
     }
 
+    /** For showing only: what can't be read in it becomes a question mark. */
     function fileName(url) {
-        const p = localPath(url);
+        const p = Taildrop.localPath(url) || String(url).replace(/%[89a-f][0-9a-f]/gi, "\ufffd").replace(/%[0-7][0-9a-f]/gi, m => decodeURIComponent(m));
         return p.substring(p.lastIndexOf("/") + 1);
     }
 
     anchors.fill: parent
-
-    function localPath(url) {
-        var p = String(url);
-        if (p.indexOf("file://") === 0)
-            p = p.substring(7);
-        return decodeURIComponent(p);
-    }
 
     readonly property var dropExt: /\.(appimage|deb|rpm|flatpakref|zip|tgz|txz|tbz2|ttf|otf|png|jpe?g|webp)$|\.(pkg\.)?tar\.(gz|xz|bz2|zst)$/i
 
@@ -136,13 +140,12 @@ Item {
         var out = [];
         for (var i = 0; i < urls.length; i++)
             if (dropExt.test(String(urls[i])))
-                out.push(localPath(urls[i]));
-        return out;
+                out.push(Taildrop.localPath(urls[i]));
+        return out.filter(p => p.length > 0);
     }
 
     function dropLabel(urls) {
-        var p = localPath(urls.length ? urls[0] : "");
-        return p.substring(p.lastIndexOf("/") + 1).replace(dropExt, "");
+        return fileName(urls.length ? urls[0] : "").replace(dropExt, "");
     }
 
     function runNext() {
@@ -180,19 +183,29 @@ Item {
                 }
             }
         }
+        property bool ended: false
         onExited: (exitCode) => {
+            ended = true;
             if (exitCode === 0 && root.proto.length > 0) {
                 root.installedAny = true;
                 var parts = root.proto.split("\t");
                 root.kind = parts[0];
-                root.action = parts[2];
+                root.action = parts[2] || "new";
                 if (parts[0] === "app" || parts[0] === "native")
                     root.installedApp = true;
-                if (parts[0] === "font" && parts.length >= 4)
+                if (parts[0] === "font" && parts[3])
                     droppedFont.source = "file://" + parts[3];
             } else {
                 root.failed = true;
             }
+        }
+        /** Also comes after an error above, and when the script could not start at all. */
+        onRunningChanged: {
+            if (running)
+                return;
+            if (!ended)
+                root.failed = true;
+            ended = false;
             root.runNext();
         }
     }
@@ -237,11 +250,10 @@ Item {
         anchors.fill: parent
         /** Up to the edge of the screen, where a file carried to a hidden pill is held. */
         anchors.topMargin: -30 * root.s
-        enabled: !root.host.surfaceOpen && !Cliphist.dragging && ["installing", "done", "sending", "sent"].indexOf(root.stage) === -1
+        enabled: !root.host.surfaceOpen && !Cliphist.dragging && !root.busy
         keys: ["text/uri-list"]
         onEntered: (drag) => {
             drag.acceptProposedAction();
-            root.active = true;
             root.heldUrls = Array.from(drag.urls, String);
             if (Tailscale.up)
                 Taildrop.refresh();
@@ -250,10 +262,11 @@ Item {
             root.installName = fit.every(p => /\.(png|jpe?g|webp)$/i.test(p)) ? "Set as wallpaper" : "Install";
             root.offer();
             root.pickZone(drag.x, drag.y);
+            root.active = true;
         }
         onPositionChanged: (drag) => root.pickZone(drag.x, drag.y)
         onExited: {
-            if (root.stage === "hover" || root.stage === "bad") {
+            if (!root.busy) {
                 root.active = false;
                 root.stage = "";
             }
@@ -283,7 +296,7 @@ Item {
             root.stage = "installing";
             root.installedAny = false;
             root.installedApp = false;
-            root.failed = false;
+            root.failed = files.length < urls.filter(u => root.dropExt.test(String(u))).length;
             root.kind = "app";
             root.action = "new";
             root.seconds = 0;

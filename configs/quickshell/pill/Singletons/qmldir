@@ -3,6 +3,7 @@ singleton Motion Motion.qml
 singleton Flags Flags.qml
 singleton Screens Screens.qml
 singleton Notifs Notifs.qml
+singleton LocalPic LocalPic.qml
 singleton Cliphist Cliphist.qml
 singleton Walls Walls.qml
 singleton Devices Devices.qml

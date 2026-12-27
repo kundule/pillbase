@@ -63,7 +63,7 @@ Item {
 
                 Image {
                     anchors.centerIn: parent
-                    source: slot.modelData.icon
+                    source: LocalPic.trayIcon(slot.modelData.icon)
                     sourceSize.width: 32
                     sourceSize.height: 32
                     width: 16 * tray.s
@@ -184,7 +184,7 @@ Item {
                 anchors.leftMargin: stateBox.present ? 8 * tray.s : 0
                 width: mrow.entryData.icon ? 15 * tray.s : 0
                 height: 15 * tray.s
-                source: mrow.entryData.icon
+                source: LocalPic.trayIcon(mrow.entryData.icon)
                 sourceSize.width: 30
                 sourceSize.height: 30
                 fillMode: Image.PreserveAspectFit
