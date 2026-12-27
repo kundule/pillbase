@@ -8,4 +8,4 @@ Target = spotify
 Description = Re-applying Spicetify to Spotify...
 When = PostTransaction
 Depends = spicetify-cli
-Exec = /bin/sh -c 'chmod a+wr /opt/spotify && chmod -R a+wr /opt/spotify/Apps && runuser -l @USER@ -c "spicetify backup apply" || true'
+Exec = /bin/sh -c 'chown @USER@ /opt/spotify && chmod 755 /opt/spotify && chown -hR @USER@ /opt/spotify/Apps && runuser -l @USER@ -c "chmod -R go-w /opt/spotify/Apps; spicetify backup apply" || true'

@@ -265,6 +265,27 @@ def main():
     assert json.loads(ru.manifest_path().read_text())["remote"] == str(origin), "the install's own repo is remembered"
     print("unknown installed commit -> working update: ok")
 
+    """Main moved back, or onto another line of history: refused, nothing written. Moving on from there works again."""
+    top = ru.origin_head(data)
+    kept_manifest = ru.manifest_path().read_text()
+    look = config / "quickshell/pill/Look.qml"
+    git(origin, "checkout", "-q", "--detach")
+    git(origin, "branch", "-f", "main", "HEAD~3")
+    for step in ("moved back", "rewritten"):
+        for mode in ("check", "apply"):
+            res = ru.run(mode, None, config, set(), set())
+            assert res["status"] == "error" and "older files" in res["error"], (step, mode, res)
+            assert not res["applied"] and res["behind"] == 0, (step, mode, res)
+        assert look.read_text() == "code v4\n", step
+        assert ru.manifest_path().read_text() == kept_manifest, step
+        if step == "moved back":
+            git(origin, "checkout", "-q", "main")
+            write(origin / pill, "code from another line\n")
+            git(origin, "commit", "-qam", "rewritten")
+    git(origin, "checkout", "-q", "-B", "main", top)
+    assert ru.run("check", None, config, set(), set())["status"] == "ok"
+    print("main moved back or rewritten -> refused: ok")
+
     """No manifest (an install that was cut short): anything out of date is offered, a current box is left be."""
     saved = ru.manifest_path().read_text()
     ru.manifest_path().unlink()

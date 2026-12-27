@@ -1204,6 +1204,9 @@ def run_uninstall(args):
     portage_files = [f for f in pkg.portage_config_files() if os.path.exists(f)]
     for f in portage_files:
         lines.append(f"Remove {f} (needs root)")
+    spotify_hook = extras.has_spotify_hook()
+    if spotify_hook:
+        lines.append(f"Remove {extras.SPOTIFY_HOOK} and give /opt/spotify back to root (needs root)")
     lines.append("Nothing is deleted: it all goes to a pillbase-removed folder in "
                  f"{deploy.CONFIG_ROOT}, your own files and edits included.")
     lines.append("Installed packages are not touched.")
@@ -1232,6 +1235,14 @@ def run_uninstall(args):
     for f in portage_files:
         ok, _ = _run([_root_cmd(), "rm", "-f", f], dry)
         print(f"  removed: {f}" if ok else f"  could not remove {f}, delete it yourself")
+    if spotify_hook:
+        ok, _ = _run([_root_cmd(), "rm", "-f", extras.SPOTIFY_HOOK], dry)
+        print(f"  removed: {extras.SPOTIFY_HOOK}" if ok
+              else f"  could not remove {extras.SPOTIFY_HOOK}, delete it yourself")
+        if os.path.isdir("/opt/spotify"):
+            ok, _ = _run([_root_cmd(), "sh", "-c", extras.SPOTIFY_GIVE_BACK], dry)
+            print("  /opt/spotify belongs to root again" if ok
+                  else "  could not give /opt/spotify back to root: reinstall the spotify package")
 
     for link in (Path.home() / ".local" / "bin" / "pillbase", Path.home() / ".local" / "bin" / "ricelin", _update_engine().settings_entry_link()):
         if link.is_symlink():

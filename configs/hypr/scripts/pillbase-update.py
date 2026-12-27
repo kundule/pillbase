@@ -214,6 +214,25 @@ def origin_head(clone):
     return git(clone, "rev-parse", "origin/main").strip()
 
 
+def went_backwards(clone, base, head):
+    """
+    Why main can't be followed from the installed commit, or "". After a force push, main can sit on an older
+    commit or on another line of history: the changelog would be empty while the update puts old files back.
+    """
+    if not base or base == head:
+        return ""
+    out = subprocess.run(["git", "-C", str(clone), "merge-base", "--is-ancestor", base, head],
+                         capture_output=True, text=True, check=False)
+    if out.returncode == 0:
+        return ""
+    if out.returncode != 1:
+        raise subprocess.CalledProcessError(out.returncode, out.args, out.stdout, out.stderr)
+    return (f"The published version ({short_sha(clone, head)}, {commit_date(clone, head)}) doesn't build on the one "
+            f"installed here ({short_sha(clone, base)}, {commit_date(clone, base)}), so updating could put older files "
+            "back. Nothing was changed. This usually clears up with the next release; to take the published version "
+            "anyway, run the installer with --reinstall.")
+
+
 def commit_date(clone, sha):
     return git(clone, "show", "-s", "--format=%cs", sha).strip()
 
@@ -729,6 +748,9 @@ def run(mode, remote, config_root, take, install_ids):
     head = origin_head(clone)
     forget_unknown_shas(clone, manifest)
     base = manifest.get("syncedSha")
+    refusal = went_backwards(clone, base, head)
+    if refusal:
+        return error_result("error", refusal)
 
     changelog = extract_changelog(clone, base, head)
     behind = behind_count(clone, base, head)

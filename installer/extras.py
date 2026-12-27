@@ -54,6 +54,12 @@ OPTIONS = [
 
 ARCH_ONLY = {"engine", "steam", "spotify"}
 
+SPOTIFY_HOOK = "/etc/pacman.d/hooks/spicetify.hook"
+# Spicetify writes to /opt/spotify. It goes to one user, never open to all, and root changes nothing through a link
+# that was put there (chown -h; the chmod -R on Apps runs as the user). The pacman hook does the same after an update.
+SPOTIFY_OWN = "chown {user} /opt/spotify && chmod 755 /opt/spotify && chown -hR {user} /opt/spotify/Apps"
+SPOTIFY_GIVE_BACK = "chown -hR root:root /opt/spotify && chmod -R u+rwX,go+rX,go-w /opt/spotify"
+
 
 def available(family):
     """The option keys this distro family can run: the package builds are PKGBUILDs."""
@@ -210,10 +216,18 @@ def restore_personal(config_root, shell, dry):
     return True, "", copied
 
 
+def has_spotify_hook():
+    """Whether the pacman hook on this PC is the one spotify_theming() puts there."""
+    try:
+        return "Re-applying Spicetify to Spotify" in Path(SPOTIFY_HOOK).read_text()
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def spotify_theming(config_root, run, shell, root, record, notes, dry):
     """
     Put the pinned Comfy theme and the visualizer app in ~/.config/spicetify, write its config
-    and Spotify's launch flags (the debug port wallcolors.py talks to), let the user write to
+    and Spotify's launch flags (the debug port wallcolors.py talks to), make the user the owner of
     /opt/spotify, install a pacman hook that re-applies after Spotify updates, then apply.
     Spotify writes its prefs file on first start, and Spicetify needs it, so a never-started
     Spotify gets a note instead of the apply.
@@ -244,17 +258,67 @@ def spotify_theming(config_root, run, shell, root, record, notes, dry):
 
     hook = (EXTRAS / "spicetify.hook.template").read_text().replace("@USER@", user)
     ok, detail = shell(
-        f"{root} install -d /etc/pacman.d/hooks && printf '%s' {shlex.quote(hook)} "
-        f"| {root} tee /etc/pacman.d/hooks/spicetify.hook >/dev/null")
+        f"{root} install -d {os.path.dirname(SPOTIFY_HOOK)} && printf '%s' {shlex.quote(hook)} "
+        f"| {root} tee {SPOTIFY_HOOK} >/dev/null")
     record(ok, detail, "Spicetify pacman hook",
            "Copy extras/spicetify.hook.template to /etc/pacman.d/hooks/spicetify.hook with your user name.")
     if os.path.isdir("/opt/spotify") or dry:
-        ok, detail = shell(f"{root} chmod a+wr /opt/spotify && {root} chmod -R a+wr /opt/spotify/Apps")
-        record(ok, detail, "Let Spicetify patch Spotify",
-               "Run: sudo chmod a+wr /opt/spotify && sudo chmod -R a+wr /opt/spotify/Apps")
+        own = SPOTIFY_OWN.format(user=user)
+        ok, detail = shell(f"{root} sh -c {shlex.quote(own)} && chmod -R go-w /opt/spotify/Apps")
+        record(ok, detail, "Let Spicetify patch Spotify", f"Run: sudo sh -c {shlex.quote(own)}")
     if Path(home, ".config", "spotify", "prefs").is_file() or dry:
         ok, detail = run(["spicetify", "backup", "apply"])
         record(ok, detail, "Apply Spicetify", "Run: spicetify backup apply")
     else:
         notes.append("Spotify has not been started yet: open it once, close it, then run "
                      "spicetify backup apply to theme it.")
+
+
+def _selftest():
+    """
+    Runs the pacman hook's command, the installer's and the uninstaller's against a stand-in /opt/spotify, as root of a
+    private user namespace with a /opt of its own. daemon plays the user, bin another account on the PC.
+    """
+    ns = ["unshare", "--user", "--map-auto", "--map-root-user", "--mount"]
+    if subprocess.run([*ns, "true"], capture_output=True, check=False).returncode:
+        print("extras.py selftest: SKIPPED, no private user namespace here")
+        return
+    line = next(x for x in (EXTRAS / "spicetify.hook.template").read_text().splitlines() if x.startswith("Exec = "))
+    script = f"""
+set -e
+fail() {{ echo "FAILED: $1"; exit 1; }}
+as() {{ who=$1; shift; setpriv --reuid "$who" --clear-groups "$@"; }}
+fresh() {{
+    rm -rf /opt/spotify /opt/victim
+    mkdir -p /opt/spotify/Apps /opt/victim/sub; echo x > /opt/spotify/Apps/xpui.spa; echo x > /opt/spotify/spotify
+    echo x > /opt/victim/sub/data; chmod 700 /opt/victim; chmod 600 /opt/victim/sub/data
+    chmod 777 /opt/spotify; chmod 666 /opt/spotify/Apps/xpui.spa
+}}
+hook() {{ {shlex.join(shlex.split(line.removeprefix("Exec = ").replace("@USER@", "daemon")))}; }}
+own() {{ {SPOTIFY_OWN.format(user="daemon")}; }}
+mount -t tmpfs none /opt; chmod 755 /opt
+mkdir -m 755 /opt/bin; printf '#!/bin/sh\nshift; who=$1; shift 2; exec setpriv --reuid "$who" --clear-groups sh -c "$1"\n' > /opt/bin/runuser
+printf '#!/bin/sh\ntouch /opt/spotify/Apps/themed\n' > /opt/bin/spicetify; chmod 755 /opt/bin/*
+export PATH=/opt/bin:$PATH
+for way in hook own; do
+    fresh; $way
+    as daemon sh -c 'touch /opt/spotify/new && rm /opt/spotify/Apps/xpui.spa' || fail "$way: the user can not write"
+    ! as bin touch /opt/spotify/evil 2>/dev/null || fail "$way: another account can write to /opt/spotify"
+    [ "$way" = own ] || [ -e /opt/spotify/Apps/themed ] || fail "the hook does not re-apply the theme"
+    fresh; rm -r /opt/spotify/Apps; ln -s /opt/victim /opt/spotify/Apps; $way
+    [ "$(stat -c %u:%a /opt/victim /opt/victim/sub/data | xargs)" = "0:700 0:600" ] || fail "$way: root followed a link out of /opt/spotify"
+done
+fresh; hook; as daemon chmod 700 /opt/spotify/Apps; ln -s /opt/victim /opt/spotify/link
+{SPOTIFY_GIVE_BACK}
+[ "$(stat -c %u:%a /opt/spotify /opt/spotify/Apps | xargs)" = "0:755 0:755" ] || fail "undo: not back with root"
+as bin cat /opt/spotify/Apps/xpui.spa >/dev/null || fail "undo: Spotify is unreadable"
+[ "$(stat -c %u:%a /opt/victim)" = 0:700 ] || fail "undo: root followed a link"
+"""
+    out = subprocess.run([*ns, "sh", "-c", script], capture_output=True, text=True, check=False)
+    if out.returncode:
+        sys.exit(f"extras.py selftest: {out.stdout}{out.stderr}")
+    print("extras.py selftest: all checks passed")
+
+
+if __name__ == "__main__":
+    _selftest()
