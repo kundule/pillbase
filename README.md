@@ -145,7 +145,7 @@ long builds start.
 | Key | Action |
 |---|---|
 | `Super` + `Return` | terminal |
-| `Super` + `Space` | app launcher |
+| `Super` + `Space` | app launcher: `Tab` lists an app's own actions, such as a new private window |
 | `Super` + `Q` / `Super` + `Shift` + `Q` | close / kill window |
 | `Super` + `V` | clipboard history: `Tab` shows a preview, `Ctrl` + `P` pins an entry, `Ctrl` + `X` deletes it |
 | `Super` + `C` | wallpaper picker |

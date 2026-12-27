@@ -45,5 +45,18 @@ eq(names(""), ["Files", "Firefox", "Spotify", "Steam"], "ties without usage stay
 eq(names("fi", { "firefox.desktop": 3 }), ["Firefox", "Files"], "query results tie-break by usage desc");
 eq(names("fi"), ["Files", "Firefox"], "query results stay alphabetical when usage equal");
 
+const { rankActions } = require("./fuzzy.js");
+const acts = [
+    { id: "b", name: "Burrow", actions: [{ name: "New Private Window" }, { name: "" }, { name: "New Tab" }] },
+    { id: "z", name: "Zen", actions: [{ name: "New Private Window" }] },
+    { id: "h", name: "Hidden", noDisplay: true, actions: [{ name: "New Private Window" }] }
+];
+const found = (q, u) => rankActions(acts, q, u).map((r) => r.app.name + ":" + r.action.name);
+eq(found("private"), ["Burrow:New Private Window", "Zen:New Private Window"], "actions found by name, hidden apps left out");
+eq(found("private", { z: 2 }), ["Zen:New Private Window", "Burrow:New Private Window"], "actions of much used apps first");
+eq(found("zen priv"), ["Zen:New Private Window"], "app and action name together");
+eq(found("zen"), [], "an app's name alone finds no actions");
+eq(found("ne"), [], "two letters are too few for actions");
+
 if (failed > 0) { console.log("\n" + failed + " test(s) FAILED"); process.exit(1); }
 console.log("\nAll tests PASSED");

@@ -62,6 +62,40 @@ function rank(entries, query, usage) {
     return scored.map(function (x) { return x.e; });
 }
 
+/** Named actions of an app ("New private window"), in the app's own order. */
+function actionsOf(e) {
+    var out = [];
+    var all = e && e.actions ? e.actions : [];
+    for (var i = 0; i < all.length; i++)
+        if (all[i] && all[i].name) out.push(all[i]);
+    return out;
+}
+
+/** Actions with every typed word in their or their app's name, and at least one in their own: [{ app, action }]. */
+function rankActions(entries, query, usage) {
+    var q = (query || "").trim().toLowerCase();
+    if (q.length < 3)
+        return [];
+    var words = q.split(/\s+/);
+    var found = [];
+    for (var i = 0; i < entries.length; i++) {
+        if (entries[i].noDisplay) continue;
+        var app = (entries[i].name || "").toLowerCase();
+        var actions = actionsOf(entries[i]);
+        for (var k = 0; k < actions.length; k++) {
+            var name = String(actions[k].name).toLowerCase();
+            var own = false, all = true;
+            for (var w = 0; w < words.length && all; w++) {
+                if (name.indexOf(words[w]) !== -1) own = true;
+                else if (app.indexOf(words[w]) === -1) all = false;
+            }
+            if (own && all) found.push({ app: entries[i], action: actions[k], n: found.length });
+        }
+    }
+    found.sort(function (a, b) { return uses(usage, b.app) - uses(usage, a.app) || a.n - b.n; });
+    return found.map(function (x) { return { app: x.app, action: x.action }; });
+}
+
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { rank, score, subsequence };
+    module.exports = { rank, score, subsequence, actionsOf, rankActions };
 }

@@ -647,6 +647,89 @@ def launcher_new_app(r):
 
 
 @check
+def launcher_actions(r):
+    """Tab lists an app's own actions, by key and by mouse; a search finds them by name, below the apps."""
+    app, late = (HOME + "/.local/share/applications/%s.desktop" % n for n in ("wombat", "plain"))
+    usage = HOME + "/.local/state/pillbase/launcher-usage.json"
+    r.write(app, """[Desktop Entry]
+Type=Application
+Name=Wombat Browser
+Exec=touch %(run)s/wombat-main
+Path=/tmp
+Actions=tab;private;
+
+[Desktop Action tab]
+Name=New Tab
+Exec=touch %(run)s/wombat-tab
+
+[Desktop Action private]
+Name=New Private Burrow
+Exec=sh -c "pwd > %(run)s/wombat-private"
+""" % {"run": RUN})
+    r.write(late, "[Desktop Entry]\nType=Application\nName=Burrow Mapper\nExec=true\n")
+
+    def rows():
+        return [t["text"] for t in sorted(r.find("^(Wombat Browser|New Tab|New Private Burrow|Burrow Mapper|Zebra Painter)$"), key=lambda t: t["y"])]
+
+    def launcher(text):
+        r.ipc("pill", "launcher", r.MON)
+        r.opened("launcher")
+        r.type(text)
+
+    try:
+        launcher("wombat")
+        r.until(lambda: rows() == ["Wombat Browser"] and r.find(name="launcherMore"), "the app and its hint")
+        r.settled()
+        r.picture("launcher-hint")
+        opened = ["New Tab", "Wombat Browser", "New Private Burrow", "Wombat Browser"]
+        for there, back in (("Tab", "Tab"), ("Right", "Left"), ("Tab", "Escape")):
+            r.key(there)
+            r.until(lambda: rows() == opened, there + " to list the actions")
+            r.key(back)
+            r.until(lambda: rows() == ["Wombat Browser"], back + " to go back")
+        r.click(*r.point(r.find(name="launcherMore")[0]))
+        r.until(lambda: rows() == opened, "a click on the hint to list the actions")
+        r.settled()
+        r.picture("launcher-actions")
+        r.move(960, 900)
+        r.key("Down")
+        r.key("Return")
+        r.until(lambda: os.path.exists(RUN + "/wombat-private"), "the action to start")
+        need(open(RUN + "/wombat-private").read().strip() == "/tmp", "it did not start in the app's folder")
+        need(not os.path.exists(RUN + "/wombat-main"), "the app itself started too")
+        r.until(lambda: r.pill()["mode"] == "rest", "the launcher to close")
+        need(json.load(open(usage)).get("wombat") == 1, "the launch was not counted for the app")
+
+        launcher("burrow")
+        r.until(lambda: rows()[:1] == ["Burrow Mapper"] and "New Private Burrow" in rows(), "the action below the matching app")
+        r.key("Tab")  # the app on top has none
+        time.sleep(0.2)
+        need(rows()[:1] == ["Burrow Mapper"], "Tab did something on an app without actions")
+        r.click_on("^New Private Burrow$")
+        r.until(lambda: r.pill()["mode"] == "rest", "a click on the found action to start it")
+
+        launcher("wombat")
+        r.until(lambda: rows() == ["Wombat Browser"], "the app")
+        r.key("Tab")
+        r.until(lambda: rows() == opened, "the actions")
+        os.remove(app)
+        r.until(lambda: "New Tab" not in rows(), "the actions of a removed app to go")
+        for _ in "wombat":
+            r.key("BackSpace")
+        r.type("12*3")
+        r.until(lambda: "= 36" in r.texts(), "the calculator")
+        r.key("Tab")
+        need("= 36" in r.texts(), "Tab broke the calculator")
+        bad = r.complaints()
+        need(not bad, "the pill logged: %s" % bad[:3])
+    finally:
+        for f in (app, late):
+            if os.path.exists(f):
+                os.remove(f)
+        r.key("Escape")
+
+
+@check
 def click_outside(r):
     """A click beside an open panel closes it, one inside does not."""
     r.ipc("pill", "page", r.MON, "calendar")

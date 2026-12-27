@@ -8,7 +8,8 @@ import "lib/fuzzy.js" as Fuzzy
 import "lib/calc.js" as Calc
 
 /**
- * Launcher: fuzzy app search ranked by launch frequency (usage file shared with the standalone launcher).
+ * Launcher: fuzzy app search ranked by launch frequency (usage file shared with the standalone launcher). Tab lists what else
+ * the selected app offers ("New private window"); a search finds those by name too, below the apps.
  */
 PillSurface {
     id: root
@@ -42,14 +43,15 @@ PillSurface {
     readonly property string guardScript: Quickshell.env("HOME") + "/.config/hypr/scripts/launch-guard.sh"
 
     /** execute() fails silently, so the guard script watches startup and toasts a crash with its stderr. */
-    function launch(entry) {
-        if (!entry.command || entry.command.length === 0) {
-            entry.execute();
+    function launch(entry, action) {
+        const what = action || entry;
+        if (!what.command || what.command.length === 0) {
+            what.execute();
             return;
         }
         // Terminal=true entries (cachy-update, htop...) need a tty, or sudo and TUIs fail with no window.
-        const cmd = entry.runInTerminal ? [Quickshell.env("TERMINAL") || "ghostty", "-e"].concat(entry.command) : entry.command;
-        Quickshell.execDetached(["bash", root.guardScript, entry.name, entry.icon || "", entry.workingDirectory || ""].concat(cmd));
+        const cmd = entry.runInTerminal ? [Quickshell.env("TERMINAL") || "ghostty", "-e"].concat(what.command) : what.command;
+        Quickshell.execDetached(["bash", root.guardScript, action ? entry.name + ": " + action.name : entry.name, what.icon || entry.icon || "", entry.workingDirectory || ""].concat(cmd));
     }
 
     function appimageSlug(entry) {
@@ -89,7 +91,40 @@ PillSurface {
         function onValuesChanged() { Qt.callLater(root.readApps); }
     }
     readonly property int totalCount: allEntries.length
-    readonly property var results: Fuzzy.rank(allEntries, query, usage)
+
+    /** Id of the app whose actions are listed instead of the search, empty for none. */
+    property string openId: ""
+    readonly property var openRows: {
+        const app = openId.length ? allEntries.find(e => e && e.id === openId) : null;
+        return app ? Fuzzy.actionsOf(app).map(a => ({ app: app, action: a })) : [];
+    }
+    /** An app that is removed or updated while its actions are open. */
+    onOpenRowsChanged: if (openId.length && openRows.length === 0) Qt.callLater(() => { if (root.openRows.length === 0) root.openId = ""; })
+
+    /** Rows of the list: { app, action }, where action is null for the app itself. */
+    readonly property var results: openRows.length ? openRows
+        : Fuzzy.rank(allEntries, query, usage).map(e => ({ app: e, action: null })).concat(Fuzzy.rankActions(allEntries, query, usage))
+
+    function openActions(index) {
+        const row = results[index];
+        if (calcActive || openId.length || !row || !row.app || row.action || !row.app.id || Fuzzy.actionsOf(row.app).length === 0)
+            return false;
+        openId = row.app.id;
+        selectedIndex = 0;
+        list.positionViewAtBeginning();
+        return true;
+    }
+
+    /** Back to the search, on the app the actions belong to. */
+    function back() {
+        if (!openId.length)
+            return false;
+        const id = openId;
+        openId = "";
+        selectedIndex = Math.max(0, results.findIndex(r => r.app && !r.action && r.app.id === id));
+        list.positionViewAtIndex(selectedIndex, ListView.Contain);
+        return true;
+    }
 
     readonly property real rowH: 38 * s
     readonly property real rowGap: 5 * s
@@ -132,13 +167,13 @@ PillSurface {
         }
         if (results.length === 0 || selectedIndex < 0 || selectedIndex >= results.length)
             return;
-        var entry = results[selectedIndex];
+        var entry = results[selectedIndex].app;
         if (entry) {
             if (entry.id) {
                 root.usage[entry.id] = (root.usage[entry.id] || 0) + 1;
                 usageStore.setText(JSON.stringify(root.usage));
             }
-            root.launch(entry);
+            root.launch(entry, results[selectedIndex].action);
         }
         root.requestClose();
     }
@@ -147,6 +182,7 @@ PillSurface {
         if (active) {
             query = "";
             search.text = "";
+            openId = "";
             selectedIndex = 0;
             Qt.callLater(root.focusField);
         }
@@ -183,14 +219,27 @@ PillSurface {
         s: root.s
         kanji: "探"
         placeholder: "Search apps"
-        counterText: root.results.length + " / " + root.totalCount
+        counterText: root.openRows.length ? root.openRows.length + (root.openRows.length === 1 ? " action" : " actions") : root.results.length + " / " + root.totalCount
         onTextChanged: {
+            root.openId = "";
             root.query = text;
             root.selectedIndex = 0;
         }
         onMoved: (d) => root.move(d)
         onAccepted: root.activate()
-        onDismissed: root.requestClose()
+        onDismissed: if (!root.back()) root.requestClose()
+        onKeyPressed: (e) => {
+            const atEnd = input.cursorPosition === input.length && input.selectedText.length === 0 && e.modifiers === Qt.NoModifier;
+            if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) {
+                if (!root.back() && e.key === Qt.Key_Tab)
+                    root.openActions(root.selectedIndex);
+                e.accepted = true;
+            } else if (e.key === Qt.Key_Right && atEnd) {
+                e.accepted = root.openActions(root.selectedIndex);
+            } else if (e.key === Qt.Key_Left && atEnd) {
+                e.accepted = root.back();
+            }
+        }
     }
 
     Rectangle {
@@ -299,9 +348,12 @@ PillSurface {
             width: list.width
             height: root.rowH
 
-            readonly property var entry: root.results[index]
+            readonly property var item: root.results[index]
+            readonly property var entry: item ? item.app : null
+            readonly property var action: item ? item.action : null
+            readonly property bool hasActions: !!entry && !action && !root.calcActive && Fuzzy.actionsOf(entry).length > 0
             readonly property bool selected: index === root.selectedIndex
-            readonly property bool isAppImage: root.appimageSlug(entry) !== ""
+            readonly property bool isAppImage: !action && root.appimageSlug(entry) !== ""
             readonly property bool editing: root.editIndex === index && isAppImage
             property bool armed: false
             onEditingChanged: if (!editing) armed = false
@@ -309,6 +361,8 @@ PillSurface {
             readonly property string secondary: {
                 if (!entry)
                     return "";
+                if (action)
+                    return entry.name;
                 if (entry.genericName && entry.genericName.length > 0)
                     return entry.genericName;
                 if (entry.categories && entry.categories.length > 0)
@@ -342,6 +396,8 @@ PillSurface {
                     if (m.button === Qt.RightButton) {
                         if (appRow.isAppImage)
                             root.editIndex = appRow.editing ? -1 : appRow.index;
+                        else if (!root.back())
+                            root.openActions(appRow.index);
                         return;
                     }
                     if (appRow.editing)
@@ -378,7 +434,7 @@ PillSurface {
                         if (!appRow.entry || !appRow.entry.icon)
                             return "";
                         var ic = appRow.entry.icon;
-                        if (appRow.isAppImage && ic.indexOf("/") === 0)
+                        if (root.appimageSlug(appRow.entry) !== "" && ic.indexOf("/") === 0)
                             return "file://" + ic;
                         return Quickshell.iconPath(ic, true);
                     }
@@ -401,6 +457,43 @@ PillSurface {
                     visible: appRow.selected && !appRow.editing
                     width: visible ? retMetrics.advanceWidth + 6 * root.s : 0
                     horizontalAlignment: Text.AlignRight
+                }
+
+                /** Shows on the selected row that Tab has more to offer. */
+                Row {
+                    id: more
+                    objectName: visible ? "launcherMore" : ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: ret.left
+                    visible: appRow.selected && appRow.hasActions && !appRow.editing
+                    width: visible ? implicitWidth : 0
+                    spacing: 3 * root.s
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Tab"
+                        color: moreArea.containsMouse ? Theme.cream : Theme.textFaint
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fs.meta * root.s
+                    }
+                    GlyphIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 10 * root.s
+                        height: 10 * root.s
+                        stroke: 2
+                        name: "chevron-right"
+                        color: moreArea.containsMouse ? Theme.cream : Theme.textFaint
+                    }
+                }
+                MouseArea {
+                    id: moreArea
+                    anchors.fill: more
+                    anchors.margins: -7 * root.s
+                    enabled: more.visible
+                    visible: more.visible
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openActions(appRow.index)
                 }
 
                 GlyphIcon {
@@ -437,7 +530,7 @@ PillSurface {
                 Column {
                     anchors.left: iconBg.right
                     anchors.leftMargin: 10 * root.s
-                    anchors.right: appRow.editing ? trashGlyph.left : ret.left
+                    anchors.right: appRow.editing ? trashGlyph.left : more.left
                     anchors.rightMargin: 8 * root.s
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 1 * root.s
@@ -450,7 +543,7 @@ PillSurface {
                             id: nameText
                             anchors.fill: parent
                             visible: !appRow.editing
-                            text: appRow.entry ? appRow.entry.name : ""
+                            text: appRow.action ? appRow.action.name : appRow.entry ? appRow.entry.name : ""
                             textFormat: Text.PlainText
                             color: Theme.cream
                             font.family: Theme.font
@@ -512,19 +605,19 @@ PillSurface {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.sp.xxs * root.s
         spacing: 5 * root.s
-        visible: root.query.length === 0 && root.editIndex === -1
+        visible: root.openRows.length > 0 || (root.query.length === 0 && root.editIndex === -1)
 
         GlyphIcon {
             anchors.verticalCenter: parent.verticalCenter
             width: 12 * root.s
             height: 12 * root.s
             stroke: 1.7
-            name: "download"
+            name: root.openRows.length ? "chevron-left" : "download"
             color: Theme.textFaint
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            text: "Drag an AppImage onto the pill"
+            text: root.openRows.length ? "Tab goes back" : "Drag an AppImage onto the pill"
             color: Theme.textFaint
             font.family: Theme.font
             font.pixelSize: Theme.fs.meta * root.s
