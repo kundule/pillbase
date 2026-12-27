@@ -27,9 +27,15 @@ Item {
     function armDeadline() { deadline = notif ? (Notifs.expireAt[notif.id] || (Date.now() + Math.max(1, Flags.notifSecs || 4) * 1000)) : 0; }
     Component.onCompleted: armDeadline()
 
+    readonly property bool replying: host.replying && Notifs.replying === notif
+    Connections {
+        target: Notifs
+        function onReplyingChanged() { if (!Notifs.replying) root.armDeadline(); }
+    }
+
     Timer {
         interval: Math.max(300, root.deadline - Date.now())
-        running: root.deadline > 0 && root.live && !swipe.pressed && root.n.urgency !== NotificationUrgency.Critical
+        running: root.deadline > 0 && root.live && !swipe.pressed && Notifs.replying !== root.notif && root.n.urgency !== NotificationUrgency.Critical
         onTriggered: Notifs.removePopup(root.notif)
     }
 
@@ -172,6 +178,12 @@ Item {
         }
     }
 
+    /** A click beside the field neither opens the app nor drags the card away. */
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.replying
+    }
+
     Rectangle {
         id: iconTile
         anchors.left: parent.left
@@ -304,9 +316,16 @@ Item {
         }
 
         Row {
-            visible: root.acts.length > 0
+            visible: !root.replying && (root.acts.length > 0 || root.n.hasInlineReply === true)
             spacing: Theme.sp.s * root.s
             topPadding: Theme.sp.xs * root.s
+
+            Button {
+                visible: root.n.hasInlineReply === true
+                s: root.s
+                text: "Reply"
+                onClicked: Notifs.startReply(root.notif, root.host.screenName)
+            }
 
             Repeater {
                 model: root.acts
@@ -317,7 +336,7 @@ Item {
 
                     s: root.s
                     text: modelData.text
-                    kind: index === 0 ? "secondary" : "ghost"
+                    kind: index === 0 && root.n.hasInlineReply !== true ? "secondary" : "ghost"
                     onClicked: {
                         modelData.invoke();
                         if (modelData.identifier === "default")
@@ -325,6 +344,18 @@ Item {
                         Notifs.removePopup(root.notif);
                     }
                 }
+            }
+        }
+
+        Loader {
+            active: root.replying
+            visible: active
+            width: parent.width
+            height: active ? 36 * root.s : 0
+            sourceComponent: ReplyField {
+                s: root.s
+                notif: root.notif
+                onGaveUp: Notifs.endReply()
             }
         }
     }

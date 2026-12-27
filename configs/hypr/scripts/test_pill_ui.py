@@ -35,6 +35,9 @@ CHECKS = []
 # What the pill logs on any machine without a system bus or network, word for word, so that anything else counts.
 EXPECTED = re.compile(r"quickshell\.(service\.upower|network\.networkmanager|bluetooth|service\.powerprofiles): Could not connect to DBus\."
                       r"|quickshell\.network: Network will not work\. Could not find an available backend\."
+                      # with a system bus that only has a made-up BlueZ on it
+                      r"|quickshell\.dbus: Could not launch service org\.freedesktop\.UPower"
+                      r"|quickshell\.service\.(upower|powerprofiles): Could not start \w+\. The \w+ service will not work\."
                       # a pinned screenshot's own `closed` signal, harmless so far
                       r"|qt\.qml\.invalidOverride: \S*/PinShot\.qml:\d+:\d+: Duplicate signal name")
 
@@ -422,6 +425,8 @@ class Rig:
 
     def __init__(self):
         self.procs = []
+        self.started = set()
+        self.odd_pill = False
         self.seen_log = 0
         for d in (HOME, RUN):
             os.makedirs(d, exist_ok=True)
@@ -486,8 +491,20 @@ class Rig:
             f.write(text)
 
     def start(self, name, cmd, **env):
-        log = open("/run/out/%s.log" % name, "w")
+        log = open("/run/out/%s.log" % name, "a" if name in self.started else "w")
+        self.started.add(name)
         self.procs.append(subprocess.Popen(cmd, stdout=log, stderr=log, env=dict(os.environ, **env)))
+
+    def restart_pill(self, **env):
+        """The pill with other surroundings; reset() brings the usual ones back."""
+        self.odd_pill = bool(env)
+        old = [p for p in self.procs if p.args[:3] == ["qs", "-c", "pill"]][0]
+        old.terminate()
+        old.wait(10)
+        self.procs.remove(old)
+        self.start("pill", ["qs", "-c", "pill", "--no-color"], **env)
+        self.until(self.up, "the pill", 20)
+        self.until(lambda: self.pill()["bootSettled"], "the pill to take the mouse")
 
     def sound(self):
         """A sound server with one silent output, so volume keys have something to turn."""
@@ -655,6 +672,8 @@ class Rig:
 
     def reset(self):
         """Back to an empty first workspace with the pill at rest."""
+        if self.odd_pill:
+            self.restart_pill()
         self.ipc("app", "clear", config="app")
         self.ipc("pill", "hide")
         for c in self.hypr("clients") or []:
@@ -1183,6 +1202,210 @@ def toast(r):
     r.settled()
     r.picture("toast")
     r.until(lambda: r.pill()["mode"] == "rest", "it to leave", 12)
+
+
+# A chat app: sends a message that can be answered and notes what comes back.
+CHAT = """
+import sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+def call(method, args=None):
+    return bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", method, args, None, 0, 5000, None).unpack()
+def heard(b, sender, path, interface, signal, args):
+    print(signal, *args.unpack(), flush=True)
+bus.signal_subscribe(None, "org.freedesktop.Notifications", None, None, None, 0, heard)
+print("can reply" if "inline-reply" in call("GetCapabilities")[0] else "cannot reply", flush=True)
+for text in sys.argv[1:]:
+    print("sent", *call("Notify", GLib.Variant("(susssasa{sv}i)", ("Chat", 0, "", "Robin", text, ["inline-reply", "Reply", "read", "Mark as read"], {}, 0))), flush=True)
+GLib.MainLoop().run()
+"""
+
+
+@check
+def reply(r):
+    """A message is answered in its toast, which waits meanwhile, or in the inbox; the keyboard goes back afterwards."""
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    log = RUN + "/chat"
+    open(log, "w").close()
+
+    def message(*texts):
+        with open(log, "a") as f:
+            r.procs.append(subprocess.Popen([sys.executable, "-c", CHAT, *texts], stdout=f))
+
+    def heard(line):
+        return re.search(line, open(log).read(), re.M)
+
+    def answering(text):
+        r.until(lambda: r.pill()["mode"] == "toast" and text in r.texts(), "the message")
+        r.settled()
+        r.click_on("^Reply$")
+        r.until(lambda: "Send" in r.texts() and r.pill()["keyboard"], "the field")
+
+    r.window("Editor")
+    message("Tea at four?")
+    r.until(lambda: heard("^can reply$"), "the pill to say it takes answers")
+    r.move(960, 60)
+    answering("Tea at four?")
+    r.type("Yes, ")
+    r.settled()
+    r.picture("reply-toast")
+    r.move(960, 900)
+    message("Or five?")  # a second one waits its turn, and the volume display too
+    r.key("XF86AudioLowerVolume")
+    r.key("XF86AudioRaiseVolume")
+    r.ipc("test", "setFlag", "pillHideDelay", "1")
+    r.ipc("test", "setFlag", "pillAutoHide", "true")
+    time.sleep(5)
+    r.ipc("test", "setFlag", "pillAutoHide", "false")
+    need(not r.pill()["hidden"] and r.pill()["mode"] == "toast" and "Tea at four?" in r.texts() and "+1" in r.texts(), "the toast did not wait: %s" % r.texts())
+    r.type("four!")
+    r.key("Return")
+    r.until(lambda: heard(r"^NotificationReplied \d+ Yes, four!$"), "the answer to arrive")
+    r.until(lambda: "Or five?" in r.texts(), "the next message to show")
+    r.until(lambda: not r.pill()["keyboard"], "the keyboard to go back")
+    need(r.hypr("activewindow")["title"] == "Editor", "the window lost the keyboard")
+
+    r.move(960, 60)
+    answering("Or five?")
+    r.type("Hm")
+    r.key("Escape")
+    r.until(lambda: "Send" not in r.texts() and not r.pill()["keyboard"], "Escape to leave the field")
+    need("Or five?" in r.texts(), "the toast left along with the field")
+    r.move(960, 900)
+    r.until(lambda: r.pill()["mode"] == "rest", "the toast to leave in its own time")
+    need(not heard("^NotificationReplied .*Hm"), "Escape sent it")
+
+    r.ipc("pill", "page", r.MON, "link")
+    r.opened("link")
+    r.settled()
+    r.click_on("^Chat$")
+    r.until(lambda: r.find(name="inboxReply"), "the message in the inbox")
+    r.settled()
+    r.click_on(name="inboxReply")
+    r.until(lambda: "Hm" in r.texts(), "what was typed before")
+    r.type(", ok")
+    r.settled()
+    r.picture("reply-inbox")
+    message("Bring cake")  # the list is made anew, the answer stays
+    r.until(lambda: "Bring cake" in r.texts(), "another message in the inbox")
+    r.type("ay")
+    r.key("Return")
+    r.until(lambda: heard(r"^NotificationReplied \d+ Hm, okay$"), "the answer from the inbox")
+    r.until(lambda: "Or five?" not in r.texts(), "the answered message to go")
+    r.key("Escape")
+    r.until(lambda: r.pill()["mode"] == "rest", "the inbox to close and the pill to rest, with the mouse still", 12)
+
+    # what takes the toast away ends the answer too
+    message("Hello?")
+    answering("Hello?")
+    r.dispatch("hl.dsp.window.fullscreen()")
+    r.until(lambda: r.pill()["hidden"] and not r.pill()["keyboard"], "the pill to leave for a fullscreen window")
+    r.dispatch("hl.dsp.window.fullscreen()")
+    r.until(lambda: not r.pill()["hidden"], "the pill to return")
+    r.until(lambda: r.pill()["mode"] == "rest", "the toast to leave", 12)
+    message("Last one")
+    answering("Last one")
+    r.click(300, 900)
+    r.until(lambda: "Send" not in r.texts() and not r.pill()["keyboard"], "a click elsewhere to leave the field")
+    need(not r.complaints(), "the pill complained")
+
+
+@check
+def bluetooth_pair(r):
+    """A device is paired from the panel and from Settings, whatever it asks: a number to compare, a code to type here or there."""
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    log = RUN + "/bluez"
+    bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address"], stdout=subprocess.PIPE, text=True)
+    r.procs.append(bus)
+    system = {"DBUS_SYSTEM_BUS_ADDRESS": bus.stdout.readline().strip()}
+    fake = subprocess.Popen([sys.executable, HOME + "/.config/hypr/scripts/test_bt_pair.py", "serve", log], stdout=subprocess.PIPE, text=True, env=dict(os.environ, **system))
+    r.procs.append(fake)
+    need(fake.stdout.readline().strip() == "ready", "the made-up BlueZ did not start")
+
+    def did():
+        return open(log).read().split("\n")
+
+    def pair(name):
+        """Clicks the Pair button in the row of that device."""
+        last, tries = [None], [0]
+
+        def still():  # a device that connects moves to the top, and the others with it
+            now = r.find("^%s$" % name)
+            if not now:  # further down, or back up
+                tries[0] += 1
+                r.mouse.wheel(1 if tries[0] % 20 < 10 else -1)
+            same, last[0] = now and now == last[0], now
+            return now if same else None
+        row = r.until(still, name)[0]
+        y = row["y"] + row["h"] / 2
+        r.until(lambda: [b for b in r.find("^Pair$") if b["mon"] == row["mon"] and abs(b["y"] + b["h"] / 2 - y) < 20 * r.pill()["restH"] / 36], "its button")
+        r.click(*r.point(min(r.find("^Pair$"), key=lambda b: abs(b["y"] + b["h"] / 2 - y))))
+
+    def says(text):
+        r.until(lambda: any(re.search(text, t) for t in r.texts()), "%r to show" % text)
+
+    r.restart_pill(**system)
+    r.ipc("pill", "page", r.MON, "bt")
+    r.opened("bt")
+    r.settled()
+    pair("Test Phone")
+    says("^Does it show 012345\\?$")
+    r.settled()
+    r.picture("bt-confirm")
+    r.click_on("^Yes$")
+    r.until(lambda: "Connect 01" in did() and "Trusted True 01" in did(), "the phone to be paired and connected")
+    need("stranger refused" in did(), "another device's question was answered")
+
+    pair("Old Headset")
+    says("^Type its PIN")
+    r.settled()
+    r.picture("bt-pin")
+    r.type("0000")
+    r.key("Return")
+    r.until(lambda: "Connect 02" in did(), "the headset to connect")
+
+    pair("Travel Keyboard")
+    says("^Type 004242 on it, then Enter$")
+    says("3 of 6$")
+    r.until(lambda: "Connect 04" in did(), "the keyboard to connect")
+
+    pair("Door Lock")
+    says("^Type the code it shows$")
+    r.key("Escape")  # calls it off, and the panel stays
+    r.until(lambda: "CancelPairing 03" in did(), "the pairing to be called off")
+    need(r.pill()["mode"] == "bt", "the panel closed along with the question")
+    r.key("Escape")
+    r.until(lambda: r.pill()["mode"] == "rest", "Escape to close the panel")  # so it has the keyboard back
+
+    r.ipc("pill", "connections", "Bluetooth")
+    r.until(lambda: "Add a device" in r.texts(), "Settings", 12)
+    r.until(lambda: r.hypr("activewindow").get("title") == "Pillbase Settings", "Settings to have the keyboard")
+    time.sleep(0.5)
+    r.move(1050, 700)
+    r.mouse.wheel(10)
+    pair("Door Lock")
+    says("^Type the code it shows$")
+    r.picture("bt-settings")
+    r.type("9999")
+    r.key("Return")
+    says("^The code didn't match$")
+    pair("Old Tablet")
+    says("^Let it pair")
+    r.click_on("^No$")
+    r.until(lambda: "RequestAuthorization org.bluez.Error.Rejected" in did(), "the no to arrive")
+    need("Connect 03" not in did() and "Connect 06" not in did(), "connected anyway: %s" % did())
+    r.dispatch('hl.dsp.window.close({ window = "address:%s" })' % r.hypr("activewindow")["address"])
+    r.ipc("pill", "page", r.MON, "bt")
+    r.opened("bt")
+    pair("Desk Speaker")
+    r.until(lambda: "Connect 05" in did(), "a device without a code to connect")
+    need(not r.complaints(), "the pill complained")
 
 
 @check
@@ -2200,7 +2423,7 @@ def main():
     ap.add_argument("names", nargs="*", metavar="CHECK")
     ap.add_argument("--out", help="keep pictures and logs here")
     ap.add_argument("--list", action="store_true", help="name the checks")
-    ap.add_argument("--timeout", type=int, default=240)
+    ap.add_argument("--timeout", type=int, default=360)
     ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.list:

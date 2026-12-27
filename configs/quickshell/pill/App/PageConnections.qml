@@ -8,7 +8,7 @@ import "../Singletons"
 import "app.js" as App
 
 /**
- * Wired, Wi-Fi, Bluetooth and Tailscale in one place. Changes go through nmcli, bluetoothctl and tailscale one at a
+ * Wired, Wi-Fi, Bluetooth and Tailscale in one place. Changes go through nmcli, BtPair and tailscale one at a
  * time. The lists hold plain names and addresses, rebuilt only when they really change, so a rescan never takes the
  * keyboard out of a password being typed.
  */
@@ -179,6 +179,7 @@ AppPage {
     }
 
     Component.onCompleted: {
+        countBt();
         refreshNet();
         syncWifi();
         syncBt();
@@ -316,14 +317,15 @@ AppPage {
         return n.replace(/[-_]/g, ":").toUpperCase() === String(d ? d.address : "").toUpperCase() ? "" : n;
     }
 
+    /** A device is linked before its pairing is through, but its question is among the new ones. */
     function syncBt() {
         const all = Bluetooth.devices.values.filter(d => d && d.address);
         const byName = (a, b) => btName(a).localeCompare(btName(b)) || a.address.localeCompare(b.address);
-        btKnown = keep(btKnown, all.filter(d => d.paired || d.connected).sort((a, b) => (b.connected ? 1 : 0) - (a.connected ? 1 : 0) || byName(a, b)).map(d => d.address));
-        btNew = keep(btNew, all.filter(d => !d.paired && !d.connected && btName(d).length > 0).sort(byName).map(d => d.address));
+        btKnown = keep(btKnown, all.filter(d => (d.paired || d.connected) && d.address !== BtPair.address).sort((a, b) => (b.connected ? 1 : 0) - (a.connected ? 1 : 0) || byName(a, b)).map(d => d.address));
+        btNew = keep(btNew, all.filter(d => d.address === BtPair.address || (!d.paired && !d.connected && btName(d).length > 0)).sort(byName).map(d => d.address));
     }
 
-    readonly property string btKey: Bluetooth.devices.values.map(d => d ? d.address + d.paired + d.connected + btName(d) : "").join("|")
+    readonly property string btKey: Bluetooth.devices.values.map(d => d ? d.address + d.paired + d.connected + btName(d) : "").join("|") + BtPair.address
     onBtKeyChanged: Qt.callLater(syncBt)
 
     /** Stops by itself: scanning costs battery and slows connected devices down. */
@@ -346,13 +348,27 @@ AppPage {
     onCurrentTabChanged: if (startedScan && currentTab !== "Bluetooth") btScan(false)
     Component.onDestruction: {
         Tailscale.watchers--;
+        btWatched = false;
         if (startedScan && Net.btAdapter)
             Net.btAdapter.discovering = false;
     }
 
-    function btPair(d) {
-        run(d.address, ["sh", "-c", 'timeout 30 bluetoothctl pair "$1" && bluetoothctl trust "$1" && timeout 30 bluetoothctl connect "$1"', "sh", d.address],
-            btName(d) + " paired");
+    /** Counted by hand: the page may go while its tab is up. */
+    property bool btWatched: currentTab === "Bluetooth"
+    property bool btCounted: false
+    onBtWatchedChanged: countBt()
+    function countBt() {
+        if (btWatched === btCounted)
+            return;
+        btCounted = btWatched;
+        BtPair.watchers += btWatched ? 1 : -1;
+    }
+
+    Connections {
+        target: BtPair
+        enabled: page.btWatched
+        function onPaired(name, connected) { App.toast(connected ? name + " paired" : name + " paired, but it didn't connect"); }
+        function onFailed(message) { App.toast(message, "error"); }
     }
 
     function btForget(d) {
@@ -368,8 +384,8 @@ AppPage {
     function btSub(d) {
         if (!d)
             return "";
-        if (busyOn === d.address)
-            return "Pairing…";
+        if (BtPair.address === d.address)
+            return BtPair.question || "Pairing…";
         if (d.state === BluetoothDeviceState.Connecting)
             return "Connecting…";
         const parts = [d.connected ? "Connected" : d.paired ? "Paired" : "Not paired"];
@@ -779,11 +795,47 @@ AppPage {
                 readonly property var dev: page.btOf(modelData)
                 label: page.btName(dev)
                 sub: page.btSub(dev)
-                AppButton {
-                    small: true
-                    enabled: !page.busy
-                    text: "Pair"
-                    onClicked: if (br.dev) page.btPair(br.dev)
+                readonly property bool pairing: BtPair.address === modelData
+                readonly property bool yesNo: pairing && (BtPair.ask === "confirm" || BtPair.ask === "authorize")
+
+                Row {
+                    spacing: 8 * page.s
+
+                    Loader {
+                        id: code
+                        anchors.verticalCenter: parent.verticalCenter
+                        active: br.pairing && BtPair.typed
+                        visible: active
+                        sourceComponent: AppField {
+                            fieldWidth: 90
+                            maxLength: BtPair.ask === "passkey" ? 6 : 16
+                            id: codeField
+                            Component.onCompleted: input.forceActiveFocus()
+                            /** Its own `accepted` also comes when the focus leaves. */
+                            Connections {
+                                target: codeField.input
+                                function onAccepted() { if (codeField.text.length > 0) BtPair.answer(codeField.text); }
+                            }
+                        }
+                    }
+                    AppButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: br.yesNo || code.active || !br.pairing
+                        enabled: code.item ? code.item.text.length > 0 : br.pairing || !BtPair.busy
+                        small: true
+                        kind: br.pairing ? "primary" : "secondary"
+                        text: br.yesNo ? "Yes" : "Pair"
+                        onClicked: br.yesNo ? BtPair.answer(true) : code.item ? BtPair.answer(code.item.text) : BtPair.pair(br.dev, page.btName(br.dev))
+                    }
+                    /** Last, where Pair was: a second click on that must not be a yes. */
+                    AppButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: br.pairing
+                        small: true
+                        kind: "ghost"
+                        text: br.yesNo ? "No" : "Cancel"
+                        onClicked: br.yesNo ? BtPair.answer(false) : BtPair.cancel()
+                    }
                 }
             }
         }

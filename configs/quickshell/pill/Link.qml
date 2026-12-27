@@ -56,10 +56,30 @@ PillSurface {
 
     implicitHeight: mainCol.implicitHeight
 
+    /** Id of the notification being answered here, or -1. */
+    property int replyTo: -1
+    holdsFocus: active && replyTo >= 0
+
+    function back() {
+        if (replyTo < 0)
+            return false;
+        replyTo = -1;
+        return true;
+    }
+
+    Connections {
+        target: Notifs
+        function onTrackedChanged() {
+            if (root.replyTo >= 0 && !Notifs.tracked.some(n => n.id === root.replyTo))
+                root.replyTo = -1;
+        }
+    }
+
     onActiveChanged: {
         if (active) {
             seenTimer.restart();
         } else {
+            replyTo = -1;
             seenTimer.stop();
             focusRowItem = null;
         }
@@ -217,6 +237,27 @@ PillSurface {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.sp.s * root.s
 
+            GlyphIcon {
+                visible: nrow.entry.live && nrow.n.hasInlineReply === true
+                objectName: "inboxReply"
+                anchors.verticalCenter: parent.verticalCenter
+                width: 12 * root.s
+                height: 12 * root.s
+                name: "undo"
+                color: nrowReply.containsMouse || nrow.n.id === root.replyTo ? Theme.cream : Theme.textFaint
+                stroke: 1.9
+
+                MouseArea {
+                    id: nrowReply
+                    anchors.fill: parent
+                    anchors.margins: -Theme.sp.xs * root.s
+                    enabled: !nrow.leaving
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.replyTo = root.replyTo === nrow.n.id ? -1 : nrow.n.id
+                }
+            }
+
             Text {
                 visible: nrow.entry.count > 1
                 anchors.verticalCenter: parent.verticalCenter
@@ -270,6 +311,34 @@ PillSurface {
                         onClicked: nrow.dismiss()
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * A row and, while it is being answered, the field under it.
+     */
+    component NotifEntry: Column {
+        id: nentry
+        required property var entry
+        property bool critical: false
+        width: parent ? parent.width : 0
+
+        NotifRow {
+            entry: nentry.entry
+            critical: nentry.critical
+        }
+
+        Loader {
+            active: root.active && nentry.entry.live && nentry.entry.n.id === root.replyTo
+            visible: active
+            x: Theme.sp.s * root.s
+            width: parent.width - 2 * x
+            height: active ? 36 * root.s : 0
+            sourceComponent: ReplyField {
+                s: root.s
+                notif: nentry.entry.n
+                onGaveUp: root.replyTo = -1
             }
         }
     }
@@ -391,7 +460,7 @@ PillSurface {
                             Repeater {
                                 model: group.g.criticals
 
-                                NotifRow {
+                                NotifEntry {
                                     required property var modelData
                                     entry: modelData
                                     critical: true
@@ -416,7 +485,10 @@ PillSurface {
                                     anchors.fill: parent
                                     enabled: !group.leaving
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: Notifs.toggleExpanded(group.g.app)
+                                    onClicked: {
+                                        root.replyTo = -1;
+                                        Notifs.toggleExpanded(group.g.app);
+                                    }
                                 }
 
                                 Rectangle {
@@ -561,7 +633,7 @@ PillSurface {
                                     Repeater {
                                         model: entriesBox.populated ? group.g.entries : []
 
-                                        NotifRow {
+                                        NotifEntry {
                                             required property var modelData
                                             entry: modelData
                                         }

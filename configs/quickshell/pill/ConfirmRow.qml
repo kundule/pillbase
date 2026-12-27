@@ -9,6 +9,7 @@ Item {
 
     property real s: 1
     property string status: ""
+    property color statusColor: Theme.textFaint
     property real inset: Theme.sp.m
     default property alias buttons: btnRow.data
 
@@ -23,7 +24,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: confirm.status
         textFormat: Text.PlainText
-        color: Theme.textFaint
+        color: confirm.statusColor
         elide: Text.ElideRight
         font.family: Theme.font
         font.pixelSize: Theme.fs.meta * confirm.s

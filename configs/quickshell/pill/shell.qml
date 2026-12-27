@@ -390,7 +390,7 @@ ShellRoot {
             readonly property real topGap: 8 * (alt && Flags.topGap2 >= 0 ? Flags.topGap2 : Flags.topGap) * s
             readonly property string surface: root.openMon === modelData.name ? root.openSurface : ""
             readonly property bool surfaceOpen: surface.length > 0
-            readonly property bool modal: surfaceOpen || pill.held || pill.quickChoosing
+            readonly property bool modal: surfaceOpen || pill.held || pill.quickChoosing || pill.replying
 
             /**
              * True while this monitor's workspace has a fullscreen client, which retracts the pill and makes the layer click-through.
@@ -494,6 +494,7 @@ ShellRoot {
                 if (root.openMon === modelData.name) root.close();
                 if (root.peekMon === modelData.name) root.peekMon = "";
                 pill.pinned = false;
+                if (pill.replying) Notifs.endReply();
             }
 
             /** Trimming the reserved band below the pill's bottom lets windows climb, so App gap sets the pill-to-window air without touching the desktop gaps_out. */
@@ -504,7 +505,7 @@ ShellRoot {
             exclusionMode: ExclusionMode.Normal
             exclusiveZone: Flags.gameMode ? 34 * s : folded ? lineReserve : reservedH
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: (surfaceOpen || pill.quickChoosing) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            WlrLayershell.keyboardFocus: (surfaceOpen || pill.quickChoosing || pill.replying) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             WlrLayershell.namespace: "pill"
 
             anchors { top: true; left: true; right: true }
@@ -558,6 +559,8 @@ ShellRoot {
                     } else {
                         pill.pinned = false;
                         root.peekMon = "";
+                        if (pill.replying)
+                            Notifs.endReply();
                     }
                 }
             }
@@ -565,11 +568,12 @@ ShellRoot {
             FocusScope {
                 id: focusScope
                 anchors.fill: parent
-                focus: overlay.surfaceOpen || pill.quickChoosing
+                focus: overlay.surfaceOpen || pill.quickChoosing || pill.replying
 
                 /**
                  * Hyprland can leave the pointer on this layer when a panel closes and the mask shrinks away from under it, until the
-                 * mouse next moves. So the pill asks where it is on closing, or it would stay open meanwhile.
+                 * mouse next moves. So the pill asks where it is on closing, or it would stay open meanwhile. The same goes for a
+                 * toast that leaves from under it, answered by keyboard.
                  */
                 HoverHandler {
                     id: hover
@@ -580,21 +584,26 @@ ShellRoot {
                     }
                     onHoveredChanged: pill.hovered = hovered
                     onPointChanged: if (hovered && !pill.hovered && overPill()) pill.hovered = true
+                    function recheck() {
+                        if (!overlay.modal && !overPill())
+                            pill.hovered = false;
+                    }
                 }
                 Connections {
                     target: overlay
-                    function onModalChanged() {
-                        Qt.callLater(() => {
-                            if (!overlay.modal && !hover.overPill())
-                                pill.hovered = false;
-                        });
-                    }
+                    function onModalChanged() { Qt.callLater(hover.recheck); }
+                }
+                Connections {
+                    target: pill
+                    function onToastActiveChanged() { if (!pill.toastActive) Qt.callLater(hover.recheck); }
                 }
                 Keys.onPressed: (e) => {
                     if (e.key === Qt.Key_Escape) {
                         if (pill.quickChoosing) {
                             ScreenRec.quickChoosing = false;
                             ScreenRec.quickScreenChoosing = false;
+                        } else if (pill.replying) {
+                            Notifs.endReply();
                         } else {
                             pill.surfaceBack();
                         }
