@@ -696,6 +696,83 @@ def clipboard_deep(r):
 
 
 @check
+def clipboard_pins(r):
+    """A pinned text goes to the top, is listed once, survives clearing the history and goes back when unpinned."""
+    if not shutil.which("cliphist"):
+        return "no cliphist"
+
+    def rows(text):
+        return [t for t in r.texts() if t == text]
+
+    def pinned():
+        return len(r.find(name="clipPinned"))
+
+    for text in ("Keep  me\nplease", "Newer copy"):
+        subprocess.run(["cliphist", "store"], input=text, text=True, check=True)
+    r.ipc("pill", "page", r.MON, "clipboard")
+    r.opened("clipboard")
+    r.until(lambda: rows("Keep me please") and rows("Newer copy"), "both copies")
+    r.settled()
+    r.key("Down")
+    r.key("p", "ctrl")
+    r.until(lambda: pinned() == 1, "the pin")
+    r.until(lambda: len(rows("Keep me please")) == 1, "the pinned text to be listed once")
+    need(r.find("^Keep me please$")[0]["y"] < r.find("^Newer copy$")[0]["y"], "the pin is not on top")
+    r.picture("clipboard-pinned")
+    subprocess.run(["cliphist", "wipe"], check=True)
+    subprocess.run(["cliphist", "store"], input="After clearing", text=True, check=True)
+    r.key("Escape")
+    r.until(lambda: r.pill()["mode"] == "rest", "the panel to close")
+    r.ipc("pill", "page", r.MON, "clipboard")
+    r.opened("clipboard")
+    r.until(lambda: rows("After clearing") and not rows("Newer copy"), "the cleared history")
+    need(rows("Keep me please") and pinned() == 1, "the pin went with the history")
+    r.settled()
+    r.key("p", "ctrl")
+    r.until(lambda: pinned() == 0 and len(rows("Keep me please")) == 1, "the unpinned text to go back to the history")
+    listed = subprocess.run(["cliphist", "list"], capture_output=True, text=True, check=True).stdout
+    need("Keep me please" in listed, "the unpinned text is not in the history")
+    need(not r.complaints(), "the pill complained")
+
+
+@check
+def clipboard_preview(r):
+    """Tab shows the whole entry beside the list with its line breaks, or the image, and Tab hides it again."""
+    if not shutil.which("cliphist"):
+        return "no cliphist"
+
+    def body():
+        return "".join(i["text"] for i in r.find(name="clipPreviewText"))
+
+    text = "def hello():\n    return 1\n" + "a long line of words " * 12
+    subprocess.run(["cliphist", "store"], input=text, text=True, check=True)
+    r.ipc("pill", "page", r.MON, "clipboard")
+    r.opened("clipboard")
+    r.until(lambda: any(t.startswith("def hello") for t in r.texts()), "the copied text")
+    narrow = r.settled()["w"]
+    r.key("Tab")
+    r.until(lambda: body() == text, "the whole text")
+    need(r.settled()["w"] > narrow * 1.5, "the pill did not make room")
+    r.picture("clipboard-preview-text")
+    r.key("Escape")
+    r.until(lambda: r.pill()["mode"] == "rest", "the panel to close")
+    if shutil.which("magick"):
+        subprocess.run("magick -size 900x500 gradient:orange-navy png:- | cliphist store", shell=True, check=True)
+        r.ipc("pill", "page", r.MON, "clipboard")
+        r.opened("clipboard")
+        r.until(lambda: r.find("png 900×500  ·  "), "the image's preview")
+        need(r.find(name="clipPreviewImage") and not body(), "the image does not show alone")
+        r.settled()
+        time.sleep(0.4)  # it is decoded in the background
+        r.picture("clipboard-preview-image")
+        need(os.stat(RUN + "/pillbase-clip").st_mode & 0o77 == 0, "others can read the image")
+    r.key("Tab")
+    r.until(lambda: not r.find(name="clipPreviewImage") and abs(r.settled()["w"] - narrow) < 2, "the preview to go")
+    r.until(lambda: not os.path.exists(RUN + "/pillbase-clip"), "the image's copy to be removed")
+    need(not r.complaints(), "the pill complained")
+
+
+@check
 def toast(r):
     """A notification shows in the pill and leaves."""
     r.run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method",

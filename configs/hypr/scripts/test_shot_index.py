@@ -11,7 +11,7 @@ spec.loader.exec_module(x)
 
 def main():
     tmp = Path(tempfile.mkdtemp())
-    x.CACHE, x.SHOTS = tmp / "c" / "i.json", tmp / "shots"
+    x.CACHE, x.SHOTS, x.PINS = tmp / "c" / "i.json", tmp / "shots", tmp / "pins"
     x.SHOTS.mkdir()
     (x.SHOTS / "a.png").write_bytes(b"same")
     (x.SHOTS / "b.png").write_bytes(b"other")
@@ -37,6 +37,10 @@ def main():
     r = x.index()
     assert r["clip"] == {} and len(r["shots"]) == 2
     assert "7 [[ png ]]" not in x.CACHE.read_text(), "text goes when its entry goes"
+    x.PINS.mkdir()
+    (x.PINS / "1-a.png").write_bytes(b"other")
+    r = x.index()
+    assert r["pins"] == {"1-a.png": "words other"} and [s["name"] for s in r["shots"]] == ["a.png"], "a pinned shot is listed once"
     m = x.IMAGE.match("20\t[[ binary data 7 KiB png 202x105 ]]")
     assert m and m.group(1) == "20" and not x.IMAGE.match("3\tplain png text")
     print("ok")

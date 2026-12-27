@@ -65,6 +65,7 @@ Item {
         "terminal": { d: "M5 7l5 5l-5 5m7 2h7", fill: false },
         "search": { d: "M3 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0m18 11l-6-6", fill: false },
         "close": { d: "M18 6L6 18M6 6l12 12", fill: false },
+        "pin": { d: "M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5-1.5l1.5-4l4-4M9 15l-4.5 4.5M14.5 4l5.5 5.5", fill: false },
         "plus": { d: "M12 5v14m-7-7h14", fill: false },
         "trash": { d: "M4 7h16m-10 4v6m4-6v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3", fill: false },
         "user": { d: "M8 7a4 4 0 1 0 8 0a4 4 0 0 0-8 0M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2", fill: false },

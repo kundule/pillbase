@@ -4,7 +4,7 @@ import QtQuick
 import "Singletons"
 
 /**
- * Clipboard: filterable cliphist history, images by the words in them, and saved screenshots when searching; Enter copies, hover or Ctrl+X deletes a row, holding 掃 wipes everything.
+ * Clipboard: filterable cliphist history, images by the words in them, and saved screenshots when searching; Enter copies, Ctrl+P pins, hover or Ctrl+X deletes a row, Tab shows the whole entry beside the list, holding 掃 wipes everything but the pins.
  */
 PillSurface {
     id: root
@@ -13,6 +13,11 @@ PillSurface {
     mLeft: Theme.inset.side
     mRight: Theme.inset.side
     mBottom: Theme.inset.bottom
+
+    /** Width at s = 1, margins included: the list alone, or with the preview beside it. */
+    readonly property real listW: 360
+    readonly property real fullW: Flags.clipPreview ? 660 : listW
+    readonly property real columnW: Math.min(width, (listW - mLeft - mRight) * s)
 
     property string query: ""
     property int selectedIndex: 0
@@ -35,14 +40,14 @@ PillSurface {
     amePoint: Qt.point(caretX, caretY)
 
     readonly property var results: {
-        var all = Cliphist.entries;
+        var all = Cliphist.items;
         var q = query.trim().toLowerCase();
         if (!q.length)
             return all;
         var out = [];
         for (var i = 0; i < all.length; i++) {
             var hay = (all[i].isImage ? all[i].label + " " + all[i].sizeLabel : all[i].preview).toLowerCase();
-            if (hay.indexOf(q) !== -1 || (all[i].isImage && hasWords(Cliphist.imageText[all[i].id], q)))
+            if (hay.indexOf(q) !== -1 || (all[i].isImage && hasWords(Cliphist.wordsIn(all[i]), q)))
                 out.push(all[i]);
         }
         return out.concat(Cliphist.shots.filter(f => f.label.toLowerCase().indexOf(q) !== -1 || hasWords(f.text, q)));
@@ -58,7 +63,7 @@ PillSurface {
 
     /** What an image row says: the words around the match while searching, else its type and size. */
     function imageLabel(entry) {
-        const text = entry.path ? entry.text : Cliphist.imageText[entry.id];
+        const text = Cliphist.wordsIn(entry);
         const q = root.query.trim().toLowerCase();
         if (!q.length || !hasWords(text, q))
             return entry.label;
@@ -88,6 +93,7 @@ PillSurface {
     function move(delta) {
         if (results.length === 0)
             return;
+        follow = "";
         selectedIndex = Math.max(0, Math.min(results.length - 1, selectedIndex + delta));
         list.positionViewAtIndex(selectedIndex, ListView.Contain);
     }
@@ -102,7 +108,36 @@ PillSurface {
     function removeAt(index) {
         if (index < 0 || index >= results.length || results[index].path)
             return;
-        Cliphist.remove(results[index]);
+        if (results[index].pin)
+            Cliphist.togglePin(results[index]);
+        else
+            Cliphist.remove(results[index]);
+    }
+
+    function pinAt(index) {
+        if (index >= 0 && index < results.length)
+            Cliphist.togglePin(results[index]);
+    }
+
+    /** The entry just pinned or unpinned: the selection goes with it to its new place, which a refresh may bring only later. */
+    property string follow: ""
+
+    function catchUp() {
+        const at = follow.length ? results.findIndex(e => e.id === follow) : -1;
+        if (at === -1)
+            return;
+        follow = "";
+        selectedIndex = at;
+        list.positionViewAtIndex(at, ListView.Contain);
+    }
+
+    Connections {
+        target: Cliphist
+        enabled: root.active
+        function onMoved(id) {
+            root.follow = id;
+            root.catchUp();
+        }
     }
 
     onActiveChanged: {
@@ -110,21 +145,26 @@ PillSurface {
             query = "";
             search.text = "";
             selectedIndex = 0;
+            follow = "";
             Cliphist.refresh();
             Qt.callLater(root.focusField);
         }
     }
-    onResultsChanged: if (selectedIndex >= results.length) selectedIndex = Math.max(0, results.length - 1)
+    onResultsChanged: {
+        if (selectedIndex >= results.length)
+            selectedIndex = Math.max(0, results.length - 1);
+        Qt.callLater(root.catchUp);
+    }
 
     SearchField {
         id: search
         z: 5
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.right: parent.right
+        width: root.columnW
         s: root.s
         kanji: "控"
-        placeholder: "Search clipboard and screenshots"
+        placeholder: "Clipboard and screenshots"
         counterText: root.results.length + " / " + Cliphist.count
         onTextChanged: {
             root.query = text;
@@ -138,11 +178,55 @@ PillSurface {
                 && search.input.selectedText.length === 0) {
                 root.removeAt(root.selectedIndex);
                 e.accepted = true;
+            } else if (e.key === Qt.Key_P && (e.modifiers & Qt.ControlModifier)) {
+                if (!e.isAutoRepeat)
+                    root.pinAt(root.selectedIndex);
+                e.accepted = true;
+            } else if (e.key === Qt.Key_Tab) {
+                if (!e.isAutoRepeat)
+                    Flags.clipPreview = !Flags.clipPreview;
+                e.accepted = true;
+            } else if (Flags.clipPreview && (e.key === Qt.Key_PageUp || e.key === Qt.Key_PageDown)) {
+                preview.page(e.key === Qt.Key_PageDown ? 1 : -1);
+                e.accepted = true;
+            }
+        }
+
+        Item {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16 * root.s
+            height: 16 * root.s
+
+            Tooltip {
+                s: root.s
+                placement: "below"
+                title: Flags.clipPreview ? "Hide preview (Tab)" : "Show preview (Tab)"
+                show: previewArea.containsMouse
+            }
+
+            GlyphIcon {
+                objectName: "clipPreviewButton"
+                anchors.centerIn: parent
+                width: 13 * root.s
+                height: 13 * root.s
+                name: "awake"
+                color: Flags.clipPreview ? Theme.vermLit : (previewArea.containsMouse ? Theme.cream : Theme.textFaint)
+                Behavior on color { ColorAnimation { duration: Motion.fast; easing.type: Easing.OutCubic } }
+            }
+
+            MouseArea {
+                id: previewArea
+                anchors.fill: parent
+                anchors.margins: -4 * root.s
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Flags.clipPreview = !Flags.clipPreview
             }
         }
 
         Item {
             id: wipeBtn
+            x: 24 * root.s
             anchors.verticalCenter: parent.verticalCenter
             width: 16 * root.s
             height: 16 * root.s
@@ -154,7 +238,7 @@ PillSurface {
             Tooltip {
                 s: root.s
                 placement: "below"
-                title: "Hold to clear history"
+                title: Cliphist.pins.length ? "Hold to clear history, pins stay" : "Hold to clear history"
                 show: wipeArea.containsMouse || wipeBtn.holding
             }
 
@@ -186,7 +270,7 @@ PillSurface {
             MouseArea {
                 id: wipeArea
                 anchors.fill: parent
-                anchors.margins: -5 * root.s
+                anchors.margins: -4 * root.s
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onPressed: wipeHeat.press()
@@ -201,7 +285,7 @@ PillSurface {
         anchors.top: search.bottom
         anchors.topMargin: 8 * root.s
         anchors.left: parent.left
-        anchors.right: parent.right
+        width: root.columnW
         height: 1
         color: Theme.hair
 
@@ -220,7 +304,7 @@ PillSurface {
     }
 
     EmptyState {
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenter: list.horizontalCenter
         y: list.y + Theme.sp.l * root.s
         visible: root.results.length === 0 && (root.query.length > 0 || Cliphist.loaded)
         s: root.s
@@ -233,7 +317,7 @@ PillSurface {
         anchors.top: divider.bottom
         anchors.topMargin: 6 * root.s
         anchors.left: parent.left
-        anchors.right: parent.right
+        width: root.columnW
         height: root.unitsFit * root.unit + Math.max(0, root.unitsFit - 1) * root.rowGap
         spacing: root.rowGap
         clip: true
@@ -251,6 +335,7 @@ PillSurface {
             readonly property bool selected: index === root.selectedIndex
             /** A screenshot file rather than a history entry: it can be copied from here, never deleted. */
             readonly property bool saved: entry !== undefined && entry.path !== undefined
+            readonly property bool pinned: entry !== undefined && entry.pin !== undefined
 
             HoverHandler {
                 id: rowHover
@@ -334,7 +419,7 @@ PillSurface {
 
                 Text {
                     id: sizeTag
-                    anchors.right: tail.left
+                    anchors.right: pinMark.left
                     anchors.rightMargin: width > 0 ? 8 * root.s : 0
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.entry !== undefined && row.entry.isImage ? row.entry.sizeLabel : ""
@@ -343,6 +428,36 @@ PillSurface {
                     font.family: Theme.font
                     font.pixelSize: Theme.fs.meta * root.s
                     font.features: { "tnum": 1 }
+                }
+
+                GlyphIcon {
+                    id: pinMark
+                    objectName: row.pinned ? "clipPinned" : "clipPin"
+                    anchors.right: tail.left
+                    anchors.rightMargin: 8 * root.s
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 12 * root.s
+                    height: 12 * root.s
+                    opacity: row.pinned || (rowHover.hovered && !row.saved) ? 1 : 0
+                    name: "pin"
+                    color: row.pinned || pinArea.containsMouse ? Theme.vermLit : Theme.iconDim
+                    Behavior on opacity { NumberAnimation { duration: Motion.fast; easing.type: Easing.OutCubic } }
+
+                    Tooltip {
+                        s: root.s
+                        title: row.pinned ? "Unpin (Ctrl+P)" : "Pin (Ctrl+P)"
+                        show: pinArea.containsMouse
+                    }
+
+                    MouseArea {
+                        id: pinArea
+                        anchors.fill: parent
+                        anchors.margins: -4 * root.s
+                        enabled: rowHover.hovered && !row.saved
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.pinAt(row.index)
+                    }
                 }
 
                 Item {
@@ -356,7 +471,7 @@ PillSurface {
                         id: ret
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        opacity: row.selected && (!rowHover.hovered || row.saved) ? 1 : 0
+                        opacity: row.selected && (!rowHover.hovered || row.saved || row.pinned) ? 1 : 0
                         text: "↵"
                         color: Theme.vermLit
                         font.family: Theme.font
@@ -372,7 +487,7 @@ PillSurface {
                         implicitHeight: 11 * root.s
                         width: implicitWidth
                         height: implicitHeight
-                        opacity: rowHover.hovered && !row.saved ? 1 : 0
+                        opacity: rowHover.hovered && !row.saved && !row.pinned ? 1 : 0
                         name: "close"
                         stroke: 2
                         color: dismissArea.containsMouse ? Theme.vermLit : Theme.iconDim
@@ -381,8 +496,8 @@ PillSurface {
                         MouseArea {
                             id: dismissArea
                             anchors.fill: parent
-                            anchors.margins: -6 * root.s
-                            enabled: rowHover.hovered && !row.saved
+                            anchors.margins: -4 * root.s
+                            enabled: rowHover.hovered && !row.saved && !row.pinned
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.removeAt(row.index)
@@ -397,5 +512,31 @@ PillSurface {
         anchors.fill: list
         s: root.s
         flick: list
+    }
+
+    Rectangle {
+        id: seam
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        x: root.columnW + Theme.sp.m * root.s
+        width: 1
+        visible: preview.visible
+        opacity: preview.opacity
+        color: Theme.hair
+    }
+
+    ClipPreview {
+        id: preview
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: seam.right
+        anchors.leftMargin: Theme.sp.m * root.s
+        width: (root.fullW - root.listW - 2 * Theme.sp.m) * root.s - 1
+        s: root.s
+        entry: root.results[root.selectedIndex]
+        on: root.active && Flags.clipPreview
+        visible: Flags.clipPreview
+        /** Comes in as the pill has grown wide enough to hold it. */
+        opacity: Math.max(0, Math.min(1, (root.width - x) / Math.max(1, width) * 2 - 1))
     }
 }

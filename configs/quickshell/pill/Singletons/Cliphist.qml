@@ -10,7 +10,16 @@ Singleton {
     id: root
 
     property var entries: []
-    readonly property int count: entries.length
+
+    /** Kept by clip-pins.py, newest first; `twins` are the history ids that hold the same as a pin. */
+    property var pins: []
+    property var twins: []
+    /** What the panel lists: pins first, then the rest of the history. */
+    readonly property var items: pins.concat(entries.filter(e => twins.indexOf(e.id) === -1))
+    readonly property int count: items.length
+    /** An entry was pinned or unpinned and now has this id. */
+    signal moved(string id)
+
     property bool pending: false
 
     /**
@@ -32,6 +41,63 @@ Singleton {
     /** Words read out of the images by shot-index.py: by history id, and screenshots that are not in the history. */
     property var imageText: ({})
     property var shots: []
+    /** The same for pinned images, by file name. */
+    property var pinText: ({})
+
+    function wordsIn(entry) {
+        return (entry.path ? entry.text : entry.pin ? pinText[entry.pin] : imageText[entry.id]) || "";
+    }
+
+    readonly property string pinDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/pillbase/clip-pins/"
+    property var pinQueue: []
+
+    function togglePin(entry) {
+        if (entry.path)
+            return;
+        runPins(entry.pin ? ["unpin", entry.pin] : ["pin", entry.id]);
+    }
+
+    function runPins(args) {
+        pinQueue.push(args);
+        pumpPins();
+    }
+
+    function pumpPins() {
+        if (pinProc.running || !pinQueue.length)
+            return;
+        pinProc.command = ["python3", Quickshell.env("HOME") + "/.config/hypr/scripts/clip-pins.py"].concat(pinQueue.shift());
+        pinProc.running = true;
+    }
+
+    Process {
+        id: pinProc
+        stdout: StdioCollector { id: pinState }
+        onExited: (exitCode) => {
+            if (exitCode === 0)
+                root.applyPins(pinState.text);
+            else
+                console.warn("clip-pins.py failed with exit code " + exitCode);
+            root.pumpPins();
+        }
+    }
+
+    function applyPins(text) {
+        let d;
+        try {
+            d = JSON.parse(text);
+        } catch (e) {
+            console.warn("clip-pins.py said something unreadable");
+            return;
+        }
+        if (d.twins)
+            twins = d.twins;
+        pins = d.pins.map(p => ({ id: "pin:" + p.name, pin: p.name, file: pinDir + p.name, preview: p.preview, isImage: p.isImage,
+            label: p.label, sizeLabel: p.sizeLabel, thumb: p.isImage ? pinDir + p.name : "" }));
+        if (d.moved.length) {
+            moved(/^\d+$/.test(d.moved) ? d.moved : "pin:" + d.moved);
+            refresh();
+        }
+    }
 
     Process {
         id: indexProc
@@ -41,6 +107,7 @@ Singleton {
                 try {
                     const d = JSON.parse(this.text);
                     root.imageText = d.clip;
+                    root.pinText = d.pins;
                     root.shots = d.shots.map(f => ({ id: "", path: f.path, preview: "", isImage: true, label: f.name,
                         text: f.text, sizeLabel: "saved", thumb: f.path }));
                 } catch (e) {}
@@ -51,6 +118,10 @@ Singleton {
     function copy(entry) {
         if (entry.path) {
             Quickshell.execDetached(["sh", "-c", 'wl-copy --type "$(file -b --mime-type -- "$1")" < "$1"', "_", entry.path]);
+            return;
+        }
+        if (entry.file) {
+            Quickshell.execDetached(["sh", "-c", 'wl-copy < "$1"', "_", entry.file]);
             return;
         }
         if (!/^\d+$/.test(String(entry.id)))
@@ -179,6 +250,7 @@ Singleton {
             }
             root.retried = false;
             indexProc.running = true;
+            root.runPins(["list"]);
             if (!root.loaded || collected.text !== root.lastList) {
                 root.lastList = collected.text;
                 root.applyList(collected.text);

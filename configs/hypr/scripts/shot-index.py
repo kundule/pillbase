@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Words inside images, for the clipboard search (SUPER+V): reads the images in cliphist's history and the
-screenshots folder with tesseract and prints
+Words inside images, for the clipboard search (SUPER+V): reads the images in cliphist's history, the
+pinned ones and the screenshots folder with tesseract and prints
 
-  {"clip": {"<cliphist id>": "<text>"}, "shots": [{"path", "name", "text"}]}
+  {"clip": {"<cliphist id>": "<text>"}, "pins": {"<file name>": "<text>"}, "shots": [{"path", "name", "text"}]}
 
 Each image is read once; the text is kept in ~/.cache/pillbase/shot-index.json, readable by this user only, and
-dropped when its clipboard entry or file goes away. A screenshot that is also in the clipboard history is listed
-there only. Without tesseract the texts are empty.
+dropped when its clipboard entry or file goes away. A screenshot that is also in the clipboard history or
+pinned is listed there only. Without tesseract the texts are empty.
 """
 
 import hashlib
@@ -24,6 +24,7 @@ from pathlib import Path
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "pillbase" / "shot-index.json"
 SHOTS = Path(os.environ.get("PILLBASE_SHOT_DIR")
              or Path(os.environ.get("XDG_PICTURES_DIR") or Path.home() / "Pictures") / "Screenshots")
+PINS = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "pillbase" / "clip-pins"
 IMAGE = re.compile(r"^(\d+)\t(\[\[ binary data .*\b(?:png|jpe?g|bmp|webp)\b.* \]\])$")
 MAX_SHOTS = 2000
 
@@ -61,11 +62,11 @@ def clip_bytes(cid):
     return subprocess.run(["cliphist", "decode"], input=cid.encode(), capture_output=True, check=False, timeout=20).stdout
 
 
-def shot_files():
+def image_files(folder):
     found = {}
     try:
-        for f in SHOTS.iterdir():
-            if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") and f.is_file():
+        for f in folder.iterdir():
+            if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".bmp", ".webp") and f.is_file():
                 st = f.stat()
                 found[f"{f} {st.st_mtime_ns} {st.st_size}"] = (st.st_mtime, f)
     except OSError:
@@ -91,8 +92,8 @@ def save(data):
 
 def index():
     old = load()
-    old_clip, old_files = old.get("clip", {}), old.get("files", {})
-    clips, files = clip_images(), shot_files()
+    old_clip, old_files, old_pins = old.get("clip", {}), old.get("files", {}), old.get("pins", {})
+    clips, files, pins = clip_images(), image_files(SHOTS), image_files(PINS)
     ocr = bool(shutil.which("tesseract"))
     lang = langs() if ocr else ""
 
@@ -108,18 +109,20 @@ def index():
     with ThreadPoolExecutor(max(1, min(4, (os.cpu_count() or 2) // 4))) as pool:
         new_clip = {k: old_clip[k] if fresh(old_clip.get(k)) else pool.submit(entry, lambda c=c: clip_bytes(c)) for k, c in clips.items()}
         new_files = {k: old_files[k] if fresh(old_files.get(k)) else pool.submit(entry, f.read_bytes) for k, f in files.items()}
-        for store in (new_clip, new_files):
+        new_pins = {k: old_pins[k] if fresh(old_pins.get(k)) else pool.submit(entry, f.read_bytes) for k, f in pins.items()}
+        for store in (new_clip, new_files, new_pins):
             for k, v in list(store.items()):
                 if not isinstance(v, dict):
                     try:
                         store[k] = v.result()
                     except (OSError, subprocess.TimeoutExpired):
                         del store[k]
-    data = {"clip": new_clip, "files": new_files}
+    data = {"clip": new_clip, "files": new_files, "pins": new_pins}
     if data != old:
         save(data)
-    copied = {e["hash"] for e in new_clip.values()}
+    copied = {e["hash"] for e in (*new_clip.values(), *new_pins.values())}
     return {"clip": {clips[k]: e["text"] for k, e in new_clip.items()},
+            "pins": {pins[k].name: e["text"] for k, e in new_pins.items()},
             "shots": [{"path": str(files[k]), "name": files[k].name, "text": e["text"]}
                       for k, e in new_files.items() if e["hash"] not in copied]}
 
