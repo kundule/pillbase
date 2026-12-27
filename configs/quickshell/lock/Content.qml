@@ -22,6 +22,14 @@ FocusScope {
      */
     property bool reveal: false
 
+    /** A shown password doesn't stay on an unattended screen. */
+    Timer {
+        id: hideAgain
+        interval: 10000
+        running: content.reveal
+        onTriggered: content.reveal = false
+    }
+
     Connections {
         target: content.auth
         enabled: content.auth !== null
@@ -400,6 +408,8 @@ FocusScope {
             }
 
             onTextChanged: {
+                if (content.reveal)
+                    hideAgain.restart();
                 if (text.length > 0)
                     content.showError = false;
                 if (Pw.text !== text)

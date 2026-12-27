@@ -46,6 +46,20 @@ def main():
         assert read("stdin") == text.replace("\n", "") and read("args") == "-\n-M shift -k Return -m shift\n-\n--  \n", read("args")
         os.environ["PATH"] = path
 
+        real, os.environ["XDG_RUNTIME_DIR"] = os.environ.get("XDG_RUNTIME_DIR"), tmp
+        flag, trigger = Path(tmp) / "pillbase-locked", Path(tmp) / "pillbase-lock-trigger"
+        assert not d.screen_locked(), "no lock was ever asked for"
+        flag.write_text("1")
+        assert d.screen_locked()
+        flag.write_text("")
+        trigger.write_text("1")
+        assert d.screen_locked(), "the lock is on its way"
+        os.utime(trigger, (time.time() - 60,) * 2)
+        assert not d.screen_locked(), "unlocked again"
+        del os.environ["XDG_RUNTIME_DIR"]
+        if real:
+            os.environ["XDG_RUNTIME_DIR"] = real
+
     class Engine:
         name, keep, busy = "stand-in", False, False
 

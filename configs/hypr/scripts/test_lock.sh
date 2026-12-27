@@ -42,6 +42,11 @@ SECONDS=0
 [ ! -e "$fake/run/pillbase-lock-DP-2.png" ]
 [ ! -e "$fake/qs.args" ]
 
+# Asked again while locked: no new picture, which would show the lock with whatever its password field shows.
+rm "$fake/run/pillbase-lock-DP-1.png"
+"$here/lock.sh"
+[ ! -e "$fake/run/pillbase-lock-DP-1.png" ] || { echo "FAIL it takes pictures of the lock itself" >&2; exit 1; }
+
 # From here on the daemon hangs: it is deaf to the trigger, and a call to it never comes back until $fake/up is there.
 printf '#!/bin/sh\necho picture >"$3"\n' >"$fake/bin/grim"
 cat >"$fake/bin/qs" <<EOF
@@ -81,5 +86,27 @@ done
 [ "$SECONDS" -ge 15 ] && [ "$SECONDS" -lt 40 ]
 sleep 0.5
 [ "$(grep -c -- '-u critical' "$fake/told" 2>/dev/null)" = 1 ] || { echo "FAIL the user is not told exactly once" >&2; exit 1; }
+
+# A daemon that missed its heartbeat is ended at once, not when the watchdog notices; one that still beats is left alone.
+# The stand-in pgrep names only the stand-in daemon, so this never reaches the real lock.
+mkdir "$fake/w"
+cat >"$fake/w/watchdog.sh" <<'EOF'
+sh -c 'exec sleep 77' &
+echo $! >"$1.pid"
+wait
+EOF
+cd "$fake/w"
+sh "$fake/w/watchdog.sh" lock &
+for _ in $(seq 20); do [ -s "$fake/w/lock.pid" ] && break; sleep 0.1; done
+daemon="$(cat "$fake/w/lock.pid")"
+printf '#!/bin/sh\necho %s\n' "$daemon" >"$fake/bin/pgrep"
+date +%s%3N >"$fake/run/pillbase-lock-alive"
+"$here/lock.sh" & ask=$!
+sleep 2
+kill -0 "$daemon" || { echo "FAIL a healthy daemon was killed" >&2; exit 1; }
+for _ in $(seq 40); do kill -0 "$daemon" 2>/dev/null || break; sleep 0.1; done
+! kill -0 "$daemon" 2>/dev/null || { echo "FAIL a hung daemon is not ended" >&2; exit 1; }
+echo 1 >"$fake/run/pillbase-locked"
+wait "$ask"
 
 echo ok

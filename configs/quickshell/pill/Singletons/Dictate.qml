@@ -492,7 +492,7 @@ Singleton {
     }
 
     function press() {
-        if (!Flags.dictateEnabled || !svc.running || root.down)
+        if (!Flags.dictateEnabled || !svc.running || root.down || Cava.locked)
             return;
         root.down = true;
         root.consumed = false;
@@ -561,6 +561,15 @@ Singleton {
                 root.cancel();
             // a relaunch or an engine switch has replaced the binding on running by now
             svc.running = Flags.dictateEnabled && root.installed;
+        }
+    }
+
+    /** Nobody sees a take behind the lock, and its words would land in the password field. */
+    Connections {
+        target: Cava
+        function onLockedChanged() {
+            if (Cava.locked)
+                root.cancel();
         }
     }
 

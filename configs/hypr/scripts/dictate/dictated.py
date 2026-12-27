@@ -533,6 +533,20 @@ def _type_out(text):
         subprocess.run(["wtype", "--", " "], check=False, timeout=5)
 
 
+def screen_locked():
+    """Whether the screen is locked, or was asked to lock a moment ago: the words would go into the password field."""
+    run = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    try:
+        if os.path.getsize(run + "/pillbase-locked"):
+            return True
+    except OSError:
+        pass
+    try:
+        return 0 <= time.time() - os.path.getmtime(run + "/pillbase-lock-trigger") < 3
+    except OSError:
+        return False
+
+
 def type_text(text):
     """
     Put the text into the focused app by pasting it (it's already on the
@@ -541,7 +555,10 @@ def type_text(text):
     with Ctrl+V. A pasted list keeps its line breaks without pressing Enter,
     so a chat box doesn't send halfway. The trailing space is typed.
     """
-    if _focused_is_terminal():
+    terminal = _focused_is_terminal()
+    if screen_locked():
+        return
+    if terminal:
         # Hyprland sends it straight to the window: wtype's Ctrl+Shift+V reaches
         # your Hyprland shortcuts as Ctrl+Shift+Escape (its "v" is read as
         # Escape) and opened Resources.
@@ -1462,6 +1479,9 @@ def main():
                 emit(event="heard", text=raw)
                 continue
             text = apply_commands(apply_vocab(raw, load_vocab()))
+            if screen_locked():
+                emit(event="empty")
+                continue
             try:
                 _copy(text)
                 type_text(text)

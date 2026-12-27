@@ -210,7 +210,12 @@ ShellRoot {
     WlSessionLock {
         id: sessionLock
         locked: false
-        onSecureStateChanged: lockedFlag.setText(secure ? String(root.crashes + 1) : "")
+        onSecureStateChanged: {
+            lockedFlag.setText(secure ? String(root.crashes + 1) : "");
+            // lock.sh's pictures of the desktop have served their purpose
+            if (!secure)
+                Quickshell.execDetached(["sh", "-c", 'rm -f "${XDG_RUNTIME_DIR:-/tmp}"/pillbase-lock-*.png']);
+        }
 
         WlSessionLockSurface {
             id: lockSurface
