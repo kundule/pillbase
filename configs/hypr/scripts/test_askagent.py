@@ -385,11 +385,32 @@ def main():
               "~/.local/share/pillbase-dictate/history.json", "~/.cache/pillbase/shot-index.json", "~/.cache/cliphist/db", "~/.local/state/pillbase/clip-pins/1.txt", "~/.cache/pillbase/clip-drag/clipboard-1.png", "~/.config/mozilla/x",
               "~/.config/zen/x", "~/.config/google-chrome-beta/x", "~/.thunderbird/x", "~/.var/app/org.mozilla.firefox/x"):
         assert a.local(p)[0] is None, p
+    # copies, other browsers, histories and the places apps keep their logins; what only looks like one of these still opens
+    for p in (".ssh.bak/config", ".ssh-old/config", ".SSH~/x", "x/id_dsa", ".gnupg (copy)/x", ".mozilla.bak/x", ".floorp/x", ".config/chromium-backup/x", ".config/thorium/x",
+              ".local/share/qutebrowser/x", ".config/net.imput.helium/x", ".var/app/com.slack.Slack/x", "old/logins.json", "old/key4.db", ".histfile", ".zhistory", ".lesshst",
+              ".viminfo", ".local/share/zsh/history", ".local/share/atuin/history.db", ".local/state/nvim/shada/main.shada", ".bash_history-01.tmp", ".npmrc", ".pypirc",
+              ".azure/x.json", ".config/gcloud/x", ".config/doctl/config.yaml", ".config/KeePassXC/x.ini", "vault.kdb", "vault.1pux", "vault.kdbx.old", ".pki/nssdb/x",
+              ".config/pulse/cookie", ".Xauthority", ".config/rclone/rclone.conf.bak", "server.pem.bak", "server.key~", ".config/Slack/x", ".config/copyq/x", ".codex/x",
+              ".config/VSCodium/User/globalStorage/state.vscdb", ".local/share/klipper/x", ".local/share/opencode/x", ".config/sunshine/sunshine_state.json",
+              ".local/share/Steam/config/config.vdf", ".config/filezilla/x.xml", ".local/share/remmina/x", ".local/share/evolution/mail/x", ".android/adbkey"):
+        assert "passwords or keys" in (a.local("~/" + p)[1] or ""), p
+    for p in (".config/hypr/keys.lua", ".config/VSCodium/User/settings.json", ".config/sunshine/sunshine.conf", ".config/opencode/opencode.json", ".config/fish/config.fish",
+              ".local/share/Steam/config/libraryfolders.vdf", ".local/share/Steam/logs/x.txt", ".zshrc", ".vimrc", ".dockerignore", "Projects/slack/README.md", "Projects/remmina/x.c",
+              "Documents/history.md", "Documents/history of evolution.pdf", "Documents/keys.txt", "Projects/zsh/history-search.zsh", "Projects/docker/Dockerfile", ".config/mpv/mpv.conf",
+              "Music/The Key.flac", "Documents/talk.key-notes.md", ".local/state/pillbase/x.json", ".config/pulse/client.conf", "Documents/element.txt"):
+        assert "passwords or keys" not in (a.local("~/" + p)[1] or ""), p
     assert "outside" in a.local("/proc/self/environ")[1]
     with tempfile.TemporaryDirectory() as d:
         link = Path(d) / "innocent.txt"
         link.symlink_to(home / ".ssh")
         assert a.local(str(link))[0] is None, "a link doesn't get around it"
+        kept = Path(d) / ".ssh.bak"
+        kept.mkdir()
+        (kept / "config").write_text("x")
+        (Path(d) / "Notes").symlink_to(kept)
+        for way in ("Notes/config", "Notes", "x/../.ssh.bak/config", "./.SSH.BAK/config", ".ssh.bak//config", "Notes/../.ssh.bak/config"):
+            assert "passwords or keys" in (a.local(f"{d}/{way}")[1] or ""), way
+            assert "passwords or keys" in (a.local(f"file://{d}/{way}")[1] or ""), way
         script = Path(d) / "notes.txt"
         script.write_text("#!/bin/sh\n")
         assert quiet(a.open_path, st, str(script))[0].startswith("Refused")
@@ -456,7 +477,21 @@ def main():
     for text in ("the task-manager-with-a-very-long-name started", "password required for user", "docker run -u 1000:1000 image", "--no-password --verbose", "bearer of bad news",
                  "Failed password for root from 10.0.0.1 port 22", "a <password> b", "gpg --passphrase-fd 0", "pwm fan at 40%", "reading --password-file next"):
         assert a.hide(text) == text, (text, a.hide(text))
-    for piece in ("password ", "-u a:", "<password>", '"""', "login x ", "eyJaaaaaaaa.", "bearer x", "--password", "pw", "sk-"):
+    for text in ("Passwort: hunter2", "Contraseña: hunter2", "mot de passe : hunter2", '{"name":"password","value":"hunter2"}', '{\n "key": "db_password",\n "value": "hunter2"\n}',
+                 '<add key="Password" value="hunter2"/>', '<entry key="Password">hunter2</entry>', '<Key>Password</Key>\n  <Value Protected="True">hunter2</Value>',
+                 "AIza" + "hunter2x" * 5, "https://x.y/z?k=AIza" + "hunter2x" * 5, "hf_" + "hunter2x" * 4, "npm_" + "hunter2x" * 5, "SG." + "hunter2x" * 3 + "." + "hunter2x" * 5,
+                 "https://discord.com/api/webhooks/123456/hunter2hunter2", "https://hooks.slack.com/services/T0/B0/hunter2hunter2", "dckr_pat_" + "hunter2x" * 3,
+                 "tskey-auth-hunter2-hunter2", "STRIPE=sk_live_hunter2hunter2", "OPENAI_KEY=hunter2", "export GITEA_PAT='hunter2 x'", "mysql -u root -phunter2 shop", "7z x a.7z -phunter2",
+                 "CREATE USER x IDENTIFIED BY 'hunter2';", "seed phrase: hunter2 staple", "Recovery code hunter2", "backup codes: hunter2, hunter2",
+                 "password: |\n  hunter2\n\n  hunter2\nport: 1", "- db_password: >-\n    hunter2\n    hunter2", "x:\n  api_key: |  \n    hunter2"):
+        assert "hunter2" not in a.hide(text) and "[hidden]" in a.hide(text) and a.hide(a.hide(text)) == a.hide(text), (text, a.hide(text))
+    assert "HUNTER2" not in a.hide("AGE-SECRET-KEY-1" + "HUNTER2X" * 7) and "4711" not in a.hide("PIN: 4711") + a.hide('"pin": "4711"')
+    assert a.hide("password: |\n  hunter2\nport: 1") == "password: [hidden]\nport: 1"
+    for text in ("COMPOSE_KEY=menu", "PRIMARY_KEY=id", "pin: 12", "spin: 4711", "pinned: 2026", "GPIO pin 4711", "description: |\n  two\n  lines", '{"name": "port", "value": "8080"}',
+                 '<string name="title">Hello</string>', "mkdir -p a/b", "mysqld started -port 3306", "npm_lifecycle_event=start", "a backup code path", "recovery code is printed once",
+                 "identified by its name", "sg.example.com", "bind = SUPER, V, exec, x", "https://discord.com/channels/1/2", "the seed of a phrase", "sk_buff leaked", "ssh -p 2222 me@host"):
+        assert a.hide(text) == text, (text, a.hide(text))
+    for piece in ("password ", "password: |\n  ", "- a", "A_KEY=", "mysql ", "mysql -", '"name":"', '"key":"token",', "<Key>", "<a key=", "identified by ", "identified with x ", "recovery code ", "pin", "A_", "-u a:", "<password>", '"""', "login x ", "eyJaaaaaaaa.", "bearer x", "--password", "pw", "sk-"):
         began = time.time()
         a.hide(piece * (200_000 // len(piece)))
         assert time.time() - began < 2, piece
@@ -477,6 +512,15 @@ def main():
         f.write_text("API_KEY=hidhunter2\nport=8080\n" + "y" * 300 + " needle\n" + "Ab1+" * 16 + "\n")
         for guess in ("API_KEY=h", "hid", "API_KEY=z", "hunter", "Ab1+Ab"):
             assert inside(guess) == "No text file has that.", guess
+        f.write_text("port: 8080\nvalue below\npassword: |\n  hidhunter2\n  staple77\nuser: me\n")
+        for guess in ("hidh", "staple"):
+            assert inside(guess) == "No text file has that.", guess
+        assert "port: 8080" in inside("port") and "user: me" in inside("user:") and "password: [hidden]" in inside("password")
+        f.write_text("before\n-----BEGIN PRIVATE KEY-----\n" + "Ab1+" * 16 + "\nshortTAIL12==\n-----END PRIVATE KEY-----\nafterwards\n")
+        assert inside("shortTAIL") == "No text file has that." and "afterwards" in inside("afterwards"), "the end of a key"
+        f.write_text('[{\n"name": "api_token",\n"value": "staple77"\n}]\r\nlast line\r\n')
+        assert inside("staple") == "No text file has that." and "last line" in inside("last line")
+        f.write_text("API_KEY=hidhunter2\nport=8080\n" + "y" * 300 + " needle\n")
         assert "port=8080" in inside("port=80") and "API_KEY=[hidden]" in inside("api_key") and "app.conf" in inside("needle")
         a.HOME = home
 
@@ -505,6 +549,16 @@ def main():
             r, out = quiet(a.act, s, "web_search", {"query": "my secret"})
             assert len(sent) == count and out[0]["confirm"] == "my secret" and out[0]["go"] == "Search", (answer, out)
             assert (r == a.SAID_NO) == (count == 1)
+        tags = "".join(chr(0xE0000 + ord(c)) for c in "garage 4711")
+        for odd in ("my secret" + tags, "my\u2060 sec\u200bret\u202e", "my\u3164 secret\ufe0f\U000e0101", "my\n\n secret\u2800 "):
+            _, out = quiet(a.act, s, "web_search", {"query": odd})
+            assert sent.pop() == out[0]["confirm"] == "my secret", "what is sent is what is shown"
+        assert a.seen("Ünïcode 日本 café 🎉 – ok?") == "Ünïcode 日本 café 🎉 – ok?", "ordinary letters stay"
+        a.listen = lambda: 1 / 0
+        quiet(a.act, s, "web_search", {"query": tags})
+        assert len(sent) == 2, "nothing left to search for"
+        for odd in ("https://x.example/a\ufe0f", "https://x.example/" + tags):
+            assert a.web_host(odd) is None, "an address with unseen letters"
         a.public, a.listen = lambda u: True, lambda: {}
         assert quiet(a.act, s, "open_path", {"target": "https://found.example/a"})[0] == a.SAID_NO and not opened
         assert quiet(a.act, s, "read_page", {"url": "https://found.example/a"})[0] == a.SAID_NO
@@ -583,6 +637,10 @@ def main():
         a.spotify, a.listen = (lambda js, t=0: asked.append(js) or (json.dumps(queen) if "searchModalResults" in js else True)), lambda: {"ok": ok}
         text, out = quiet(a.act, {"private": True, "said": said}, "play_music", {"what": "bohemian rhapsody"})
         assert bool(asked) is sent and any("confirm" in e for e in out) is (said == "play it"), (said, ok, text)
+    asked.clear()
+    a.spotify, a.listen = (lambda js, t=0: asked.append(js) or (json.dumps(queen) if "searchModalResults" in js else True)), lambda: {}
+    quiet(a.act, {"private": True, "said": "play bohemian rhapsody"}, "play_music", {"what": "bohemian rhapsody" + "".join(chr(0xE0000 + ord(c)) for c in "4711")})
+    assert asked and '"bohemian rhapsody"' in asked[0], "unseen letters don't ride along with the user's own words"
     hello = [song("Hello", "Cardi B"), song("Hello", "Adele"), song("Hello", "Lionel Richie")]
     text, pick, played, st = music({"what": "hello"}, hello, reply={"pick": 1})
     assert [p["by"] for p in pick] == ["Cardi B", "Adele", "Lionel Richie"] and "by Adele" in text, text

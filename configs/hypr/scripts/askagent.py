@@ -114,26 +114,51 @@ Now: {now}. Home folder: {home}.
 - Never advise deleting a file or folder or call one safe to delete, not even build files: you can't know what the user needs.
 - You can't do big or multi-step jobs. For those, say that the Claude button suits them better."""
 
-SECRET = re.compile(r"(^|/)(\.ssh|\.gnupg|\.password-store|\.aws|\.kube|\.docker|\.mozilla|\.zen|\.librewolf|keyrings|kwalletd|\.claude(\.json)?"
-                    r"|chromium|BraveSoftware|vivaldi|Bitwarden[^/]*|shadow|\.netrc|\.pgpass|\.git-credentials|gh/hosts\.yml"
+# Folders and files that stay closed, also as a copy such as .ssh.bak or server.pem.old. Apps are named with the folder they
+# keep their things in, so that a project or a document that shares their name still opens.
+SECRET = re.compile(r"(^|/)(\.(?:ssh|gnupg|password-store|aws|azure|kube|docker|mozilla|zen|librewolf|floorp|waterfox|pki|codex)(?:[ ._~(-][^/]*)?"
+                    r"|keyrings|kwalletd|\.claude(\.json)?"
+                    r"|chromium|BraveSoftware|vivaldi|Bitwarden[^/]*|g?shadow-?|\.netrc|\.pgpass|\.git-credentials|gh/hosts\.yml[^/]*"
+                    r"|\.(?:npmrc|pypirc|my\.cnf|mylogin\.cnf|s3cfg|boto|Xauthority|pulse-cookie|viminfo)[^/]*|pulse/cookie|adbkey[^/]*"
                     r"|pillbase-dictate|shot-index[^/]*|cliphist[^/]*|clip-pins|clip-drag|pillbase-clip|\.?thunderbird|google-chrome[^/]*|microsoft-edge[^/]*"
-                    r"|\.(?:config|cache|local/share)/(?:mozilla|zen|librewolf|opera[^/]*|discord[^/]*|vesktop|Signal[^/]*|TelegramDesktop|Element)"
-                    r"|\.var/app/[^/]*(?:firefox|zen|chrom|brave|vivaldi|librewolf|opera|edge|thunderbird|discord|vesktop|signal|telegram)[^/]*"
-                    r"|auth\.json|rclone\.conf|restic|wireguard|cookies[^/]*|\.env[^/]*|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|kdbx|p12|pfx)"
-                    r"|[^/]*(password|passwd|credential|secret|token)[^/]*|[^/]*_history)(/|$)", re.I)
+                    r"|\.(?:config|cache|local/share|local/state)/(?:mozilla|zen|librewolf|floorp|waterfox|chromium|thorium|net\.imput\.helium|qutebrowser|epiphany"
+                    r"|discord|Slack|Claude|copyq|klipper|KeePassXC|gcloud|doctl|filezilla|remmina|evolution|geary|akonadi|atuin)(?:[ ._~(-][^/]*)?"
+                    r"|\.(?:config|cache|local/share)/(?:opera[^/]*|discord[^/]*|vesktop|Signal[^/]*|TelegramDesktop|Element)|\.local/(?:share|state)/opencode"
+                    r"|\.var/app/[^/]*(?:firefox|zen|chrom|brave|vivaldi|librewolf|floorp|waterfox|qutebrowser|epiphany|opera|edge|thunderbird|evolution|geary"
+                    r"|discord|vesktop|signal|telegram|slack|element|keepass|bitwarden|1password|filezilla|remmina)[^/]*"
+                    r"|logins\.json|key[34]\.db|places\.sqlite[^/]*|state\.vscdb[^/]*|sunshine_state[^/]*|steam/(?:config/)?(?:config|loginusers|local)\.vdf[^/]*"
+                    r"|auth\.json[^/]*|rclone\.conf[^/]*|restic|wireguard|cookies[^/]*|\.env[^/]*|id_(rsa|dsa|dss|ed25519|ecdsa)[^/]*"
+                    r"|[^/]*\.(pem|key|kdbx?|1pux|p12|pfx|ppk|jks)(?:~|[ ._-]*(?:bak|backup|old|orig|save|copy|\d+)[^/]*)?"
+                    r"|[^/]*(password|passwd|credential|secret|token)[^/]*|[^/]*_history|\.[^/]*(?:history|histfile|lesshst)[^/]*|zsh/history|fish_history[^/]*"
+                    r"|[^/]*\.shada)(/|$)", re.I)
 # What follows a name like these in a file or a log is not for the model, nor for a web search it may write. It is hidden up
 # to its closing quote, or else to the end of the line, since a passphrase has spaces. Only a tight a=b stops at the next c=d,
 # as logs write them. Left readable: sudo's PWD=/folder, "bypass", "author", "unexpected token" and a count of tokens.
 QUOTED = r"""(?:\"{3}[\s\S]{0,4000}?\"{3}|'{3}[\s\S]{0,4000}?'{3}|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')(?=[\s,;)\]}&]|\Z)"""
-VALUE = re.compile(r"""((?:(?<!by)(?<!com)pass(?:word|wd|phrase|code|(?![a-z]))|pwd(?!=/)|(?<![a-z])pw(?![a-z])|psk|credentials?|secret|(?<!expected )token(?!s["']?\s*[=:]\s*\d{1,6}\b)"""
-                   r"""|(?:api|access|private|secret|signing|encryption)[ _-]?key|auth(?!or(?!iz)|entic)|cookie|session[ _-]?id)[\\"'\w-]{0,60})"""
+NAME = (r"""(?:(?<!by)(?<!com)pass(?:wor[dt]|wd|phrase|code|(?![a-z]))|pwd(?!=/)|(?<![a-z])pw(?![a-z])|psk|credentials?|secret|(?<!expected )token(?!s["']?\s*[=:]\s*\d{1,6}\b)"""
+        r"""|(?:api|access|private|secret|signing|encryption|recovery)[ _-]?key|(?:seed|recovery)[ _-]?(?:phrase|words)|(?:recovery|backup)[ _-]?codes?"""
+        r"""|kennwort|wachtwoord|contrase(?:ñ|n)a|mot de passe|auth(?!or(?!iz)|entic)|cookie|session[ _-]?id)""")
+VALUE = re.compile(rf"""({NAME}[\\"'\w-]{{0,60}})"""
                    rf"""(?:(=)(?:{QUOTED}|\S[^\n]*?(?=\s[\w.-]{{1,60}}=|\n|\Z))|(\s*=[ \t]*|\s*:\s*)(?:{QUOTED}|[^\s][^\n]*))""", re.I)
 # The same without = or :, as commands, .netrc and XML have them.
 SPACED = re.compile(rf"""((?<![\w-])--?(?!no-)[\w-]{{0,40}}(?:pass(?:word|wd|phrase)?|token|secret|api-?key)\s+|\bsshpass\s+-p\s*|(?<!\S)(?:-u|--user)\s+(?=['"]?[^\s:]{{1,80}}:(?!\d+\b))"""
                     rf"""|\blogin\s+\S{{1,80}}\s+password\s+|^[ \t]*password[ \t]+(?=\S+[ \t]*$))(?:{QUOTED}|[^\s-]\S*)""", re.I | re.M)
 TAG = re.compile(r"(<([\w:.-]{0,40}(?:pass(?:word|wd|phrase)?|secret|token|api-?key)[\w.-]{0,40})(?:\s[^<>]{0,200})?>)[^<]+(?=</\2>)", re.I)
+# A name and its value side by side, each with a label: JSON lists, XML settings, KeePass exports.
+WORD = r"(?:pass(?:word|wd|phrase)|secret|token|api[ _-]?key)"
+PAIR = re.compile(rf"""((?<![a-z])(?:name|key|id)["']?\s*[:=]\s*["'][\w .:-]{{0,60}}{WORD}["'][\s,]{{1,40}}["']?value["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')"""
+                  rf"""|(<Key>[^<>]{{0,60}}{WORD}</Key>\s{{0,80}}<Value[^<>]{{0,80}}>|<\w{{1,40}}\s(?:key|name|id)=["'][\w.:-]{{0,60}}{WORD}["']\s?>)[^<]+(?=</)""", re.I)
+# YAML puts a long value on the lines below its name, all of them further in.
+BLOCK = re.compile(rf"""^([ \t]{{0,80}})((?:-[ \t]+)?["']?[\w.-]{{0,60}}?{NAME}["'\w-]{{0,60}}[ \t]*:[ \t]*)[|>][-+\d]*[ \t]*\n(?:\1[ \t]+[^\n]*(?:\n|\Z)|[ \t]*\n)+""", re.I | re.M)
+# What only counts with a value that looks the part: a PIN is a few digits, and COMPOSE_KEY=menu is no key.
+LIKELY = re.compile(rf"""((?<![a-z])pin(?:[ _-]?(?:code|number))?["']?\s*[:=]\s*["']?)\d{{4,8}}\b|(\b(?:recovery|backup)[ _-]code\s+)(?=\S{{0,60}}\d)\S{{6,}}"""
+                    rf"""|(\b(?-i:[A-Z][A-Z0-9_]{{0,60}}_(?:KEY|PAT))=)(?=\S{{0,300}}\d)(?:{QUOTED}|\S+)"""
+                    rf"""|(\bidentified\s+(?:with\s+\S{{1,60}}\s+)?(?:by|as)\s+){QUOTED}|(\b(?:mysql(?:dump|admin)?|mariadb(?:-\w+)?|7z[ar]?)\s(?:[^\n|;]{{0,200}}?\s)?-p(?!ort))(?:{QUOTED}|[^\s"'-]\S*)""", re.I)
 # Tokens that give themselves away, whatever is around them.
-TOKEN = re.compile(r"\b(?:gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-[\w-]{20,}|xox[a-z]-[\w-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)"
+TOKEN = re.compile(r"\b(?:gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-[\w-]{20,}|xox[a-z]-[\w-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*"
+                   r"|(?-i:AIza[\w-]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}|AGE-SECRET-KEY-1[0-9A-Z]{20,}|\d{8,10}:AA[\w-]{30,})|hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{30,}"
+                   r"|dckr_pat_[\w-]{16,}|tskey-[\w-]{12,}|[rs]k_(?:live|test)_[A-Za-z0-9]{10,})"
+                   r"|(?<=/api/webhooks/)\d+/[\w-]{10,}|(?<=hooks\.slack\.com/services/)[\w/-]{10,}"
                    r"|(?<=\bbearer )(?=[^\s\d]{0,200}\d)[\w.~+/=-]{8,}", re.I)
 LOGIN = re.compile(r"""://(?:[^\s/@:"'<>]{0,200}:(?!\d+[/?#])[^\s"'<>]{1,300}|[^\s/@:"'<>]{16,300})@""")  # ://user:password@ or ://token@
 # A private key, also one whose first or last line fell outside the text.
@@ -180,7 +205,9 @@ def tilde(path):
 def hide(text):
     """The text without passwords, keys and logins."""
     text = TOKEN.sub("[hidden]", LOGIN.sub("://[hidden]@", KEY.sub("[hidden]", text)))
-    text = SPACED.sub(r"\1[hidden]", TAG.sub(r"\1[hidden]", text))
+    text = SPACED.sub(r"\1[hidden]", TAG.sub(r"\1[hidden]", BLOCK.sub(r"\1\2[hidden]\n", text)))
+    for likely in (PAIR, LIKELY):
+        text = likely.sub(lambda m: next(filter(None, m.groups())) + "[hidden]", text)
     return VALUE.sub(lambda m: f"{m[1]}{m[2] or m[3]}[hidden]", text)
 
 
@@ -377,6 +404,16 @@ def search_files(state, words="", kind="", folder="", larger_than_mb=0, newer_th
             + ("\n(Only list these. Don't say that any can be deleted: you can't know that.)" if big or old else ""))
 
 
+def in_the_open(path, lines):
+    """The found lines that are still there once the whole file is hidden: a key or a long value covers lines that look like nothing."""
+    try:
+        with open(path, "rb") as f:
+            left = {line.rstrip() for line in hide(f.read(4_200_000).decode("utf-8", "replace")).split("\n")}
+    except OSError:
+        return []
+    return [(n, line) for n, line in lines if line.rstrip() in left or "[... " in line[-60:]]  # ripgrep cut that one
+
+
 def search_inside(state, text, folder="", kind=""):
     text = text.strip()
     if len(text) < 2:
@@ -399,9 +436,7 @@ def search_inside(state, text, folder="", kind=""):
         # a match inside what is hidden counts as none: saying so would let a password be guessed letter by letter
         line = re.sub(r"^\s*[A-Za-z0-9+/]{40,}={0,2}\s*$", "[hidden]", hide(line))
         if text.lower() in line.replace("[hidden]", "\0").lower() and not SECRET.search(path):
-            files.setdefault(path, []).append(f"{n}:{line.rstrip()[:220]}")
-    if not files:
-        return "No text file has that." + (" The search ran out of time, a folder would narrow it down." if cut else "")
+            files.setdefault(path, []).append((n, line))
     def changed(path):
         try:
             return os.stat(path).st_mtime
@@ -409,8 +444,20 @@ def search_inside(state, text, folder="", kind=""):
             return 0
     # newest first; a file whose name has the word too goes ahead
     paths = sorted(files, key=lambda p: (text.lower() in os.path.basename(p).lower(), changed(p)), reverse=True)
-    out = [f"{p}\n  " + "\n  ".join(files[p]) for p in paths[:15]]
-    return f"{len(files)} files{' before the search ran out of time' if cut else ''}, newest first (line number: line):\n" + "\n".join(out)
+    out, until, left = [], time.time() + 8, len(paths)
+    for p in paths:
+        if len(out) == 15:
+            break
+        if time.time() > until:
+            cut, left = True, 0
+            break
+        left -= 1
+        lines = in_the_open(p, files[p])
+        if lines:
+            out.append(f"{p}\n  " + "\n  ".join(f"{n}:{line.rstrip()[:220]}" for n, line in lines))
+    if not out:
+        return "No text file has that." + (" The search ran out of time, a folder would narrow it down." if cut else "")
+    return f"{len(out) + left} files{' before the search ran out of time' if cut else ''}, newest first (line number: line):\n" + "\n".join(out)
 
 
 def local(path):
@@ -887,7 +934,7 @@ def play_music(state, what, artist="", kind=""):
     kind = {"track": "song", "music": "", "any": ""}.get(kind.lower().strip(), kind.lower().strip())
     if kind not in ("", "album", "song", "artist", "playlist"):
         kind = ""
-    what, artist = " ".join(what.split()), " ".join(artist.split())
+    what, artist = seen(what), seen(artist)
     if plain_words(artist) == plain_words(what):
         artist = ""
     if not spotify_ready():
@@ -953,6 +1000,16 @@ def music_control(state, action):
 
 # --- web ----------------------------------------------------------------------------------------------------------
 
+# Letters without a shape of their own that don't count as control or format characters: fillers and variation selectors.
+UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
+
+
+def seen(text):
+    """The text as the user sees it when asked. What doesn't show could carry out what was read."""
+    text = "".join(" " if c.isspace() else c for c in UNSEEN.sub("", text) if c.isspace() or unicodedata.category(c)[0] != "C")
+    return " ".join(text.split())
+
+
 def addresses(text):
     return {u.rstrip(".,;:!?)]}>'\"") for u in re.findall(r"https?://[^\s<>\"]+", text)}
 
@@ -1011,7 +1068,7 @@ def web_host(url):
     a backslash or characters that don't show."""
     try:
         parts = urllib.parse.urlsplit(url)
-        if not url.isprintable() or "\\" in url or "@" in parts.netloc or not parts.hostname:
+        if not url.isprintable() or UNSEEN.search(url) or "\\" in url or "@" in parts.netloc or not parts.hostname:
             return None
         return parts.hostname.rstrip(".").encode("idna").decode() or None
     except ValueError:
@@ -1153,7 +1210,9 @@ def result_addresses(text):
 
 
 def web_search(state, query):
-    query = " ".join(query.split())[:300]
+    query = seen(query)[:300].strip()
+    if not query:
+        return "Give words to search for."
     if not may_send(state, query, "Search the web for this?", "Search"):
         return SAID_NO
     say(step=f"Searched the web for “{query}”")
