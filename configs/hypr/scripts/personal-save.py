@@ -15,10 +15,12 @@ The repo lives in ~/.local/share/pillbase-personal, the same clone the installer
 cloned on the first save if it is missing. The repo is $PILLBASE_PERSONAL, else
 <your GitHub user>/pillbase-personal. Pushing uses your own git credentials (gh auth setup-git).
 A commit that could not be pushed stays in the clone and goes out with the next save.
+Nothing is pushed unless GitHub says, right before, that the repo is private.
 """
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -75,6 +77,43 @@ def repo_url():
     except (OSError, subprocess.TimeoutExpired):
         user = ""
     return f"https://github.com/{user}/pillbase-personal.git" if user else ""
+
+
+GITHUB_URL = re.compile(r"(?:https://(?:[^/@]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([\w.-]+)/([\w.-]+?)(?:\.git)?/?")
+
+
+def not_private(remote):
+    """Why nothing may be pushed to this remote, "" once GitHub says that every address it pushes to is private."""
+    ok, out = git("remote", "get-url", "--push", "--all", remote)
+    if not ok or not out:
+        return "The clone has no address to push to."
+    for url in out.splitlines():
+        m = GITHUB_URL.fullmatch(url)
+        if not m:
+            return "The settings repo isn't on github.com, so there is no telling whether it is private."
+        try:  # follows a renamed repo, as the push does
+            r = subprocess.run(["gh", "api", "--hostname", "github.com", f"repos/{m[1]}/{m[2]}", "--jq", ".visibility"],
+                               capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            r = None
+        seen = r.stdout.strip() if r and r.returncode == 0 else ""
+        if seen in ("public", "internal"):
+            return f"{m[1]}/{m[2]} is {seen} on GitHub. Make it private first."
+        if seen != "private":
+            return "Couldn't check with gh that the settings repo is private."
+    return ""
+
+
+def push():
+    """To the remote that was checked, by name: pushRemote and pushDefault could send a plain push elsewhere."""
+    branch = git("symbolic-ref", "-q", "--short", "HEAD")[1]
+    follows = has_upstream()
+    remote = git("config", f"branch.{branch}.remote")[1] if follows else "origin"
+    target = git("config", f"branch.{branch}.merge")[1] if follows else f"refs/heads/{branch}"
+    why = not_private(remote)
+    if why:
+        return False, why
+    return git("push", "-q", *([] if follows else ["-u"]), remote, f"HEAD:{target}", timeout=120)
 
 
 def has_clone():
@@ -263,7 +302,7 @@ def save():
 
     if unpushed() == 0:
         return report("saved" if committed else "same")
-    ok, out = git("push", "-q", *([] if has_upstream() else ["-u", "origin", "HEAD"]), timeout=120)
+    ok, out = push()
     if not ok:
         tail = out.splitlines()[-1] if out else ""
         return report("unpushed", error="Saved here but couldn't push. It goes out with the next save. " + tail)

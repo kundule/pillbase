@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 User accounts for Settings > Users, through AccountsService (the same D-Bus service GNOME's
-Users page uses), driven with busctl so nothing beyond systemd is needed.
+Users page uses), driven with busctl so nothing beyond systemd is needed. Only setting a password
+needs python-gobject: busctl takes values on its command line alone.
 
 Every command prints one JSON object: {"ok": true, ...} or {"ok": false, "error": "..."}.
 Changes that need an administrator go through polkit, so the polkit agent asks for the
@@ -43,6 +44,28 @@ def busctl(*args):
         raise Fail(friendly(proc.stderr.strip()))
     out = proc.stdout.strip()
     return json.loads(out)["data"] if out else []
+
+
+def gio():
+    """PyGObject's Gio and GLib, for the one call that must not go through busctl."""
+    try:
+        from gi.repository import Gio, GLib
+    except ImportError:
+        raise Fail("Setting a password needs python-gobject") from None
+    return Gio, GLib
+
+
+def set_password(path, password):
+    """Sent from this process: as an argument of busctl the hash would be there for every user to read and guess at."""
+    Gio, GLib = gio()
+    args = GLib.Variant("(ss)", (hash_password(password), ""))
+    try:
+        Gio.bus_get_sync(Gio.BusType.SYSTEM, None).call_sync(
+            BUS, path, USER_IFACE, "SetPassword", args, None,
+            Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION, 300000, None)  # ms, the administrator prompt included
+    except GLib.Error as exc:
+        remote = f"GDBus.Error:{Gio.DBusError.get_remote_error(exc)}: "
+        raise Fail(friendly("Call failed: " + exc.message.removeprefix(remote))) from None
 
 
 def friendly(err):
@@ -132,7 +155,7 @@ def cmd_set_password(uid):
     password = read_password()
     if not password:
         raise Fail("empty password")
-    busctl(user_path(uid), USER_IFACE, "SetPassword", "ss", hash_password(password), "")
+    set_password(user_path(uid), password)
     return {}
 
 
@@ -153,9 +176,11 @@ def cmd_create(username, real_name, kind):
     if not USERNAME_RE.match(username):
         raise Fail("Usernames are lowercase letters, digits, - and _, starting with a letter")
     password = read_password()
+    if password:
+        gio()  # or the account would be there without its password
     path = busctl(ROOT, BUS, "CreateUser", "ssi", username, real_name.strip(), account_type(kind))[0]
     if password:
-        busctl(path, USER_IFACE, "SetPassword", "ss", hash_password(password), "")
+        set_password(path, password)
     return {"uid": props(path)["Uid"]}
 
 

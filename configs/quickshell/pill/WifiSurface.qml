@@ -303,20 +303,28 @@ PillSurface {
         command: ["nmcli", "dev", "wifi", "rescan"]
     }
 
-    /** Creates the hotspot profile on first use, updates it after, then brings it up; values go in as argv, never spliced. */
+    /**
+     * Creates the hotspot profile on first use and updates it after; `up` starts it too. The password is read from stdin and
+     * goes on to nmcli's editor the same way: every user can read a command line, and nmcli takes no password elsewhere.
+     */
+    function hsCommand(up) {
+        return ["sh", "-c", 'IFS= read -r pw; '
+            + 'if nmcli -t connection show "$1" >/dev/null 2>&1; then '
+            +   'nmcli connection modify "$1" 802-11-wireless.ssid "$2" 802-11-wireless-security.key-mgmt wpa-psk; '
+            + 'else '
+            +   'nmcli connection add type wifi ifname "$3" con-name "$1" autoconnect no 802-11-wireless.ssid "$2" 802-11-wireless.mode ap 802-11-wireless-security.key-mgmt wpa-psk ipv4.method shared; '
+            + 'fi; '
+            + 'printf "set 802-11-wireless-security.psk %s\\nsave persistent\\nquit\\n" "$pw" | nmcli connection edit "$1" >/dev/null; '
+            + '[ -z "$4" ] || nmcli connection up "$1"',
+            "sh", hsCon, hsName, hsIface, up];
+    }
+
+    /** Creates or updates the hotspot profile, then brings it up. */
     function applyHotspot() {
         if (hsBusy || hsPw.length < 8)
             return;
         hsBusy = true;
-        hsApplyProc.command = ["sh", "-c",
-            'c="' + hsCon + '"; '
-            + 'if nmcli -t connection show "$c" >/dev/null 2>&1; then '
-            +   'nmcli connection modify "$c" 802-11-wireless.ssid "$1" 802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk "$2"; '
-            + 'else '
-            +   'nmcli connection add type wifi ifname "$3" con-name "$c" autoconnect no 802-11-wireless.ssid "$1" 802-11-wireless.mode ap 802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk "$2" ipv4.method shared; '
-            + 'fi; '
-            + 'nmcli connection up "$c"',
-            "sh", hsName, hsPw, hsIface];
+        hsApplyProc.command = hsCommand("up");
         hsApplyProc.running = true;
     }
 
@@ -352,14 +360,7 @@ PillSurface {
     function saveHotspot() {
         if (hsPw.length < 8)
             hsPw = generatePw();
-        hsSaveProc.command = ["sh", "-c",
-            'c="' + hsCon + '"; '
-            + 'if nmcli -t connection show "$c" >/dev/null 2>&1; then '
-            +   'nmcli connection modify "$c" 802-11-wireless.ssid "$1" 802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk "$2"; '
-            + 'else '
-            +   'nmcli connection add type wifi ifname "$3" con-name "$c" autoconnect no 802-11-wireless.ssid "$1" 802-11-wireless.mode ap 802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.psk "$2" ipv4.method shared; '
-            + 'fi',
-            "sh", hsName, hsPw, hsIface];
+        hsSaveProc.command = hsCommand("");
         hsSaveProc.running = true;
     }
 
@@ -374,6 +375,8 @@ PillSurface {
 
     Process {
         id: hsApplyProc
+        stdinEnabled: true
+        onStarted: write(root.hsPw + "\n")
         onExited: {
             root.hsBusy = false;
             root.refreshHotspot();
@@ -382,6 +385,8 @@ PillSurface {
 
     Process {
         id: hsSaveProc
+        stdinEnabled: true
+        onStarted: write(root.hsPw + "\n")
         onExited: root.refreshHotspot()
     }
 
@@ -404,7 +409,7 @@ PillSurface {
 
     Process {
         id: hsReadProc
-        command: ["nmcli", "-t", "-s", "-g", "802-11-wireless.ssid,802-11-wireless-security.psk", "connection", "show", root.hsCon]
+        command: ["nmcli", "-t", "-e", "no", "-s", "-g", "802-11-wireless.ssid,802-11-wireless-security.psk", "connection", "show", root.hsCon]
         stdout: StdioCollector {
             onStreamFinished: {
                 var lines = this.text.split("\n");
