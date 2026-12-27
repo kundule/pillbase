@@ -1790,6 +1790,75 @@ def wallpaper_engine(r):
 
 
 @check
+def wallpaper_size(r):
+    """Fill, Fit and Stretch for the wallpaper on screen: saved per wallpaper, there for videos, not for web pages."""
+    state, made = HOME + "/.local/state/", []
+
+    def showing(name, content):
+        path = "%s/walls/%s" % (HOME, name)
+        r.write(path, content)
+        r.write(state + "pillbase-wallpaper-map", "%s\t%s\n" % (r.MON, path))
+        made.append(path)
+        return path
+
+    def saved(path):
+        try:
+            return json.load(open(state + "pillbase/wallpaper-engine.json")).get("items", {}).get(path, {}).get("view")
+        except (OSError, ValueError):
+            return None
+
+    def scroll_to(text, turn):
+        end, before = time.monotonic() + 10, None
+        while True:
+            seen = r.find(text)
+            if seen and seen == before:
+                return
+            if not seen:
+                r.mouse.wheel(turn)
+            before = seen
+            need(time.monotonic() < end, "never scrolled to %r" % text)
+            time.sleep(0.1)
+    for name in ("linux-wallpaperengine", "mpvpaper"):
+        r.write(RUN + "/bin/" + name, "#!/bin/sh\n")
+        os.chmod(RUN + "/bin/" + name, 0o755)
+    r.write(state + "pillbase/pkg-update.json", json.dumps({"key": "engine", "phase": "building"}))
+    scene = showing("scene/project.json", json.dumps({"type": "scene", "title": "A scene", "file": "scene.json"}))
+    r.ipc("pill", "page", r.MON, "settings")
+    r.until(lambda: r.state()["page"], "Settings", 10)
+    r.ipc("test", "openPage", "wallpaper")
+    r.until(lambda: r.state()["page"] == "wallpaper", "the Wallpaper page")
+    time.sleep(0.5)
+    r.write(state + "pillbase/pkg-update.json", json.dumps({"key": "engine", "phase": "done"}))
+    r.click_on("^Live$")
+    r.until(lambda: r.find("^Performance$"), "the scene settings")
+    row = "^Size on screen$"
+    x, y = r.point(r.find("^Performance$")[0])
+    r.move(x, y)
+
+    scroll_to("^Stretch$", 1)
+    need(r.find("^Covers the screen"), "Fill is not what it starts with")
+    r.click_on("^Fit$")
+    r.until(lambda: saved(scene) == {"fit": "fit"}, "Fit to be saved")
+    r.until(lambda: r.find("^All of it, with black bars"), "the page to say so")
+    time.sleep(0.25)
+    r.picture("wallpaper-size")
+    r.click_on("^Stretch$")
+    r.until(lambda: saved(scene) == {"fit": "stretch"}, "Stretch to be saved")
+    r.click_on("^Fill$")
+    r.until(lambda: saved(scene) is None, "Fill to leave nothing behind")
+
+    showing("web/project.json", json.dumps({"type": "web", "title": "A page", "file": "index.html"}))
+    r.until(lambda: r.find("^Zoom$") and not r.find(row), "the choice to go for a web page")
+    film = showing("film.mp4", "")
+    r.until(lambda: r.find(row), "the choice for a video")
+    r.click_on("^Fit$")
+    r.until(lambda: saved(film) == {"fit": "fit"}, "a video's choice to be saved")
+    for f in made + [RUN + "/bin/linux-wallpaperengine", RUN + "/bin/mpvpaper", state + "pillbase-wallpaper-map",
+                     state + "pillbase/wallpaper-engine.json", state + "pillbase/pkg-update.json"]:
+        os.remove(f)
+
+
+@check
 def second_screen(r):
     """A second screen gets its own pill, a panel opens only there, and unplugging it is harmless."""
     r.output(r.SECOND, "1280x720@60", "1920x0")

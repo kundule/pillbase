@@ -287,8 +287,8 @@ Singleton {
 
     /**
      * Framing of a scene on its monitor (engine --zoom/--offset-x/--offset-y/--flip-h), kept in items[path].view:
-     * zoom 100-400 (%), x/y -100..100 (pan inside the zoomed-in area, y up), flip (mirror). A key at its neutral
-     * value is dropped. A preset's own zoom/mirror (alignmentz, alignmentfliph) is the fallback the page passes in.
+     * zoom 100-400 (%), x/y -100..100 (pan inside the zoomed-in area, y up), flip (mirror), and for videos too:
+     * fit ("fit" or "stretch", else it fills the screen). A key at its neutral value is dropped. A preset's own zoom/mirror (alignmentz, alignmentfliph) is the fallback the page passes in.
      */
     function viewValue(path, key, fallback) {
         const v = item(path).view || {};

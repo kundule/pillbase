@@ -828,6 +828,8 @@ AppPage {
              */
             property var presetValues: ({})
             property string optionsPath: ""
+            /** A web page lays itself out for the screen, so there is nothing to fit. */
+            property bool web: false
 
             function readOptions(json, preset) {
                 const props = ((json.general || {}).properties) || {};
@@ -873,6 +875,7 @@ AppPage {
                         }
                         wall.presetValues = ({});
                         wall.optionsPath = "";
+                        wall.web = /^web$/i.test(json.type || "");
                         wall.options = wall.readOptions(json, null);
                     } catch (e) {
                         wall.options = [];
@@ -886,7 +889,9 @@ AppPage {
                 printErrors: false
                 onLoaded: {
                     try {
-                        wall.options = wall.readOptions(JSON.parse(text()), wall.presetValues);
+                        const json = JSON.parse(text());
+                        wall.web = /^web$/i.test(json.type || "");
+                        wall.options = wall.readOptions(json, wall.presetValues);
                     } catch (e) {
                         wall.options = [];
                     }
@@ -960,6 +965,21 @@ AppPage {
             readonly property bool presetFlip: wall.presetValues.alignmentfliph === true
             readonly property real zoom: WallEngine.viewValue(wall.path, "zoom", wall.presetZoom)
 
+            readonly property string fit: WallEngine.viewValue(wall.path, "fit", "fill")
+
+            AppRow {
+                visible: !wall.web
+                label: "Size on screen"
+                sub: wall.fit === "fit" ? "All of it, with black bars if its shape is not the screen's"
+                    : wall.fit === "stretch" ? "All of it, pulled into the screen's shape"
+                    : "Covers the screen; edges are cut off if its shape is not the screen's"
+                AppSeg {
+                    small: true
+                    options: [{ label: "Fill", value: "fill" }, { label: "Fit", value: "fit" }, { label: "Stretch", value: "stretch" }]
+                    value: wall.fit
+                    onPicked: (v) => WallEngine.setView(wall.path, "fit", v, "fill")
+                }
+            }
             AppRow {
                 visible: wall.scene
                 label: "Zoom"
@@ -1004,7 +1024,7 @@ AppPage {
                 }
             }
             AppRow {
-                visible: wall.scene && WallEngine.hasView(wall.path)
+                visible: WallEngine.hasView(wall.path)
                 label: "Framing"
                 sub: "Back to how this wallpaper is framed by default"
                 AppButton {

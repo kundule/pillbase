@@ -216,6 +216,12 @@ we_volume() {
           else -1 end' "$WECONF" 2>/dev/null || echo -1
 }
 
+# How a wallpaper of another shape than the screen is shown: fill (covers it, edges cut off), fit (all of it, black
+# bars) or stretch. From the Live tab (items[].view.fit).
+we_fit() {
+    jq -r --arg k "$1" '.items[$k].view.fit | if . == "fit" or . == "stretch" then . else "fill" end' "$WECONF" 2>/dev/null | grep . || echo fill
+}
+
 LWE_PAUSE_FILE="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-paused"
 
 # Whether the installed engine takes --pause-file (checked once per run).
@@ -286,7 +292,7 @@ lwe_args() {
 # video. A file showing on several outputs gets its sound on the first one only.
 sync_videos() {
     local desired="" actual="" o pic outs n_out n_vid opts vol heard=$'\n'
-    local base="loop-file=inf hwdec=auto panscan=1.0"
+    local base
     outs=$(outputs)
     for o in $outs; do
         pic=$(map_get "$o")
@@ -300,6 +306,12 @@ sync_videos() {
     fi
     desired=$(printf '%s' "$desired" | sort | while IFS=$'\t' read -r o pic; do
         [ -n "$o" ] || continue
+        base="loop-file=inf hwdec=auto"
+        case "$(we_fit "$pic")" in
+            fit) base+=" panscan=0" ;;
+            stretch) base+=" keepaspect=no" ;;
+            *) base+=" panscan=1.0" ;;
+        esac
         vol=$(we_volume "$pic")
         if [ "$vol" -ge 0 ] 2>/dev/null && [[ "$heard" != *$'\n'"$pic"$'\n'* ]]; then
             opts="$base volume=$vol audio-client-name=pillbase-wallpaper"
@@ -372,7 +384,7 @@ sync_scenes() {
         mapfile -d '' -t args < <(lwe_args "$pic")
         flags=$(printf '%q ' "${args[@]}")
         flags_for[$flags]="$flags"
-        outs_for[$flags]+="$o"$'\t'"$(scene_dir "$pic")"$'\n'
+        outs_for[$flags]+="$o"$'\t'"$(we_fit "$pic")"$'\t'"$(scene_dir "$pic")"$'\n'
     done
     if [ "${#flags_for[@]}" -eq 0 ]; then
         { lwe_running || [ -s "$SCENES" ]; } && lwe_stop
@@ -384,9 +396,11 @@ sync_scenes() {
     for flags in "${!flags_for[@]}"; do
         eval "args=($flags)"
         key=""
-        while IFS=$'\t' read -r o line; do
+        while IFS=$'\t' read -r o fit line; do
             [ -n "$o" ] || continue
-            args+=(--screen-root "$o" --bg "$line" --scaling fill)
+            args+=(--screen-root "$o" --bg "$line" --scaling "$fit")
+            # black bars, instead of the picture's last row of pixels drawn out to the edge
+            [ "$fit" != fit ] || args+=(--clamp border)
             key+="${key:++}$o"
         done <<< "${outs_for[$flags]}"
         want[$(printf '%q ' "${args[@]}")]="$key"
