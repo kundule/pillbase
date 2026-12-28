@@ -4,7 +4,8 @@ import QtQuick
 import "Singletons"
 
 /**
- * Rest-pill spectrum in the clock-glyph slot; heights chase cava with a short ease so they never strobe.
+ * Rest-pill spectrum in the clock-glyph slot; cava evens the heights out and sends 60 a second. Easing them here as
+ * well would redraw the pill at the screen's full rate, for as long as music plays.
  */
 Row {
     id: root
@@ -34,19 +35,17 @@ Row {
 
         Rectangle {
             required property int index
+            objectName: "musicBar"
 
             width: 1.8 * root.s
             radius: width / 2
             anchors.bottom: parent.bottom
-            height: Math.max(2 * root.s, (Cava.levels[index] || 0) * root.span * root.s)
+            /** Still while nobody sees them: moving them would redraw a hidden pill as well. */
+            height: Math.max(2 * root.s, (root.wantsCava && Cava.levels[index] || 0) * root.span * root.s)
 
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Theme.flameGlow }
                 GradientStop { position: 1.0; color: Theme.vermLit }
-            }
-
-            Behavior on height {
-                NumberAnimation { duration: Motion.fast; easing.type: Easing.OutQuad }
             }
         }
     }

@@ -3319,6 +3319,70 @@ def damaged_settings(r):
         r.restart_pill()
 
 
+# Stands in for cava: 60 lines a second, as asked for in its settings.
+CAVA = """#!%s
+import math, sys, time
+n = int([l for l in sys.stdin if l.startswith("bars")][0].split("=")[1])
+k = 0
+while True:
+    print(";".join(str(int(500 + 450 * math.sin(k / 6 + i))) for i in range(n)) + ";", flush=True)
+    k += 1
+    time.sleep(1 / 60)
+"""
+
+
+@check
+def music_bars(r):
+    """The bars move with the music on the screen that shows the pill, and cost little on a fast screen or where it is hidden."""
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    mine = len(r.procs)
+    r.write(RUN + "/bin/cava", CAVA % sys.executable)
+    os.chmod(RUN + "/bin/cava", 0o755)
+    modules = ["clock", "div", "musicbars"]
+
+    def cost(seconds=5):
+        """Percent of one processor core that the pill takes."""
+        pid = [p for p in r.procs if p.args[:3] == ["qs", "-c", "pill"]][0].pid
+        used = lambda: sum(int(n) for n in open("/proc/%d/stat" % pid).read().rpartition(")")[2].split()[11:13])
+        a = used()
+        time.sleep(seconds)
+        return (used() - a) / seconds * 100 / os.sysconf("SC_CLK_TCK")
+
+    try:
+        r.restart_pill()
+        r.output(r.SECOND, "1920x1080@240", "1920x0")
+        r.until(lambda: r.SECOND in r.state()["pills"], "a second pill")
+        r.ipc("test", "setFlag", "idleModules", json.dumps(modules))
+        r.ipc("test", "setFlag", "pillHideDelay", "1")
+        time.sleep(1.5)
+        quiet = cost(3)
+        script(r, PLAYER, "", stdin=subprocess.PIPE)
+        bars = r.until(lambda: [b for b in r.find(name="musicBar") if b["mon"] == r.SECOND], "the bars")
+        r.until(lambda: [b["h"] for b in r.find(name="musicBar") if b["mon"] == r.SECOND] != [b["h"] for b in bars], "the bars to move")
+        r.move(960, 900)
+        time.sleep(4)  # the song's own flash
+        r.picture("music-bars", r.SECOND)
+        both = cost()
+        r.ipc("test", "setFlag", "pillHideSkip", json.dumps([r.MON]))
+        r.ipc("test", "setFlag", "pillAutoHide", "true")
+        r.until(lambda: r.pill(r.SECOND)["hidden"] and not r.pill()["hidden"], "the pill to hide on the fast screen only")
+        time.sleep(1)
+        one = cost()
+        print("     processor use: quiet %.1f %%, bars on 60 and 240 Hz %.1f %%, hidden on 240 Hz %.1f %%" % (quiet, both, one), flush=True)
+        need(not r.complaints(), "the pill complained")
+    finally:
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+        r.ipc("test", "setFlag", "pillHideSkip", "[]")
+        os.remove(RUN + "/bin/cava")
+        for p in r.procs[mine:]:
+            if p.args[:1] != ["qs"]:
+                p.kill()
+        r.run("hyprctl", "output", "remove", r.SECOND)
+
+
 def inside(names):
     sys.stderr = sys.stdout  # the other one goes to a log
     unknown = set(names) - {c.__name__ for c in CHECKS}
