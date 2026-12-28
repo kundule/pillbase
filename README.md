@@ -154,7 +154,7 @@ long builds start.
 | Key | Action |
 |---|---|
 | `Super` + `Return` | terminal |
-| `Super` + `Space` | app launcher: `Tab` lists an app's own actions, such as a new private window |
+| `Super` + `Space` | app launcher: `Tab` lists an app's own actions, such as a new private window. `/` or `Ctrl` + `F` searches files instead: `Enter` opens, `Ctrl` + `Enter` shows it in the file manager, `Ctrl` + `C` copies the path |
 | `Super` + `Q` / `Super` + `Shift` + `Q` | close / kill window |
 | `Super` + `V` | clipboard history: `Tab` shows a preview, `Ctrl` + `P` pins an entry, `Ctrl` + `X` deletes it, and the mouse drags it into an app |
 | drag a file onto the pill | install it, set it as wallpaper, or send it to one of your other machines over Tailscale |
