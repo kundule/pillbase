@@ -46,7 +46,7 @@ Singleton {
         var order = [];
         for (var i = 0; i < tracked.length; i++) {
             var n = tracked[i];
-            var app = (n.appName && n.appName.length) ? n.appName : "System";
+            var app = root.appOf(n);
             if (map[app] === undefined) { map[app] = []; order.push(app); }
             map[app].push({ live: true, n: n, t: arrivalMs[n.id] || 0 });
         }
@@ -86,8 +86,16 @@ Singleton {
         return gs;
     }
 
+    /**
+     * The sender's name on one line, without characters that don't show. Anyone can call themselves anything, so one that wants
+     * something typed in can't pass for the pill, which never asks that way.
+     */
     function appOf(n) {
-        return (n && n.appName && n.appName.length) ? n.appName : "System";
+        const name = String(n && n.appName || "").replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "")
+            .replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim().slice(0, 200).trim();
+        if (n && n.hasInlineReply === true && (name.length === 0 || /pillbase|^system$/i.test(name)))
+            return "Unknown app";
+        return name || "System";
     }
 
     function isMuted(app) {
@@ -198,7 +206,7 @@ Singleton {
 
     function dismissApp(app) {
         var doomed = tracked.filter(function(n) {
-            return ((n.appName && n.appName.length) ? n.appName : "System") === app;
+            return root.appOf(n) === app;
         });
         var d = Object.assign({}, userDismissed);
         for (var i = 0; i < doomed.length; i++) d[doomed[i].id] = true;
@@ -287,7 +295,7 @@ Singleton {
         n.closed.connect(function(reason) {
             if (!root.userDismissed[n.id])
                 root.history = [{
-                    app: (n.appName && n.appName.length) ? n.appName : "System",
+                    app: root.appOf(n),
                     summary: root.plain(n.summary),
                     body: root.plain(n.body),
                     appIcon: n.appIcon,
@@ -395,7 +403,7 @@ Singleton {
                 root.popups = root.replying ? [root.replying].concat(others.slice(-2)) : others.slice(-3);
                 root.flash = {
                     id: n.id,
-                    app: (n.appName && n.appName.length) ? n.appName : "System",
+                    app: root.appOf(n),
                     summary: root.plain(n.summary || n.body)
                 };
                 flashTimer.restart();

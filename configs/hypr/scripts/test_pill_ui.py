@@ -2790,6 +2790,9 @@ esac
 
         files = carry(H + "caf%E9.png", H + "broken.png", H + "short.ttf", H + "silent.zip", H + "good.appimage")
         r.drop()
+        r.until(lambda: "Install and run?" in r.texts(), "the question about the app")
+        r.settled()
+        r.click_on("^Install$")
         r.until(lambda: "Installed, some failed" in r.texts(), "all the files to be tried")
         need(open(log).read().split() == ["broken.png", "short.ttf", "silent.zip", "good.appimage"], "tried only %s" % open(log).read().split())
         done(files)
@@ -2976,6 +2979,143 @@ def picture_data(r):
     finally:
         for p in r.procs[mine:]:
             p.kill()
+
+
+@check
+def appimage_asks(r):
+    """An AppImage runs only after a yes; a no and no other kind of file asks or starts anything."""
+    installer, log = HOME + "/.config/hypr/scripts/app-install.sh", RUN + "/asked-installs"
+    real = open(installer).read()
+    r.write(installer, """echo "${2##*/}" >> %s
+printf 'wallpaper\\tFine\\tset\\n'
+""" % log)
+    ran = lambda: open(log).read().split() if os.path.exists(log) else []
+    mine = len(r.procs)
+
+    def drop(*names):
+        files = gtk_window(r, "files", *("file://" + HOME + "/" + n for n in names))
+        if not files:
+            return False
+        time.sleep(0.4)
+        p = r.pill()
+        top = (960, p["y"] + p["h"] / 2)
+        r.pull((960, 700), (960, 300), top)
+        for i in range(4):
+            r.move(956 + i * 2, top[1])
+            time.sleep(0.1)
+        r.until(lambda: r.pill()["mode"] == "dragOver", "the pill to take notice")
+        r.drop()
+        files.kill()
+        files.wait()
+        return True
+
+    try:
+        if not drop("photo.png", "Krita-5.AppImage"):
+            return "no GTK 3 for Python"
+        r.until(lambda: "Install and run?" in r.texts() and "Krita-5" in r.texts(), "the question")
+        r.settled()
+        r.picture("appimage-asks")
+        r.move(960, 900)
+        time.sleep(1)
+        need(not ran(), "it ran before the answer: %s" % ran())
+        r.click_on("^Cancel$")
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        need(not ran(), "it ran after a no: %s" % ran())
+        drop("Krita-5.AppImage")
+        r.until(lambda: "Install and run?" in r.texts(), "the question again")
+        r.settled()
+        r.click_on("^Install$")
+        r.until(lambda: ran() == ["Krita-5.AppImage"], "the install after a yes")
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        drop("photo.png")
+        r.until(lambda: ran()[1:] == ["photo.png"], "a picture without a question")
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+    finally:
+        r.mouse.button(False)
+        r.write(installer, real)
+        for p in r.procs[mine:]:
+            p.kill()
+
+
+# A sender that dresses up as the pill and wants a password.
+POSER = """
+import sys
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+V = GLib.Variant
+bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+    V("(susssasa{sv}i)", (sys.argv[1], 0, "", "Authentication required", "Your session has expired", ["inline-reply", "Unlock"],
+    {"x-kde-reply-placeholder-text": V("s", "Password for you")}, 0)), None, 0, 5000, None)
+GLib.MainLoop().run()
+"""
+
+
+@check
+def false_sender(r):
+    """A sender can't pass for the pill to get something typed in, word the field itself, or fill the screen with its name."""
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    r.move(960, 60)
+    for name, shown in (("Pill\u200bbase", "Unknown app"), ("", "Unknown app"), ("Long\n" * 80, " ".join(["Long"] * 80)[:200].strip())):
+        p = script(r, POSER, name)
+        try:
+            r.until(lambda: r.pill()["mode"] == "toast" and "Authentication required" in r.texts(), "the message")
+            r.settled()
+            need(shown in r.texts(), "the sender is called %s" % r.texts())
+            need(r.pill()["h"] < 200, "the card is %d high" % r.pill()["h"])
+            r.click_on("^Reply$")
+            r.until(lambda: "Send" in r.texts() and r.pill()["keyboard"], "the field")
+            r.settled()
+            need(not any("Password" in t for t in r.texts()), "the sender worded the field: %s" % r.texts())
+            r.picture("false-sender")
+            r.key("Escape")
+        finally:
+            p.kill()
+            p.wait()
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the toast to leave", 12)
+        r.move(960, 60)
+
+
+@check
+def damaged_settings(r):
+    """Settings and calendar that can't be read are kept beside the file and reported, not lost to the next change."""
+    state = HOME + "/.local/state/pillbase/"
+    before = {n: open(state + n).read() for n in ("flags.json", "events.json") if os.path.exists(state + n)}
+    cut = {"flags.json": '{"weatherCity": "Lisbon", "dnd": fal', "events.json": '[{"id": 1, "date": "2026-12-28", "text": "Tea'}
+    try:
+        for n, text in cut.items():
+            r.write(state + n, text)
+        r.restart_pill()
+        r.ipc("test", "setFlag", "clockSeconds", "true")
+        r.ipc("pill", "page", r.MON, "calendar")
+        r.until(lambda: '"clockSeconds"' in open(state + "flags.json").read(), "the change to be written")
+        for n, text in cut.items():
+            r.until(lambda: os.path.exists(state + n + ".broken"), n + ".broken")
+            need(open(state + n + ".broken").read() == text, "%s.broken is not the old file" % n)
+        r.ipc("pill", "hide")
+        r.until(lambda: "Your settings could not be read" in r.texts() or "Your calendar could not be read" in r.texts(), "a word about it", 12)
+        r.settled()
+        r.picture("damaged-settings")
+        for n in cut:
+            os.remove(state + n + ".broken")
+        r.restart_pill()
+        time.sleep(1)
+        need(not os.path.exists(state + "flags.json.broken"), "good settings were taken for damaged ones")
+        bad = [l for l in r.complaints() if "Failed to deserialize json" not in l]  # said once, of the damaged file
+        need(not bad, "logged: %s" % bad[:3])
+    finally:
+        for n in cut:
+            if n in before:
+                r.write(state + n, before[n])
+            elif os.path.exists(state + n):
+                os.remove(state + n)
+        r.restart_pill()
 
 
 def inside(names):

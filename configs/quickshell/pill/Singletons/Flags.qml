@@ -120,6 +120,15 @@ Singleton {
     property alias wsGenresOnly: adapter.wsGenresOnly
     property alias wsGenresHide: adapter.wsGenresHide
 
+    function readable(text) {
+        try {
+            const o = JSON.parse(text);
+            return o !== null && typeof o === "object" && !Array.isArray(o);
+        } catch (e) {
+            return false;
+        }
+    }
+
     /** One write per event-loop turn, however many flags changed in it. */
     function flush() {
         file.writeAdapter();
@@ -135,7 +144,11 @@ Singleton {
         printErrors: false
 
         /** Read the file before any binding sees the defaults: a stroke width that changes before an icon's first frame never draws on Qt 6.12. */
-        Component.onCompleted: text()
+        Component.onCompleted: {
+            const t = text();
+            if (loaded && !root.readable(t))
+                Damaged.keep(file, "Your settings");
+        }
 
         onFileChanged: reload()
         onAdapterUpdated: Qt.callLater(root.flush)

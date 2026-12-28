@@ -14,6 +14,7 @@ singleton Sysmon Sysmon.qml
 singleton Dyn Dyn.qml
 singleton Weather Weather.qml
 singleton Events Events.qml
+singleton Damaged Damaged.qml
 singleton WindowIcons WindowIcons.qml
 singleton Workspacerules Workspacerules.qml
 singleton Cava Cava.qml

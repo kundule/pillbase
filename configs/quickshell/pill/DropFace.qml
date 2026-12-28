@@ -37,13 +37,13 @@ Item {
     property string installName: "Install"
     property int zoneAt: -1
     /** Past the point where the drag decides: these end by themselves. */
-    readonly property bool busy: ["installing", "done", "sending", "sent"].indexOf(stage) !== -1
+    readonly property bool busy: ["asking", "installing", "done", "sending", "sent"].indexOf(stage) !== -1
     readonly property bool choosing: stage === "hover" && (zones.length > 1 || (zones.length === 1 && !installable))
     readonly property int perRow: Math.min(4, Math.max(1, zones.length))
     readonly property int rows: Math.ceil(zones.length / perRow)
 
     readonly property real wantW: choosing ? Math.max(300, 22 + perRow * 104 - 8) : 300
-    readonly property real wantH: choosing ? 48 + rows * 82 - 8 : 126
+    readonly property real wantH: choosing ? 48 + rows * 82 - 8 : stage === "asking" ? 168 : 126
 
     /** The nearest tile takes the drop, but none does above them: that is where a file comes in, and nothing should be sent by a slip. */
     function pickZone(x, y) {
@@ -146,6 +146,44 @@ Item {
 
     function dropLabel(urls) {
         return fileName(urls.length ? urls[0] : "").replace(dropExt, "");
+    }
+
+    /** Reading an AppImage's name and icon runs it, and a drop alone doesn't say that. The other kinds are only unpacked, or ask for the password. */
+    function ask(files) {
+        queue = files;
+        const apps = files.filter(p => /\.appimage$/i.test(p));
+        if (apps.length === 0) {
+            install();
+            return;
+        }
+        name = apps.length === 1 ? apps[0].substring(apps[0].lastIndexOf("/") + 1).replace(dropExt, "") : apps.length + " apps";
+        stage = "asking";
+        askTimer.restart();
+    }
+
+    function install() {
+        askTimer.stop();
+        stage = "installing";
+        installedAny = false;
+        installedApp = false;
+        kind = "app";
+        action = "new";
+        seconds = 0;
+        runNext();
+    }
+
+    function decline() {
+        askTimer.stop();
+        queue = [];
+        active = false;
+        stage = "";
+    }
+
+    /** No answer is a no. */
+    Timer {
+        id: askTimer
+        interval: 30000
+        onTriggered: root.decline()
     }
 
     function runNext() {
@@ -293,15 +331,8 @@ Item {
                 badTimer.restart();
                 return;
             }
-            root.stage = "installing";
-            root.installedAny = false;
-            root.installedApp = false;
             root.failed = files.length < urls.filter(u => root.dropExt.test(String(u))).length;
-            root.kind = "app";
-            root.action = "new";
-            root.seconds = 0;
-            root.queue = files;
-            root.runNext();
+            root.ask(files);
         }
     }
 
@@ -389,6 +420,7 @@ Item {
                     : root.stage === "sent" ? "Sent to " + root.sendTo
                     : root.stage === "unsent" ? "Not sent to " + root.sendTo
                     : root.stage === "fail" ? "Install failed"
+                    : root.stage === "asking" ? "Install and run?"
                     : root.stage === "installing" ? "Installing"
                         + (root.pct.length > 0 ? " " + root.pct : "")
                         + (root.seconds >= 3 ? "  " + Math.floor(root.seconds / 60) + ":" + String(root.seconds % 60).padStart(2, "0") : "")
@@ -415,6 +447,36 @@ Item {
                 font.pixelSize: 11 * root.s
                 elide: Text.ElideMiddle
                 maximumLineCount: 1
+            }
+
+            Text {
+                visible: root.stage === "asking"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: "It can reach all your files"
+                color: Theme.textFaint
+                font.family: Theme.font
+                font.pixelSize: 11 * root.s
+                elide: Text.ElideRight
+            }
+
+            Row {
+                visible: root.stage === "asking"
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 8 * root.s
+
+                Button {
+                    s: root.s
+                    kind: "ghost"
+                    text: "Cancel"
+                    onClicked: root.decline()
+                }
+                Button {
+                    s: root.s
+                    kind: "primary"
+                    text: "Install"
+                    onClicked: root.install()
+                }
             }
         }
 

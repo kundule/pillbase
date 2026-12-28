@@ -34,9 +34,12 @@ Singleton {
                 var parsed = JSON.parse(t);
                 if (Array.isArray(parsed))
                     arr = parsed;
+                else
+                    Damaged.keep(file, "Your calendar");
             }
         } catch (e) {
             arr = [];
+            Damaged.keep(file, "Your calendar");
         }
         var maxId = 0;
         var healed = false;

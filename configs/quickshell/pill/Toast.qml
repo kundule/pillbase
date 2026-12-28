@@ -253,11 +253,12 @@ Item {
 
         Text {
             width: parent.width
-            text: (root.n.appName && root.n.appName.length) ? root.n.appName : "System"
+            text: Notifs.appOf(root.notif)
             color: Theme.textFaint
             font.family: Theme.font
             font.pixelSize: Theme.fs.meta * root.s
             font.weight: Font.DemiBold
+            maximumLineCount: 1
             elide: Text.ElideRight
             textFormat: Text.PlainText
         }

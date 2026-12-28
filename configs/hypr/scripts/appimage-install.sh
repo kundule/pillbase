@@ -6,7 +6,8 @@
 # in a small registry so the entry can be renamed or removed later.
 #
 # The metadata pass runs the dropped file with `--appimage-extract`, so an
-# AppImage is trusted to the same degree as double-clicking it would be.
+# AppImage is trusted to the same degree as double-clicking it would be: the
+# pill asks first (DropFace.qml), and so must anything else that calls this.
 #
 # Usage:
 #   appimage-install.sh install <path-to.AppImage>   -> prints "<slug>\t<name>\t<new|updated|reinstalled>"

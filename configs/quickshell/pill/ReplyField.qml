@@ -13,7 +13,8 @@ SearchField {
     fontSize: Theme.fs.body
     showCursor: true
     restOpacity: 0.7
-    placeholder: notif ? (notif.hints["x-kde-reply-placeholder-text"] || notif.inlineReplyPlaceholder || "Reply") : ""
+    /** Not the sender's own wording, which could ask for a password. */
+    placeholder: notif ? "Reply to " + Notifs.appOf(notif) : ""
 
     onTextChanged: if (notif) Notifs.drafts[notif.id] = text
     onAccepted: Notifs.sendReply(notif, text)
