@@ -229,7 +229,7 @@
     { "id": "libpulse", "group": "core", "required": false, "desc": "pactl, which the live wallpaper auto-mute uses", "aur": false,
       "names": { "arch": "libpulse", "debian": "pulseaudio-utils", "fedora": "pulseaudio-utils", "suse": "pulseaudio-utils", "gentoo": "media-libs/libpulse" },
       "fallback": null },
-    { "id": "fd", "group": "core", "required": false, "desc": "Finds files for Ask AI", "aur": false,
+    { "id": "fd", "group": "core", "required": false, "desc": "Finds files for the launcher and Ask AI", "aur": false,
       "names": { "arch": "fd", "debian": "fd-find", "fedora": "fd-find", "suse": "fd", "gentoo": "sys-apps/fd" }, "fallback": null },
     { "id": "ripgrep", "group": "core", "required": false, "desc": "Searches inside files for Ask AI", "aur": false,
       "names": { "arch": "ripgrep", "debian": "ripgrep", "fedora": "ripgrep", "suse": "ripgrep", "gentoo": "sys-apps/ripgrep" }, "fallback": null },

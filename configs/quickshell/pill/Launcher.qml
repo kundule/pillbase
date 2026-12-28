@@ -9,7 +9,8 @@ import "lib/calc.js" as Calc
 
 /**
  * Launcher: fuzzy app search ranked by launch frequency (usage file shared with the standalone launcher). Tab lists what else
- * the selected app offers ("New private window"); a search finds those by name too, below the apps.
+ * the selected app offers ("New private window"); a search finds those by name too, below the apps. A leading slash or Ctrl+F
+ * switches to the Files tab (LauncherFiles.qml), Ctrl+F or Backspace in the empty field back.
  */
 PillSurface {
     id: root
@@ -23,9 +24,18 @@ PillSurface {
     property int selectedIndex: 0
     property var usage: ({})
 
+    /** Whether the Files tab is up instead of the apps. */
+    property bool files: false
+    function showFiles(on) {
+        openId = "";
+        selectedIndex = 0;
+        files = on;
+        focusField();
+    }
+
     /** A query that is a real calculation (not a lone number or "python3") shows a result row; lib/calc.js never evals. */
     readonly property var calc: Calc.evaluate(query)
-    readonly property bool calcActive: calc.ok
+    readonly property bool calcActive: calc.ok && !files
     property bool calcCopied: false
     onQueryChanged: calcCopied = false
 
@@ -102,7 +112,7 @@ PillSurface {
     onOpenRowsChanged: if (openId.length && openRows.length === 0) Qt.callLater(() => { if (root.openRows.length === 0) root.openId = ""; })
 
     /** Rows of the list: { app, action }, where action is null for the app itself. */
-    readonly property var results: openRows.length ? openRows
+    readonly property var results: files ? [] : openRows.length ? openRows
         : Fuzzy.rank(allEntries, query, usage).map(e => ({ app: e, action: null })).concat(Fuzzy.rankActions(allEntries, query, usage))
 
     function openActions(index) {
@@ -115,8 +125,12 @@ PillSurface {
         return true;
     }
 
+    function moreOf() { return files ? fileTab.openActions(fileTab.selectedIndex) : openActions(selectedIndex); }
+
     /** Back to the search, on the app the actions belong to. */
     function back() {
+        if (files)
+            return fileTab.back();
         if (!openId.length)
             return false;
         const id = openId;
@@ -182,6 +196,7 @@ PillSurface {
         if (active) {
             query = "";
             search.text = "";
+            files = false;
             openId = "";
             selectedIndex = 0;
             Qt.callLater(root.focusField);
@@ -218,28 +233,76 @@ PillSurface {
         anchors.right: parent.right
         s: root.s
         kanji: "探"
-        placeholder: "Search apps"
-        counterText: root.openRows.length ? root.openRows.length + (root.openRows.length === 1 ? " action" : " actions") : root.results.length + " / " + root.totalCount
+        placeholder: root.files ? "Search files" : "Search apps"
+        counterText: root.files ? fileTab.counterText : root.openRows.length ? root.openRows.length + (root.openRows.length === 1 ? " action" : " actions") : root.results.length + " / " + root.totalCount
         onTextChanged: {
+            if (!root.files && text[0] === "/") {
+                root.showFiles(true);
+                text = text.substring(1);
+                return;
+            }
             root.openId = "";
             root.query = text;
             root.selectedIndex = 0;
         }
-        onMoved: (d) => root.move(d)
-        onAccepted: root.activate()
+        onMoved: (d) => root.files ? fileTab.move(d) : root.move(d)
+        onAccepted: root.files ? fileTab.activate() : root.activate()
         onDismissed: if (!root.back()) root.requestClose()
         onKeyPressed: (e) => {
+            const ctrl = e.modifiers === Qt.ControlModifier;
+            if (e.key === Qt.Key_F && ctrl) {
+                if (!e.isAutoRepeat)
+                    root.showFiles(!root.files);
+                e.accepted = true;
+                return;
+            }
+            if (root.files) {
+                if (e.key === Qt.Key_Backspace && input.length === 0 && !e.isAutoRepeat) {
+                    root.showFiles(false);
+                    e.accepted = true;
+                } else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ControlModifier)) {
+                    fileTab.run("show");
+                    e.accepted = true;
+                } else if (e.key === Qt.Key_C && ctrl && input.selectedText.length === 0) {
+                    fileTab.run("copy");
+                    e.accepted = true;
+                }
+                if (e.accepted)
+                    return;
+            }
             const atEnd = input.cursorPosition === input.length && input.selectedText.length === 0 && e.modifiers === Qt.NoModifier;
             if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) {
                 if (!root.back() && e.key === Qt.Key_Tab)
-                    root.openActions(root.selectedIndex);
+                    root.moreOf();
                 e.accepted = true;
             } else if (e.key === Qt.Key_Right && atEnd) {
-                e.accepted = root.openActions(root.selectedIndex);
+                e.accepted = root.moreOf();
             } else if (e.key === Qt.Key_Left && atEnd) {
                 e.accepted = root.back();
             }
         }
+
+        SettingsSeg {
+            anchors.verticalCenter: parent.verticalCenter
+            s: root.s
+            options: [{ label: "Apps", value: false }, { label: "Files", value: true }]
+            value: root.files
+            onPicked: (v) => root.showFiles(v)
+        }
+    }
+
+    LauncherFiles {
+        id: fileTab
+        anchors.top: divider.bottom
+        anchors.topMargin: 6 * root.s
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: root.files
+        s: root.s
+        on: root.active && root.files
+        query: root.files ? root.query : ""
+        onFinished: root.requestClose()
     }
 
     Rectangle {
@@ -323,7 +386,7 @@ PillSurface {
     EmptyState {
         anchors.horizontalCenter: parent.horizontalCenter
         y: list.y + Theme.sp.l * root.s
-        visible: root.results.length === 0 && !root.calcActive
+        visible: root.results.length === 0 && !root.calcActive && !root.files
         s: root.s
         glyph: "app-window"
         text: root.query.length ? "No matches" : "No apps found"
@@ -605,7 +668,7 @@ PillSurface {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.sp.xxs * root.s
         spacing: 5 * root.s
-        visible: root.openRows.length > 0 || (root.query.length === 0 && root.editIndex === -1)
+        visible: !root.files && (root.openRows.length > 0 || (root.query.length === 0 && root.editIndex === -1))
 
         GlyphIcon {
             anchors.verticalCenter: parent.verticalCenter

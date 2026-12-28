@@ -837,6 +837,207 @@ Exec=sh -c "pwd > %(run)s/wombat-private"
         r.key("Escape")
 
 
+# Stands in for the file manager: writes down which files it is asked to show.
+FILE_MANAGER = """
+import os, sys
+from gi.repository import Gio, GLib
+XML = '<node><interface name="org.freedesktop.FileManager1"><method name="ShowItems"><arg type="as" direction="in"/><arg type="s" direction="in"/></method></interface></node>'
+def call(bus, sender, path, iface, method, args, inv):
+    with open(sys.argv[1], "a") as f:
+        f.write("".join(uri + "\\n" for uri in args[0]))
+    inv.return_value(None)
+def acquired(bus, name):
+    bus.register_object("/org/freedesktop/FileManager1", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], call, None, None)
+Gio.bus_own_name(Gio.BusType.SESSION, "org.freedesktop.FileManager1", 0, acquired, lambda *a: print("ready", flush=True), lambda *a: os._exit(1))
+GLib.MainLoop().run()
+"""
+
+
+@check
+def launcher_files(r):
+    """The Files tab finds files by name, by key and by mouse; Enter opens, or shows what would run; paths are copied whole."""
+    from urllib.parse import quote
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        return "no python-gobject"
+    opened, asked, ran, apps = RUN + "/files-opened", RUN + "/files-shown", RUN + "/files-ran", HOME + "/.local/share/applications"
+    docs = os.fsencode(HOME) + b"/Documents/Taxes 2026"
+    mimes = HOME + "/.config/mimeapps.list"
+    plain = [b"quagga.txt", b"-rf quagga dash.txt", b"quagga 'single' \"double\" $(touch ran) `x`.txt", b"quagga 100%41 #1 ?a=b.txt", b"quagga\nline break.txt", b"quagga caf\xe9 bytes.txt",
+             b"quagga <b>bold<b> &amp;.txt", "quagga \u202etxt.exe\u202c.txt".encode()]
+    runs = {b"quoll.desktop": b"[Desktop Entry]\nType=Application\nName=Q\nExec=touch %s\n" % ran.encode(), b"quoll.sh": b"touch %s\n" % ran.encode(), b"quoll.AppImage": b"\x7fELF",
+            b"quoll.exe": b"MZ", b"quoll.bat": b"echo", b"quoll-script": b"#!/bin/sh\ntouch %s\n" % ran.encode(), b"quoll.txt": b"#!/bin/sh\n"}
+    os.makedirs(docs)
+    for name in plain:
+        open(docs + b"/" + name, "w").write("words\n")
+    for name, body in runs.items():
+        with open(docs + b"/" + name, "wb") as f:
+            f.write(body)
+        os.chmod(docs + b"/" + name, 0o755)
+    os.mkfifo(docs + b"/quagga-pipe.png")
+    for hidden in ("/.ssh/quagga_key", "/node_modules/quagga.js", "/.local/share/keyrings/quagga.keyring", "/quagga.kdbx"):
+        r.write(HOME + hidden, "x")
+    os.symlink("/nowhere", HOME + "/quagga-broken-link")
+    r.write(HOME + "/.local/share/recently-used.xbel", "<xbel>%s</xbel>" % "".join('<bookmark href="file://%s" modified="2026-0%d-01T00:00:00Z"/>' % (quote(p), i + 1)
+            for i, p in enumerate((docs + b"/quagga.txt", docs + b"/quagga caf\xe9 bytes.txt", HOME + "/gone.txt", HOME + "/.ssh/quagga_key"))))
+    r.write(RUN + "/bin/note-file", "#!%s\nimport os, sys\nopen(%r, 'ab').write(b'\\0'.join(map(os.fsencode, sys.argv[1:])) + b'\\0')\n" % (sys.executable, opened))
+    os.chmod(RUN + "/bin/note-file", 0o755)
+    r.write(apps + "/note-file.desktop", "[Desktop Entry]\nType=Application\nName=Note\nExec=note-file %f\nNoDisplay=true\n")
+    r.write(mimes, "[Default Applications]\ntext/plain=note-file.desktop\ninode/directory=note-file.desktop\n")
+    mine = len(r.procs)
+
+    def names():
+        # each result has its folder in the line below
+        return [t["text"] for t in r.find("(?i)quagga|quoll") if t["y"] > r.pill()["y"] + 50]
+
+    def files(text):
+        r.ipc("pill", "launcher", r.MON)
+        r.opened("launcher")
+        r.type("/" + text)
+        r.until(lambda: names() and r.find("^[0-9]+$"), "results for " + text)
+
+    def taken(path):
+        r.until(lambda: os.path.exists(path) and os.path.getsize(path), "something in " + path)
+        time.sleep(0.2)
+        got = open(path, "rb").read()
+        os.remove(path)
+        return got
+
+    try:
+        manager = script(r, FILE_MANAGER, asked, stdout=subprocess.PIPE)
+        need(manager.stdout.readline().strip() == "ready", "the stand-in file manager did not start")
+        r.ipc("pill", "launcher", r.MON)
+        r.opened("launcher")
+        r.settled()
+        r.picture("files-apps-tab")
+        need(not r.run("pgrep", "-f", "file-search.py"), "the search runs before the tab is open")
+        r.click_on("^Files$")
+        r.until(lambda: names() == ["quagga caf\ufffd bytes.txt", "quagga.txt"], "the recent files, newest first: %s" % names())
+        r.settled()
+        r.picture("files-recent")
+        need(r.pill()["keyboard"], "the click took the keyboard away")
+        r.type("quagga")
+        r.until(lambda: r.find("^9$"), "nine files")
+        r.until(lambda: names()[:1] == ["quagga.txt"], "the plain name on top: %s" % names())
+        r.settled()
+        r.move(960, 900)
+        r.picture("files-search")
+        for _ in range(8):
+            r.key("Down")
+        time.sleep(0.3)
+        r.picture("files-odd-names")
+        need(not any(re.search("key|kdbx|quagga.js|pipe", n) for n in names()), "it lists what it should not: %s" % names())
+        r.key("f", "ctrl")
+        r.until(lambda: "No matches" in r.texts(), "the apps for the same words")
+        r.key("f", "ctrl")
+        r.until(lambda: names()[:1] == ["quagga.txt"], "the files again")
+        r.key("Tab")
+        r.until(lambda: "Copy path" in r.texts(), "the actions")
+        r.settled()
+        r.picture("files-actions")
+        r.key("Tab")
+        r.until(lambda: "Copy path" not in r.texts(), "Tab to go back")
+        r.key("Right")
+        r.until(lambda: "Copy path" in r.texts(), "Right to list the actions")
+        r.key("Escape")
+        r.until(lambda: "Copy path" not in r.texts() and r.pill()["mode"] == "launcher", "Escape to go back")
+        for _ in "quagga":
+            r.key("BackSpace")
+        r.until(lambda: "Recent" in r.texts(), "the recent files again")
+        r.key("BackSpace")
+        r.until(lambda: not r.find("^Recent$"), "Backspace in the empty field to go to the apps")
+        r.type("12*3")
+        r.until(lambda: "= 36" in r.texts(), "the calculator")
+        r.key("f", "ctrl")
+        r.until(lambda: "= 36" not in r.texts(), "no calculator among files")
+        r.key("Escape")
+        r.until(lambda: r.pill()["mode"] == "rest", "Escape to close it")
+        r.until(lambda: not r.run("pgrep", "-f", "file-search.py"), "the search to end with the tab")
+
+        words = ("quagga.txt", "dash quagga", "single", "100%41", "break", "caf", "bold", "txt.exe")
+        for i, name in enumerate(plain):
+            files(words[i])
+            r.key("Return")
+            got = taken(opened)
+            need(got == docs + b"/" + name + b"\0", "Enter opened %r instead of %r" % (got, name))
+            r.until(lambda: r.pill()["mode"] == "rest", "the launcher to close")
+            files(words[i])
+            r.key("Return", "ctrl")
+            got = taken(asked)
+            need(got == b"file://" + quote(docs + b"/" + name).encode() + b"\n", "Ctrl+Enter showed %r" % got)
+        files("bytes")
+        r.key("c", "ctrl")
+        r.until(lambda: "Copied" in r.texts(), "the copy")
+        r.picture("files-copied")
+        r.until(lambda: subprocess.run(["wl-paste", "-n"], capture_output=True, timeout=5).stdout == docs + b"/" + plain[5], "the path in the clipboard, byte for byte")
+        r.key("Escape")
+        for name in runs:
+            files(name.decode())
+            r.key("Return")
+            got = taken(asked)
+            need(got == b"file://" + quote(docs + b"/" + name).encode() + b"\n", "%r: the file manager got %r" % (name, got))
+            r.until(lambda: r.pill()["mode"] == "rest", "the launcher to close")
+        need(not os.path.exists(opened) and not os.path.exists(ran), "a program was opened or run")
+        r.ipc("pill", "launcher", r.MON)
+        r.opened("launcher")
+        r.type("/taxes 2026")
+        r.until(lambda: "Taxes 2026" in r.texts(), "the folder")
+        r.key("Return")
+        need(taken(opened) == docs + b"\0", "the folder did not open")
+
+        # Enter right behind the typing acts on what was typed, not on what an earlier letter found
+        r.ipc("pill", "launcher", r.MON)
+        r.opened("launcher")
+        r.type("/quoll.sh")
+        r.key("Return")
+        need(taken(asked).endswith(b"/quoll.sh\n"), "a quick Enter took another file")
+        bad = r.complaints()
+        need(not bad, "the pill logged: %s" % bad[:3])
+    finally:
+        for p in r.procs[mine:]:
+            p.kill()
+        for f in (mimes, apps + "/note-file.desktop", HOME + "/.local/share/recently-used.xbel", HOME + "/quagga-broken-link", HOME + "/quagga.kdbx"):
+            if os.path.lexists(f):
+                os.remove(f)
+        shutil.rmtree(docs)
+        r.key("Escape")
+
+
+@check
+def launcher_many_files(r):
+    """A home folder with 200,000 files: answers come quickly while typing and the pill keeps moving."""
+    top = HOME + "/Many"
+    for i in range(400):
+        folder = "%s/part %d/box %d" % (top, i % 20, i)
+        os.makedirs(folder)
+        for k in range(500):
+            os.close(os.open("%s/item %d report %d.txt" % (folder, i, k), os.O_CREAT | os.O_WRONLY))
+    r.write(top + "/part 3/The Needle.pdf", "x")
+    try:
+        r.ipc("pill", "launcher", r.MON)
+        r.opened("launcher")
+        t = time.monotonic()
+        r.type("/")
+        r.type("needle")
+        r.until(lambda: "The Needle.pdf" in r.texts(), "the needle")
+        took = [time.monotonic() - t]
+        for text, sign in (("item", r"^\d{4,}\+?$"), ("399 499", "^item 399 report 499.txt$"), ("zzz", "^No matches$")):
+            r.key("a", "ctrl")
+            t = time.monotonic()
+            r.type(text)
+            r.until(lambda: r.find(sign), "an answer for " + text)
+            took.append(time.monotonic() - t)
+            if text == "item":
+                r.settled()
+                r.picture("files-many")
+        print("     seen after typing: needle (with the first listing) %.2f s, item %.2f s, 399 499 %.2f s, zzz %.2f s" % tuple(took))
+        need(max(took) < 3, "too slow: %s" % took)
+    finally:
+        r.key("Escape")
+        shutil.rmtree(top)
+
+
 @check
 def click_outside(r):
     """A click beside an open panel closes it, one inside does not."""
