@@ -1,15 +1,28 @@
 # Wallpapers
 
-The wallpapers aren't in the repo. They're full-res art from [wallhaven.cc](https://wallhaven.cc) that other people made, so shipping the actual files would just re-host someone else's work and add about 150 MB of binaries. Instead, here's every wallpaper I use with a link back to the source.
+## Included
 
-Each file on my machine is named after its wallhaven id (`wh-<id>`), so anything in the screenshots maps straight to a row below. Click a thumbnail to open the full page, grab the resolution you want, and drop it in `wallpapers/`.
+A fresh install starts with these five. They come from the [Cleveland Museum of Art](https://www.clevelandart.org/open-access),
+which releases them as CC0: free for any use. They are cropped to 16:9.
 
-Featured in the demo video: `jexkwm` (the main one) and `gwpgv3`.
+| File | Artwork | Artist |
+|---|---|---|
+| `twilight-in-the-wilderness.jpg` | [Twilight in the Wilderness](https://clevelandart.org/art/1965.233) | Frederic Edwin Church (1826-1900) |
+| `schroon-mountain.jpg` | [View of Schroon Mountain, Essex County, New York, After a Storm](https://clevelandart.org/art/1917.1335) | Thomas Cole (1801-1848) |
+| `south-wind-clear-sky.jpg` | [South Wind, Clear Sky, from Thirty-Six Views of Mount Fuji](https://clevelandart.org/art/1930.189) | Katsushika Hokusai (1760-1849) |
+| `low-tide-at-pourville.jpg` | [Low Tide at Pourville, near Dieppe, 1882](https://clevelandart.org/art/1947.196) | Claude Monet (1840-1926) |
+| `sunny-autumn-day.jpg` | [Sunny Autumn Day](https://clevelandart.org/art/1956.578) | George Inness (1825-1894) |
+
+## Not included
+
+This list comes from Ricelin. The files aren't in the repo, because the art belongs to the people who made it. Each row
+links to its page on [wallhaven.cc](https://wallhaven.cc), and to the original where it is known. Pick a resolution there
+and put the file in `~/Pillbase/wallpapers`.
 
 | Preview | Wallhaven | Resolution | Source |
 |---|---|---|---|
-| [![jexkwm](https://th.wallhaven.cc/small/je/jexkwm.jpg)](https://whvn.cc/jexkwm) | [`jexkwm`](https://whvn.cc/jexkwm) (main in demo) | 3840x2160 | [original](https://www.lushpin.com/) |
-| [![gwpgv3](https://th.wallhaven.cc/small/gw/gwpgv3.jpg)](https://whvn.cc/gwpgv3) | [`gwpgv3`](https://whvn.cc/gwpgv3) (demo) | 8000x4500 | [original](https://x.com/wlopwangling/status/1978302098627281397) |
+| [![jexkwm](https://th.wallhaven.cc/small/je/jexkwm.jpg)](https://whvn.cc/jexkwm) | [`jexkwm`](https://whvn.cc/jexkwm) | 3840x2160 | [original](https://www.lushpin.com/) |
+| [![gwpgv3](https://th.wallhaven.cc/small/gw/gwpgv3.jpg)](https://whvn.cc/gwpgv3) | [`gwpgv3`](https://whvn.cc/gwpgv3) | 8000x4500 | [original](https://x.com/wlopwangling/status/1978302098627281397) |
 | [![13m9z9](https://th.wallhaven.cc/small/13/13m9z9.jpg)](https://whvn.cc/13m9z9) | [`13m9z9`](https://whvn.cc/13m9z9) | 3840x2160 | [original](https://www.pixiv.net/en/artworks/73174009) |
 | [![1p7893](https://th.wallhaven.cc/small/1p/1p7893.jpg)](https://whvn.cc/1p7893) | [`1p7893`](https://whvn.cc/1p7893) | 2560x1440 | [original](https://x.com/WW_JP_Official/status/1894938003459481792) |
 | [![1qkrww](https://th.wallhaven.cc/small/1q/1qkrww.jpg)](https://whvn.cc/1qkrww) | [`1qkrww`](https://whvn.cc/1qkrww) | 3840x2160 | [original](https://www.artstation.com/artwork/m8dv8y) |
