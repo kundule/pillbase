@@ -25,6 +25,12 @@ Singleton {
     readonly property string iconDim: adapter.icon_dim
     readonly property string tickRest: adapter.tick_rest
 
+    Timer {
+        id: retry
+        interval: 2000
+        onTriggered: file.reload()
+    }
+
     FileView {
         id: file
         path: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/pillbase/colors.json"
@@ -33,6 +39,8 @@ Singleton {
         printErrors: false
 
         onFileChanged: reload()
+        // a new computer has no palette until its first wallpaper, and a file that isn't there can't be watched
+        onLoadFailed: retry.start()
 
         JsonAdapter {
             id: adapter

@@ -52,6 +52,7 @@ every window where it is:
 ![The workspace map with three workspaces and their windows](assets/features/workspace-map.jpg)
 
 - **Drop a file on the pill** to install an app or a font, set a wallpaper, or send it to another of your machines ✦.
+- **Sharing your screen** ✦: click the window, screen or workspace you want to share, or drag out an area.
 - **OLED care** ✦: the pill can hide into a thin line and moves by a few pixels now and then. Hold `Super` to bring it back.
 - **Private, stash and minimised spaces** keep windows out of sight until you need them.
 
@@ -217,7 +218,7 @@ folder and `Ctrl` + `C` copies the path.
 
 **What goes online.** Weather comes from Open-Meteo and finds your rough location by IP address until you set a town. Lyrics,
 wallpaper search and place names are looked up when you use them. Ask AI answers locally, but its web search uses Exa, and
-its Claude button sends that question to Claude. The Spotify theme loads its styling from its authors' site.
+its Claude button sends that question to Claude.
 
 **Spotify colours** keep a debug port open on your own computer (`localhost:9222`) while Spotify runs.
 

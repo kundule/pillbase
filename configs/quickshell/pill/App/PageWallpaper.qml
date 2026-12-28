@@ -635,7 +635,7 @@ AppPage {
             label: "Wallpaper Engine scenes"
             sub: !WallEngine.installed && progress.length > 0 ? progress
                 : WallEngine.installed ? "Animated scenes and the Steam Workshop, with Wallpaper Engine from Steam"
-                : WallEngine.canInstall ? "Not installed. Shows animated scenes; needs Wallpaper Engine in Steam. About 120 MB to download"
+                : WallEngine.canInstall ? "Not installed. Shows animated scenes; needs Wallpaper Engine in Steam. About 110 MB to download"
                 : "Not installed. Pillbase can only install it on Arch"
             key: "livewall.engine"
             clickable: WallEngine.installed

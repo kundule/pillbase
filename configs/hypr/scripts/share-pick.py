@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
 """Asks the pill what to share when an app wants the screen, and Hyprland's own picker when the pill can't answer.
 
-xdg-desktop-portal-hyprland runs this when ~/.config/hypr/xdph.conf names it:
-
-    screencopy {
-        custom_picker_binary = /home/YOU/.config/hypr/scripts/share-pick.py
-    }
+xdg-desktop-portal-hyprland runs this because ~/.config/hypr/xdph.conf names it.
 
 What the portal gives and wants back (its 1.5.0: src/shared/ScreencopyShared.cpp):
   --allow-token                    "remember this" starts switched on

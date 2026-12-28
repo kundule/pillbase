@@ -1,1 +1,3 @@
 pinned Comfy 0fd1d38 2026-10-25 locally
+Changed for Pillbase: user.css is Comfy's built app.css instead of an import from its website, theme.js brings the colour sets
+along instead of downloading them, the version analytics option is gone.

@@ -40,7 +40,7 @@ PACKAGES = [
 # (key, label, description, recommended) in wizard order.
 OPTIONS = [
     ("engine", "Live wallpaper engine",
-     "Shows Wallpaper Engine scenes (needs Wallpaper Engine in Steam). A 120 MB download, or a 10+ minute build "
+     "Shows Wallpaper Engine scenes (needs Wallpaper Engine in Steam). A 110 MB download, or a 10+ minute build "
      "when that doesn't fit your system", False),
     ("steam", "Steam Workshop helper",
      "Browse and subscribe to Wallpaper Engine items from the Wallpaper page (needs Steam and the engine). A short build", False),

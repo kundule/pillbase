@@ -68,6 +68,7 @@ PRESERVED = [
     "hypr/modules/stash-apps.lua",
     "hypr/modules/spaces.lua",
     "hypr/hypridle.conf",
+    "hypr/xdph.conf",
     "fish/config.fish",
 ]
 

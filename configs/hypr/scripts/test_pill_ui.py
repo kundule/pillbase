@@ -3332,6 +3332,36 @@ while True:
 
 
 @check
+def first_palette(r):
+    """On a new computer the first wallpaper's colours come after the pill has started; it takes them, and the ones after that."""
+    cache = HOME + "/.cache/pillbase"
+    kept = cache + ".kept"
+
+    def colours(bright):
+        r.write(cache + "/colors.json", json.dumps({"surface": "#101820", "cream": bright, "bright": bright, "primary": bright}))
+        r.until(lambda: any(bright in t["color"] for t in r.find()), "the clock to turn " + bright, 6)
+
+    if os.path.isdir(cache):
+        os.rename(cache, kept)
+    try:
+        for folder in (False, True):
+            r.ipc("test", "setFlag", "paletteMode", '"dynamic"')
+            r.until(lambda: "dynamic" in open(HOME + "/.local/state/pillbase/flags.json").read(), "the setting to be saved")
+            shutil.rmtree(cache, ignore_errors=True)
+            if folder:
+                os.makedirs(cache)
+            r.restart_pill()
+            for bright in ("#30d0f0", "#f070a0"):
+                colours(bright)
+    finally:
+        r.ipc("test", "setFlag", "paletteMode", '"static"')
+        shutil.rmtree(cache, ignore_errors=True)
+        if os.path.isdir(kept):
+            os.rename(kept, cache)
+        r.odd_pill = True
+
+
+@check
 def music_bars(r):
     """The bars move with the music on the screen that shows the pill, and cost little on a fast screen or where it is hidden."""
     try:
