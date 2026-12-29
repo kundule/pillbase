@@ -147,7 +147,7 @@ ShellRoot {
     property string appPage: ""
 
     function openApp(page) {
-        root.close();
+        root.dismiss();
         root.appPage = page;
         if (appLoader.item)
             appLoader.item.present(page);
@@ -179,9 +179,10 @@ ShellRoot {
         if (!mon || mon.length === 0)
             mon = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
         if (root.openMon === mon && root.openSurface === surface) {
-            root.close();
+            root.dismiss();
             return;
         }
+        root.onlyOpen(mon);
         root.openMon = mon;
         root.openSurface = surface;
     }
@@ -189,6 +190,43 @@ ShellRoot {
     function close() {
         root.openMon = "";
         root.openSurface = "";
+    }
+
+    /** Closes whatever is open on any monitor, down to the resting pill. */
+    function dismiss() {
+        for (const o of overlays.instances)
+            o.dismiss();
+    }
+
+    /**
+     * Only one monitor's pill can have the keyboard: two would leave it with neither once the last one closes. The new one asks
+     * for it a moment after the old one let go, because Hyprland gives it to neither when both happen at once.
+     */
+    function onlyOpen(mon) {
+        for (const o of overlays.instances) {
+            if (o.modelData.name !== mon && o.takesKeys) {
+                keysHandover.restart();
+                o.dismiss();
+            }
+        }
+    }
+    Timer {
+        id: keysHandover
+        interval: 60
+    }
+
+    /**
+     * Closes on a click beside the pill. Hyprland gives the keyboard back to the window that had it and looks under the mouse only
+     * when that moves, so it is told to look: the window clicked on is the one wanted.
+     */
+    function clickAway() {
+        root.dismiss();
+        lookUnder.restart();
+    }
+    Timer {
+        id: lookUnder
+        interval: 60
+        onTriggered: Hyprland.dispatch("(function() local p = hl.get_cursor_pos() return hl.dsp.cursor.move({ x = p.x, y = p.y }) end)()")
     }
 
     function peek(mon) {
@@ -292,7 +330,7 @@ ShellRoot {
                 root.toggleSurface(mon, "askai");
                 return;
             }
-            root.close();
+            root.dismiss();
             TextAi.look("translate");
         }
         /** Ask AI about a picture: "region" picks a part of the screen, "copied" takes the copied one. */
@@ -304,7 +342,7 @@ ShellRoot {
             if (what === "copied" && root.openSurface !== "askai")
                 root.toggleSurface("", "askai");
             else if (what === "region")
-                root.close();
+                root.dismiss();
             TextAi.look(what === "copied" ? "copied" : "region");
         }
         function wallpaper(mon: string): void { root.toggleSurface(mon, "wallpaper"); }
@@ -321,7 +359,7 @@ ShellRoot {
         }
         function peek(mon: string): void { root.peek(mon); }
         function timer(minutes: int): void { minutes > 0 ? Countdown.start(minutes * 60) : Countdown.cancel(); }
-        function hide(): void { root.close(); }
+        function hide(): void { root.dismiss(); }
 
         /**
          * Quick screenshot > Pin: floats a screenshot above every window. geom is "x,y wxh" in global logical
@@ -378,7 +416,7 @@ ShellRoot {
     /** What an app may see when it asks to share the screen. */
     SharePicker {
         id: sharePicker
-        onOpening: root.close()
+        onOpening: root.dismiss()
     }
 
     /** Quickshell looks for the apps when first asked, so ask before the launcher needs them. */
@@ -389,6 +427,7 @@ ShellRoot {
     }
 
     Variants {
+        id: overlays
         model: Quickshell.screens
 
         PanelWindow {
@@ -400,6 +439,25 @@ ShellRoot {
             readonly property string surface: root.openMon === modelData.name ? root.openSurface : ""
             readonly property bool surfaceOpen: surface.length > 0
             readonly property bool modal: surfaceOpen || pill.held || pill.quickChoosing || pill.replying
+            /** Something here was opened on purpose and has the keyboard, so that Escape closes it and stays away from the window below. */
+            readonly property bool takesKeys: surfaceOpen || pill.quickChoosing || pill.replying || clickedOpen
+            readonly property bool clickedOpen: pill.clickedOpen
+            /** Another monitor's pill has something open, which a click here closes. What closes as the mouse leaves doesn't count. */
+            readonly property bool openElsewhere: overlays.instances.some(o => o !== overlay && o.modal && o.takesKeys)
+
+            function dismiss() {
+                if (surfaceOpen)
+                    root.close();
+                if (pill.quickChoosing) {
+                    ScreenRec.quickChoosing = false;
+                    ScreenRec.quickScreenChoosing = false;
+                }
+                if (pill.replying)
+                    Notifs.endReply();
+                if (root.peekMon === modelData.name)
+                    root.peekMon = "";
+                pill.fold();
+            }
 
             /**
              * True while this monitor's workspace has a fullscreen client, which retracts the pill and makes the layer click-through.
@@ -504,6 +562,9 @@ ShellRoot {
                 if (root.peekMon === modelData.name) root.peekMon = "";
                 pill.pinned = false;
                 if (pill.replying) Notifs.endReply();
+                // a game starting here needs the keys that a pill left open on another monitor holds
+                for (const o of overlays.instances)
+                    if (o.clickedOpen) o.dismiss();
             }
 
             /** Trimming the reserved band below the pill's bottom lets windows climb, so App gap sets the pill-to-window air without touching the desktop gaps_out. */
@@ -514,7 +575,7 @@ ShellRoot {
             exclusionMode: ExclusionMode.Normal
             exclusiveZone: Flags.gameMode ? 34 * s : folded ? lineReserve : reservedH
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: (surfaceOpen || pill.quickChoosing || pill.replying) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            WlrLayershell.keyboardFocus: takesKeys && !keysHandover.running ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             WlrLayershell.namespace: "pill"
 
             anchors { top: true; left: true; right: true }
@@ -523,7 +584,7 @@ ShellRoot {
              */
             implicitHeight: modelData.height
 
-            mask: modal ? fullRegion : autoHidden ? lineRegion : (fullscreenQuiet || pillHidden ? hiddenRegion : pillRegion)
+            mask: modal || openElsewhere ? fullRegion : autoHidden ? lineRegion : (fullscreenQuiet || pillHidden ? hiddenRegion : pillRegion)
             Region { id: hiddenRegion }
             /** Hover strip while auto-hidden: the line's width, from the screen edge down past the line. */
             Region {
@@ -552,24 +613,22 @@ ShellRoot {
 
             MouseArea {
                 anchors.fill: parent
-                enabled: overlay.modal
+                enabled: overlay.modal || overlay.openElsewhere
                 acceptedButtons: Qt.AllButtons
                 onPressed: (mouse) => {
-                    if (pill.quickChoosing) {
-                        ScreenRec.quickChoosing = false;
-                        ScreenRec.quickScreenChoosing = false;
-                    } else if (overlay.surfaceOpen) {
+                    if (overlay.surfaceOpen) {
                         var inside = mouse.x >= pillRegion.x && mouse.x <= pillRegion.x + pillRegion.width
                             && mouse.y >= pillRegion.y && mouse.y <= pillRegion.y + pillRegion.height;
                         if (!inside)
-                            root.close();
-                        else if (mouse.y <= pillRegion.y + 40 * pill.s)
+                            root.clickAway();
+                        else if (mouse.y <= pillRegion.y + 40 * pill.s) {
+                            // back to the pill under the mouse, not all the way to rest
+                            const open = pill.hoverLatch;
                             pill.surfaceBack();
+                            pill.hoverLatch = open;
+                        }
                     } else {
-                        pill.pinned = false;
-                        root.peekMon = "";
-                        if (pill.replying)
-                            Notifs.endReply();
+                        root.clickAway();
                     }
                 }
             }
@@ -577,7 +636,7 @@ ShellRoot {
             FocusScope {
                 id: focusScope
                 anchors.fill: parent
-                focus: overlay.surfaceOpen || pill.quickChoosing || pill.replying
+                focus: overlay.takesKeys
 
                 /**
                  * Hyprland can leave the pointer on this layer when a panel closes and the mask shrinks away from under it, until the
@@ -591,8 +650,14 @@ ShellRoot {
                         return x >= -pill.targetW / 2 && x <= pill.targetW / 2 + pill.inputPadRight
                             && y >= pillRegion.y && y <= pillRegion.top + pill.targetH;
                     }
-                    onHoveredChanged: pill.hovered = hovered
-                    onPointChanged: if (hovered && !pill.hovered && overPill()) pill.hovered = true
+                    // with something open on another monitor this layer covers its screen, and only the pill itself counts
+                    onHoveredChanged: pill.hovered = hovered && (!overlay.openElsewhere || overPill())
+                    onPointChanged: {
+                        if (hovered && !pill.hovered && overPill())
+                            pill.hovered = true;
+                        else if (pill.hovered && overlay.openElsewhere && !overlay.modal && !overPill())
+                            pill.hovered = false;
+                    }
                     function recheck() {
                         if (!overlay.modal && !overPill())
                             pill.hovered = false;
@@ -601,6 +666,7 @@ ShellRoot {
                 Connections {
                     target: overlay
                     function onModalChanged() { Qt.callLater(hover.recheck); }
+                    function onOpenElsewhereChanged() { Qt.callLater(hover.recheck); }
                 }
                 Connections {
                     target: pill
@@ -608,14 +674,10 @@ ShellRoot {
                 }
                 Keys.onPressed: (e) => {
                     if (e.key === Qt.Key_Escape) {
-                        if (pill.quickChoosing) {
-                            ScreenRec.quickChoosing = false;
-                            ScreenRec.quickScreenChoosing = false;
-                        } else if (pill.replying) {
-                            Notifs.endReply();
-                        } else {
+                        if (overlay.surfaceOpen)
                             pill.surfaceBack();
-                        }
+                        else
+                            overlay.dismiss();
                         e.accepted = true;
                         return;
                     }
@@ -786,7 +848,7 @@ ShellRoot {
                     ]
 
                     onRequestSurface: (name) => root.toggleSurface(overlay.modelData.name, name)
-                    onRequestClose: root.close()
+                    onRequestClose: overlay.dismiss()
                 }
                 }
             }
@@ -798,6 +860,12 @@ ShellRoot {
                 function onQuickChoosingChanged() {
                     if (pill.quickChoosing)
                         focusScope.forceActiveFocus();
+                }
+                function onClickedOpenChanged() {
+                    if (!pill.clickedOpen)
+                        return;
+                    root.onlyOpen(overlay.modelData.name);
+                    focusScope.forceActiveFocus();
                 }
             }
             Connections {

@@ -56,6 +56,8 @@ Item {
     property bool forcePinned: false
 
     readonly property bool held: pinned || forcePinned
+    /** The hover face was opened by a click, not by the mouse passing. In click mode it closes as the mouse leaves, so the window there gets the keys at once. */
+    readonly property bool clickedOpen: mode === "hover" && (held || (clickMode && hovered))
     readonly property bool hasMedia: Players.list.length > 0
     readonly property bool surfaceOpen: surface.length > 0
     property bool hoverLatch: false
@@ -180,6 +182,13 @@ Item {
         : (osdActive || osdOver) && !held ? "osd"
         : toastActive && !held ? "toast"
         : expanded ? "hover" : "rest"
+
+    /** Back to rest, also under a mouse that hasn't moved: it opens again on the next visit. */
+    function fold() {
+        openTimer.stop();
+        pinned = false;
+        hoverLatch = false;
+    }
 
     signal requestSurface(string name)
     signal requestClose()
@@ -552,7 +561,7 @@ Item {
      * Hover mode: a tap pins the open pill. Click mode: a tap opens it, the next one closes it.
      */
     TapHandler {
-        enabled: !pill.surfaceOpen
+        enabled: !pill.surfaceOpen && pill.mode !== "game"
         gesturePolicy: TapHandler.WithinBounds
         onTapped: {
             if (!pill.clickMode) {

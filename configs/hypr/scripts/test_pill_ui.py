@@ -39,6 +39,8 @@ EXPECTED = re.compile(r"quickshell\.(service\.upower|network\.networkmanager|blu
                       # with a system bus that only has a made-up BlueZ on it
                       r"|quickshell\.dbus: Could not launch service org\.freedesktop\.UPower"
                       r"|quickshell\.service\.(upower|powerprofiles): Could not start \w+\. The \w+ service will not work\."
+                      # a monitor unplugged with windows on it
+                      r'|quickshell\.hyprland\.ipc: Got removal for workspace id "\d+" name "\d+" which was not previously tracked\.'
                       # a pinned screenshot's own `closed` signal, harmless so far
                       r"|qt\.qml\.invalidOverride: \S*/PinShot\.qml:\d+:\d+: Duplicate signal name")
 
@@ -281,7 +283,7 @@ DOOR = r"""
             return { mon: mon, x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
         }
         function windows(): var {
-            const out = testOverlays.instances.map(o => ({ mon: o.modelData.name, item: o.contentItem, overlay: o }));
+            const out = overlays.instances.map(o => ({ mon: o.modelData.name, item: o.contentItem, overlay: o }));
             for (const o of sharePicker.windows.instances)
                 out.push({ mon: o.mon, item: o.contentItem });
             if (appLoader.item)
@@ -383,8 +385,11 @@ ShellRoot {
     property var names: []
     property var files: []
     property var got: null
+    property var keys: []
     IpcHandler {
         target: "app"
+        /** Keys since the last time, as "window:key code". */
+        function typed(): string { const k = root.keys; root.keys = []; return JSON.stringify(k); }
         function carry(file: string): void { root.files = file.length ? [file] : []; }
         function dropped(): string { return JSON.stringify(root.got); }
         function add(name: string): void { root.names = root.names.concat([name]); }
@@ -397,6 +402,7 @@ ShellRoot {
             title: modelData
             color: Qt.hsla((modelData.length * 37 + modelData.charCodeAt(0) * 53) % 100 / 100, 0.4, 0.3, 1)
             Text { anchors.centerIn: parent; text: parent.title ?? ""; color: "white" }
+            Item { focus: true; Keys.onPressed: (e) => root.keys = root.keys.concat([modelData + ":" + e.key]) }
             DropArea {
                 anchors.fill: parent
                 onDropped: (d) => {
@@ -472,10 +478,9 @@ class Rig:
         self.write(HOME + "/.config/hypr/modules/autostart.lua", "hl.config({ misc = { disable_watchdog_warning = true } })\n")
         shell = HOME + "/.config/quickshell/pill/shell.qml"
         text = open(shell).read().rstrip()
-        marker = "    Variants {\n        model: Quickshell.screens\n"
+        marker = "    Variants {\n        id: overlays\n        model: Quickshell.screens\n"
         need(text.count(marker) == 1 and text.endswith("}"), "shell.qml no longer looks the way this test expects")
         text = text.replace('import "App"\n', 'import "App"\nimport "App/pages.js" as TestPages\n', 1)
-        text = text.replace(marker, marker.replace("Variants {", "Variants {\n        id: testOverlays"))
         self.write(shell, text[:-1] + DOOR)
         battery = HOME + "/.config/quickshell/pill/Singletons/Battery.qml"
         text = open(battery).read()
@@ -1051,6 +1056,178 @@ def click_outside(r):
     r.until(lambda: r.pill()["mode"] == "rest", "a click outside to close it")
 
 
+def heard(r):
+    """The keys the windows got since the last time."""
+    time.sleep(0.2)
+    return json.loads(r.ipc("app", "typed", config="app"))
+
+
+def press_pill(r, mode="hover"):
+    """Opens the pill with a click, in the given open mode, and leaves the mouse on it."""
+    r.ipc("test", "setFlag", "expandMode", json.dumps(mode))
+    r.move(500, 800)
+    r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+    r.click(980, r.settled()["y"] + 4)
+    r.until(lambda: r.pill()["mode"] == "hover" and r.pill()["keyboard"], "a click to open the pill, with the keyboard")
+    r.settled()
+
+
+ESC = 0x01000000
+
+
+@check
+def escape_keys(r):
+    """Escape closes whatever a click or key opened and never reaches the window below; otherwise the window gets it."""
+    r.window("Below")
+    r.click(500, 800)
+    r.key("Escape")
+    need(heard(r) == ["Below:%d" % ESC], "the window did not get Escape with nothing open")
+
+    def closes(what):
+        r.key("Escape")
+        r.until(lambda: r.pill()["mode"] == "rest" and not r.pill()["keyboard"], "Escape to close " + what)
+        need(heard(r) == [], "the window below %s got Escape" % what)
+        r.type("a")
+        need(heard(r) == ["Below:65"], "the window did not get the keyboard back after " + what)
+
+    try:
+        for mode in ("hover", "click"):
+            press_pill(r, mode)
+            closes("the clicked pill, %s mode" % mode)
+            for name in ("link", "launcher"):  # opened from the pill, so the mouse is still on it
+                press_pill(r, mode)
+                r.ipc("pill", "page", r.MON, name)
+                r.opened(name)
+                closes(name)
+        press_pill(r)
+        r.move(500, 800)
+        time.sleep(0.6)
+        closes("the pinned pill")
+        # only passing: the mouse, a notification, the game bar
+        r.move(980, r.settled()["y"] + 4)
+        r.until(lambda: r.pill()["mode"] == "hover", "hover")
+        r.key("Escape")
+        need(heard(r) == ["Below:%d" % ESC], "hovering took Escape")
+        r.move(500, 800)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        r.run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method",
+              "org.freedesktop.Notifications.Notify", "Tester", "0", "", "Kettle", "The water is hot", "[]", "{}", "1500")
+        r.until(lambda: r.pill()["mode"] == "toast", "the notification")
+        r.key("Escape")
+        need(heard(r) == ["Below:%d" % ESC], "a notification took Escape")
+        r.until(lambda: r.pill()["mode"] == "rest", "it to leave", 12)
+        r.ipc("test", "setFlag", "gameMode", "true")
+        r.until(lambda: r.pill()["mode"] == "game", "the game bar")
+        r.click(980, r.settled()["y"] + 4)
+        r.move(500, 800)
+        r.key("Escape")
+        need(heard(r) == ["Below:%d" % ESC], "a click on the game bar took the keyboard")
+    finally:
+        r.ipc("test", "setFlag", "gameMode", "false")
+        r.ipc("test", "setFlag", "expandMode", '"hover"')
+
+
+@check
+def click_away(r):
+    """With two screens, a click on a window on either one closes what is open, and that window has the keyboard."""
+    r.output(r.SECOND, "1920x1080@60", "1920x0")
+    try:
+        r.until(lambda: r.SECOND in r.state()["pills"] and r.pill(r.SECOND)["bootSettled"], "a second pill")
+        r.window("Left")
+        r.move(2800, 700)
+        r.dispatch('hl.dsp.focus({ monitor = "%s" })' % r.SECOND)
+        r.window("Right")
+        places = {"Left": (500, 800), "Right": (2800, 800)}
+
+        def closes(what, title):
+            r.click(*places[title])
+            r.until(lambda: all(p["mode"] == "rest" for p in r.state()["pills"].values()), "a click on %s to close %s" % (title, what))
+            r.until(lambda: r.hypr("activewindow")["title"] == title, "%s to have the keyboard after %s" % (title, what))
+            heard(r)
+            r.type("a")
+            need(heard(r) == [title + ":65"], "keys did not go to %s after %s" % (title, what))
+
+        for title, other in (("Left", "Right"), ("Right", "Left")):
+            for mon in (r.MON, r.SECOND):
+                r.click(*places[other])
+                r.ipc("pill", "page", mon, "link")
+                r.opened("link", mon=mon)
+                closes("a panel on " + mon, title)
+            for mode in ("hover", "click"):
+                r.click(*places[other])
+                press_pill(r, mode)
+                closes("the clicked pill, %s mode" % mode, title)
+        r.ipc("test", "setFlag", "expandMode", '"hover"')
+        r.ipc("pill", "page", r.MON, "link")
+        r.opened("link")
+        for x, y, mode in ((2800, 800, "rest"), (2880, 20, "hover"), (2800, 800, "rest")):
+            r.move(x, y)
+            time.sleep(0.8)
+            need(r.pill(r.SECOND)["mode"] == mode, "with a panel open elsewhere the mouse at %d,%d should mean %s: %s" % (x, y, mode, r.pill(r.SECOND)["mode"]))
+        closes("a panel", "Right")
+        # a film or game starting on one screen gets the keys from a pill left open on the other
+        press_pill(r)
+        r.dispatch('hl.dsp.window.fullscreen({ window = "title:Right" })')
+        r.until(lambda: r.pill(r.SECOND)["fullscreen"] and r.pill()["mode"] != "hover" and not r.pill()["keyboard"], "the open pill to make way for a fullscreen window")
+        r.dispatch('hl.dsp.window.fullscreen({ window = "title:Right" })')
+        # Settings opened from the clicked pill can be typed in
+        press_pill(r)
+        r.ipc("pill", "page", r.MON, "settings")
+        r.until(lambda: r.hypr("activewindow").get("title") == "Pillbase Settings" and not r.pill()["keyboard"], "Settings to have the keyboard")
+    finally:
+        r.ipc("test", "setFlag", "expandMode", '"hover"')
+        r.run("hyprctl", "output", "remove", r.SECOND)
+        r.until(lambda: list(r.state()["pills"]) == [r.MON], "its pill to go")
+
+
+@check
+def one_open(r):
+    """With two screens only the pill or panel opened last stays open, and after Escape the window has the keyboard."""
+    r.output(r.SECOND, "1920x1080@60", "1920x0")
+    try:
+        r.until(lambda: r.SECOND in r.state()["pills"] and r.pill(r.SECOND)["bootSettled"], "a second pill")
+        r.window("Left")
+        r.move(2800, 700)
+        r.dispatch('hl.dsp.focus({ monitor = "%s" })' % r.SECOND)
+        r.window("Right")
+
+        def click_second():
+            r.move(2800, 800)
+            r.until(lambda: r.pill(r.SECOND)["mode"] == "rest", "the second pill to rest")
+            r.click(2880, r.settled(r.SECOND)["y"] + 4)
+            r.until(lambda: r.pill(r.SECOND)["mode"] == "hover" and r.pill(r.SECOND)["keyboard"], "a click to open the second pill")
+
+        def page(mon):
+            r.ipc("pill", "page", mon, "link")
+            r.opened("link", mon=mon)
+
+        def alone(what):
+            r.move(2800, 800)
+            r.until(lambda: r.pill()["mode"] == "rest", "the first pill to close for " + what)
+            heard(r)
+            r.key("Escape")
+            r.until(lambda: all(p["mode"] == "rest" and not p["keyboard"] for p in r.state()["pills"].values()), "Escape to close " + what)
+            r.type("a")
+            got = heard(r)
+            need(got == ["Right:65"], "the window did not get the keyboard back after %s: %s" % (what, got))
+
+        press_pill(r)
+        page(r.SECOND)
+        alone("a panel after a clicked pill")
+        press_pill(r)
+        click_second()
+        alone("a clicked pill after another")
+        page(r.MON)
+        click_second()
+        alone("a clicked pill after a panel")
+        page(r.MON)
+        page(r.SECOND)
+        alone("a panel after another")
+    finally:
+        r.run("hyprctl", "output", "remove", r.SECOND)
+        r.until(lambda: list(r.state()["pills"]) == [r.MON], "its pill to go")
+
+
 @check
 def hover(r):
     """The pill opens up under the mouse and rests again after it."""
@@ -1173,15 +1350,15 @@ def clipboard_drag(r):
     if not portal(r):
         return "no python-gobject"
 
-    def carry(row, wrong=""):
+    def carry(row, wrong="", there=(960, 800)):
         r.ipc("pill", "page", r.MON, "clipboard")
         r.opened("clipboard")
         at = r.until(lambda: r.find(row), "the row")[0]
         r.settled()
-        r.pull(r.point(at), (960, 500), (960, 800))
+        r.pull(r.point(at), (960, 500), there)
         r.until(lambda: r.pill()["mode"] == "rest", "the panel to make way" + wrong)
         time.sleep(0.4)  # the image is written out meanwhile
-        r.move(970, 810)
+        r.move(there[0] + 10, there[1] + 10)
         r.drop()
 
     def got():
@@ -1207,6 +1384,17 @@ def clipboard_drag(r):
     r.click_on("^Two lines")
     r.until(lambda: r.pill()["mode"] == "rest", "the click to copy and close")
     r.until(lambda: r.run("wl-paste", "-n") == text, "the text on the clipboard")
+    r.output(r.SECOND, "1920x1080@60", "1920x0")
+    try:
+        r.until(lambda: r.SECOND in r.state()["pills"], "a second pill")
+        r.dispatch('hl.dsp.window.move({ monitor = "%s", window = "title:Editor" })' % r.SECOND)
+        carry("^png 900×500$", there=(2800, 800))
+        r.until(lambda: got() and got()["urls"], "the image to arrive on the other screen")
+        carry("^Two lines", there=(2800, 800))
+        r.until(lambda: got() and got()["text"] == text, "the text to arrive on the other screen")
+    finally:
+        r.run("hyprctl", "output", "remove", r.SECOND)
+        r.until(lambda: list(r.state()["pills"]) == [r.MON], "its pill to go")
     need(not r.complaints(), "the pill complained")
 
 
@@ -2630,6 +2818,12 @@ def map_right_click(r):
     need(workspace(r) == 1, "the right-click switched the workspace")
     r.key("Escape")
     map_closed(r, "Escape to close it")
+    # at rest even under the mouse, until its next visit
+    r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+    r.move(960, 900)
+    r.until(lambda: not r.pill()["hovered"], "the mouse to leave")
+    r.move(960, p["y"] + p["h"] / 2)
+    r.until(lambda: r.pill()["mode"] == "hover", "hover again")
     r.settled()
     r.click(*r.point(r.find(name="wsSlot2")[0]))
     r.until(lambda: workspace(r) == 2, "the left click to switch")
@@ -3465,7 +3659,7 @@ def main():
     ap.add_argument("--out", help="keep pictures and logs here")
     ap.add_argument("--list", action="store_true", help="name the checks")
     ap.add_argument("--quickshell", metavar="FILE", help="use this quickshell program instead of the installed one")
-    ap.add_argument("--timeout", type=int, default=480)
+    ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.list:
