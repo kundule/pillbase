@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../lib/wallSound.js" as Rules
 
 /**
  * Live wallpaper settings: sound, engine performance switches and each Wallpaper Engine scene's own options.
@@ -21,6 +22,8 @@ Singleton {
         sound: false,
         volume: 15,
         automute: true,
+        soundFrom: "main",
+        soundMain: "",
         fps: 30,
         particles: true,
         mouse: true,
@@ -34,6 +37,10 @@ Singleton {
     readonly property bool sound: val("sound")
     readonly property int volume: val("volume")
     readonly property bool automute: val("automute")
+    /** "main": only the main screen's wallpaper is heard (WallSound), "all": every one. */
+    readonly property string soundFrom: val("soundFrom")
+    /** The chosen main screen, "" for none; WallSound.main is the one that counts. */
+    readonly property string soundMain: val("soundMain")
     readonly property int fps: val("fps")
     readonly property bool particles: val("particles")
     readonly property bool mouse: val("mouse")
@@ -186,8 +193,23 @@ Singleton {
         return items[path] || {};
     }
 
+    /** Muted on every screen that shows it. */
     function itemMuted(path) {
-        return item(path).muted === true;
+        const on = shownOn(path);
+        return item(path).muted === true || (on.length > 0 && on.every(o => mutedOn(path, o)));
+    }
+
+    function mutedOn(path, output) {
+        return Rules.isMuted(item(path), output);
+    }
+
+    function shownOn(path) {
+        return live.filter(s => s.path === path && Quickshell.screens.some(sc => sc.name === s.output)).map(s => s.output);
+    }
+
+    /** Mutes the wallpaper on one screen; the same one on another keeps its own. */
+    function setMutedOn(path, output, muted) {
+        editItem(path, it => Rules.setMuted(it, output, muted, shownOn(path)));
     }
 
     function itemVolume(path) {
@@ -260,6 +282,7 @@ Singleton {
 
     function setItemMuted(path, muted) {
         editItem(path, it => {
+            delete it.mutedOn;
             if (muted)
                 it.muted = true;
             else

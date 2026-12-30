@@ -2399,6 +2399,169 @@ def wallpaper_game(r):
 
 
 @check
+def wallpaper_sound_screens(r):
+    """With two live wallpapers only the main screen's is heard, the other one takes over while it is silent, and each has a switch."""
+    state, hold, status = HOME + "/.local/state/", RUN + "/pillbase-wallpaper-sound-hold", RUN + "/pillbase-wallpaper-sound/"
+    conf, script = state + "pillbase/wallpaper-engine.json", HOME + "/.config/hypr/scripts/wallpaper.sh"
+    a, b, film = HOME + "/walls/one/project.json", HOME + "/walls/two/project.json", HOME + "/walls/film.mp4"
+    before, made = open(script).read(), [a, b, film, conf, state + "pillbase-wallpaper-map"]
+
+    def held():
+        try:
+            return open(hold).read().split()
+        except OSError:
+            return None
+
+    def says(mon, what):
+        r.write(status + "new", what + "\n")
+        os.replace(status + "new", status + mon)
+
+    def engines():
+        return subprocess.run(["pgrep", "-x", "linux-wallpaper"], capture_output=True, text=True).stdout.split()
+
+    def lines():
+        # an engine restarts when its line in here changes
+        return open(state + "pillbase-wallpaper-scenes").read()
+
+    def shows(mon, path):
+        here = {r.MON: a, r.SECOND: b}
+        here[mon] = path
+        r.write(state + "pillbase-wallpaper-map", "".join("%s\t%s\n" % i for i in here.items()))
+    need(before.count("LWE_HOLD_OK=no\n") == 1, "wallpaper.sh no longer looks the way this test expects")
+    r.write(script, before.replace("LWE_HOLD_OK=no\n", "LWE_HOLD_OK=yes\n"))
+    for name, does in (("linux-wallpaperengine", "while :; do sleep 0.2; done"), ("awww", "exit 0"), ("awww-daemon", "exit 0")):
+        r.write(RUN + "/bin/" + name, "#!/bin/sh\n%s\n" % does)
+        os.chmod(RUN + "/bin/" + name, 0o755)
+        made.append(RUN + "/bin/" + name)
+    for path, title in ((a, "The first scene"), (b, "Another scene with a rather long name")):
+        r.write(path, json.dumps({"type": "scene", "title": title, "file": "scene.json"}))
+    r.write(film, "")
+    r.output(r.SECOND, "1280x720@60", "1920x0")
+    mpv = None
+    try:
+        r.until(lambda: r.SECOND in r.state()["pills"], "a second pill")
+        # TEST-1 is the main screen: there is no DP-1, and it is the first by name
+        r.write(conf, json.dumps({"sound": True, "enabled": True}))
+        shows(r.MON, a)
+        r.run("bash", script, "media")
+        r.until(engines, "the wallpapers to start")
+        first = r.until(lambda: os.path.exists(state + "pillbase-wallpaper-scenes") and lines(), "what runs to be noted")
+        r.until(lambda: held() == [r.SECOND], "the second screen to wait for the first one to load")
+        says(r.MON, "1")
+        says(r.SECOND, "1")
+        time.sleep(0.5)
+        need(held() == [r.SECOND], "both are heard: %r" % held())
+
+        # between two songs nothing changes, and a silent main screen lets the other one in
+        says(r.MON, "0")
+        time.sleep(1.5)
+        need(held() == [r.SECOND], "a short silence already let the other one in")
+        says(r.MON, "1")
+        time.sleep(3)
+        need(held() == [r.SECOND], "the next song didn't count")
+        says(r.MON, "0")
+        r.until(lambda: held() == [r.MON], "the second screen to be heard")
+        says(r.MON, "1")
+        r.until(lambda: held() == [r.SECOND], "the main one to come back at once", 1)
+
+        # the list
+        r.ipc("pill", "page", r.MON, "wallpaper")
+        r.opened("wallpaper")
+        r.settled()
+        r.click_on(name="wall-sound")
+        r.until(lambda: r.find("^All wallpapers$") and r.find("^Waiting for TEST-1$"), "the list of screens")
+        time.sleep(0.3)
+        r.picture("wallpaper-sound-list")
+        r.click_on(name="wall-sound-1")
+        r.until(lambda: held() == [r.MON], "a mute to hand over at once", 1.5)
+        need(json.load(open(conf))["items"] == {a: {"muted": True}}, "it wasn't saved")
+        for _ in range(3):
+            r.key("Down")
+        r.key("Return")
+        r.until(lambda: sorted(held()) == [r.MON, r.SECOND], "the keyboard to mute the other one")
+        time.sleep(0.6)
+        r.picture("wallpaper-sound-muted")
+        need("--volume" in first and lines() == first, "muting restarted the wallpapers")
+        r.key("Escape")
+        r.until(lambda: not r.find("^All wallpapers$"), "Escape to close the list")
+        need(r.pill()["mode"] == "wallpaper", "Escape closed the whole panel")
+        r.click_on(name="wall-sound")
+        r.until(lambda: r.find("^All wallpapers$"), "the list again")
+        box = r.settled()
+        r.click(box["x"] + 60, box["y"] + 120)
+        r.until(lambda: not r.find("^All wallpapers$"), "a click beside it to close the list")
+        need(r.pill()["mode"] == "wallpaper" and len(open(state + "pillbase-wallpaper-map").read().split("\n")) == 3, "that click did more")
+        r.key("Escape")
+        r.until(lambda: r.pill()["mode"] == "rest", "Escape to close the panel")
+
+        # the settings
+        r.write(conf, json.dumps({"sound": True, "enabled": True}))
+        r.until(lambda: held() == [r.SECOND], "the mutes to go")
+        r.ipc("pill", "page", r.MON, "settings")
+        r.until(lambda: r.state()["page"], "Settings", 10)
+        r.ipc("test", "openPage", "wallpaper")
+        r.until(lambda: r.state()["page"] == "wallpaper", "the Wallpaper page")
+        r.until(lambda: r.find("^Live$"), "its tabs")
+        r.click_on("^Live$")
+        r.until(lambda: r.find("^Sound from$") and r.find("^Main screen$"), "the choice")
+        time.sleep(0.4)
+        r.picture("wallpaper-sound-settings")
+        r.click_on("^TEST-2$")
+        r.until(lambda: held() == [r.MON], "the other screen to be the main one")
+        r.click_on("^All screens$")
+        r.until(lambda: held() == [], "both to be heard")
+
+        # a real mpv in place of mpvpaper: heard or not over its socket
+        if shutil.which("mpv") and shutil.which("ffmpeg"):
+            r.run("ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=s=64x64:d=2", "-f", "lavfi", "-i", "sine=d=2", "-shortest", film)
+            sock = RUN + "/pillbase-wallpaper-video-%s.sock" % r.MON
+            r.write(RUN + "/bin/mpvpaper", "#!/bin/sh\nexit 0\n")
+            os.chmod(RUN + "/bin/mpvpaper", 0o755)
+            made.append(RUN + "/bin/mpvpaper")
+            shows(r.MON, film)
+            r.run("bash", script, "media")
+
+            mpv = subprocess.Popen(["mpv", "--no-config", "--vo=null", "--ao=null", "--loop-file=inf", "--mute=yes", "--input-ipc-server=" + sock, film],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            r.until(lambda: os.path.exists(sock), "mpv")
+            # one line for good: wallpaper.sh takes the socket's name away as it starts the stand-in again
+            line = socket.socket(socket.AF_UNIX)
+            line.settimeout(3)
+            r.until(lambda: line.connect_ex(sock) == 0, "mpv to answer")
+            answers = line.makefile()
+
+            def quiet():
+                line.sendall(b'{"command":["get_property","mute"]}\n')
+                while True:
+                    got = json.loads(answers.readline())
+                    if "event" not in got:
+                        return got.get("data")
+            r.until(lambda: quiet() is False, "the video to be unmuted")
+            r.click_on("^Main screen$")  # the second one is that
+            r.until(lambda: quiet() is True and held() == [r.MON], "the video to wait")
+            time.sleep(1.5)  # the stand-in is started again for any change of settings, and that says ? once more
+            says(r.SECOND, "0")
+            r.until(lambda: quiet() is False, "the video to be heard while the other one is silent")
+    finally:
+        if mpv:
+            # Quickshell logs a warning when the other end of a connection goes first
+            r.write(conf, "{}")
+            time.sleep(0.6)
+            mpv.kill()
+            mpv.wait()
+        r.write(script, before)
+        r.run("hyprctl", "output", "remove", r.SECOND)
+        r.until(lambda: list(r.state()["pills"]) == [r.MON], "its pill to go")
+        r.write(conf, "{}")
+        r.run("pkill", "-x", "linux-wallpaper")
+        shutil.rmtree(status, ignore_errors=True)
+        os.makedirs(status, exist_ok=True)
+        for f in made:
+            if os.path.exists(f):
+                os.remove(f)
+
+
+@check
 def wallpaper_size(r):
     """Fill, Fit and Stretch for the wallpaper on screen: saved per wallpaper, there for videos, not for web pages."""
     state, made = HOME + "/.local/state/", []

@@ -133,6 +133,8 @@ ShellRoot {
     /** Same for unloading AI models when a game opens. */
     readonly property bool gameModelsWatching: GameModels.watching
     readonly property bool wallGameWatching: WallGame.watching
+    /** Same for which wallpaper is heard. */
+    readonly property bool wallSoundWatching: WallSound.watching
     /** Same for the check after system updates, which waits for pacman in the background. */
     readonly property bool updateGuardWatching: UpdateGuard.watching
 

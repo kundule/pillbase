@@ -208,10 +208,11 @@ apply_visual() {
 # onto whichever monitor shows it. A missing file means the old behaviour: muted.
 WECONF="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase/wallpaper-engine.json"
 
-# Volume (0-100) a wallpaper plays at, or -1 when it should stay silent.
+# Volume (0-100) a wallpaper plays at, or -1 when it should stay silent. With an output ($2) its own mute counts, there
+# (mutedOn) or everywhere (muted); without one only the main switch does, for programs the pill mutes while they run.
 we_volume() {
-    jq -r --arg k "$1" '(.items[$k] // {}) as $i
-        | if (.sound // false) and (($i.muted // false) | not)
+    jq -r --arg k "$1" --arg o "${2:-}" '(.items[$k] // {}) as $i
+        | if (.sound // false) and ($o == "" or (($i.muted // false) or (($i.mutedOn // []) | index($o)) | not))
           then (($i.volume // .volume // 15) | floor | if . < 0 then 0 elif . > 100 then 100 else . end)
           else -1 end' "$WECONF" 2>/dev/null || echo -1
 }
@@ -226,6 +227,22 @@ LWE_PAUSE_FILE="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-paused"
 # There while a game is open and live wallpapers are to stay closed for it (the pill's WallGame.qml)
 GAME_FILE="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-game"
 
+# Outputs whose wallpapers keep quiet, written by the pill (WallSound.qml), and what the engine tells it: a file per output,
+# 1 when its wallpaper has something to play, 0 when not, and ? from here while a new engine loads.
+SOUND_HOLD="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-sound-hold"
+SOUND_STATUS="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-sound"
+# mpv sockets of the videos: this, the output ("all" for one on every screen) and .sock
+VIDEO_SOCK="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-video-"
+
+# Whether the installed engine can hold one output's sound (pkgrel 34 on).
+lwe_has_sound_hold() {
+    if [ -z "${LWE_HOLD_OK:-}" ]; then
+        LWE_HOLD_OK=no
+        grep -qaF -- '--sound-hold-file' /opt/linux-wallpaperengine/liblinux-wallpaperengine-lib.so 2>/dev/null && LWE_HOLD_OK=yes
+    fi
+    [ "$LWE_HOLD_OK" = yes ]
+}
+
 # Whether the installed engine takes --pause-file (checked once per run).
 lwe_has_pause_file() {
     if [ -z "${LWE_PAUSE_OK:-}" ]; then
@@ -235,11 +252,11 @@ lwe_has_pause_file() {
     [ "$LWE_PAUSE_OK" = yes ]
 }
 
-# linux-wallpaperengine flags for one scene: sound, performance switches and the
+# linux-wallpaperengine flags for one scene ($1) on an output ($2): sound, performance switches and the
 # scene's own user properties. Printed NUL-separated for mapfile -d ''.
 lwe_args() {
     local vol
-    vol=$(we_volume "$1")
+    if lwe_has_sound_hold; then vol=$(we_volume "$1"); else vol=$(we_volume "$1" "${2:-*}"); fi
     if [ "$vol" -ge 0 ] 2>/dev/null; then
         printf '%s\0' --volume "$vol"
     else
@@ -251,6 +268,9 @@ lwe_args() {
     # the pill lists monitors that windows cover in this file (WallCover.qml); engines older than pkgrel 25 lack it
     if lwe_has_pause_file; then
         printf '%s\0' --pause-file "$LWE_PAUSE_FILE"
+    fi
+    if lwe_has_sound_hold; then
+        printf '%s\0' --sound-hold-file "$SOUND_HOLD" --sound-status-dir "$SOUND_STATUS"
     fi
     # a preset's saved option values go first; the item's own Live-tab values override them
     local preset conf
@@ -287,11 +307,21 @@ lwe_args() {
         | map(. + "\u0000") | add // ""' 2>/dev/null || printf '%s\0' --fps 30
 }
 
+# Whether a video on output $1 ("*": one on all of them) is to keep quiet, by the pill's list or its own mute.
+video_held() {
+    local o
+    for o in $([ "$1" = "*" ] && outputs || printf '%s\n' "$1"); do
+        [ "$(we_volume "$2" "$o")" != -1 ] && ! grep -qxF -- "$o" "$SOUND_HOLD" 2>/dev/null && return 1
+    done
+    return 0
+}
+
 # The desired video set comes from the map, collapsed to one '*' instance when
 # every output plays the same file so a shared video decodes once. The running
 # instances are compared with their mpv options too, so a sound change restarts
 # only what it touches and changing one monitor's still never restarts another's
-# video. A file showing on several outputs gets its sound on the first one only.
+# video. Muting doesn't restart any: the pill does that over the mpv sockets (WallSound.qml). They only start muted
+# where that is known already, or where the same file sounds on another output.
 sync_videos() {
     local desired="" actual="" o pic outs n_out n_vid opts vol heard=$'\n'
     local base
@@ -315,16 +345,15 @@ sync_videos() {
             *) base+=" panscan=1.0" ;;
         esac
         vol=$(we_volume "$pic")
-        if [ "$vol" -ge 0 ] 2>/dev/null && [[ "$heard" != *$'\n'"$pic"$'\n'* ]]; then
-            opts="$base volume=$vol audio-client-name=pillbase-wallpaper"
-            heard+="$pic"$'\n'
+        if [ "$vol" -ge 0 ] 2>/dev/null; then
+            opts="$base volume=$vol audio-client-name=pillbase-wallpaper input-ipc-server=$VIDEO_SOCK${o/#\*/all}.sock"
         else
             opts="no-audio $base"
         fi
         printf '%s\t%s\t%s\n' "$o" "$pic" "$opts"
     done)
     actual=$(for pid in $(pgrep -x mpvpaper 2>/dev/null); do
-        mapfile -d '' -t a 2>/dev/null < "/proc/$pid/cmdline" && [ "${#a[@]}" -ge 3 ] && printf '%s\t%s\t%s\n' "${a[-2]}" "${a[-1]}" "${a[-3]}"
+        mapfile -d '' -t a 2>/dev/null < "/proc/$pid/cmdline" && [ "${#a[@]}" -ge 3 ] && printf '%s\t%s\t%s\n' "${a[-2]}" "${a[-1]}" "${a[-3]% mute=yes}"
     done | sort || true)
     [ "$desired" = "$actual" ] && return 0
     if pgrep -x mpvpaper >/dev/null 2>&1; then
@@ -334,10 +363,14 @@ sync_videos() {
             sleep 0.1
         done
     fi
+    rm -f "$VIDEO_SOCK"*.sock
     [ -n "$desired" ] || return 0
     sleep 0.8
     while IFS=$'\t' read -r o pic opts; do
         [ -n "$o" ] || continue
+        if [[ "$opts" != no-audio* ]]; then
+            if [[ "$heard" = *$'\n'"$pic"$'\n'* ]] || video_held "$o" "$pic"; then opts+=" mute=yes"; else heard+="$pic"$'\n'; fi
+        fi
         setsid -f mpvpaper -p -o "$opts" "$o" "$pic" >/dev/null 2>&1 7>&-
     done <<< "$desired"
 }
@@ -384,7 +417,7 @@ sync_scenes() {
         [ -z "$off" ] || break
         pic=$(map_get "$o")
         [ -n "$pic" ] && [ -f "$pic" ] && is_scene "$pic" || continue
-        mapfile -d '' -t args < <(lwe_args "$pic")
+        mapfile -d '' -t args < <(lwe_args "$pic" "$o")
         flags=$(printf '%q ' "${args[@]}")
         flags_for[$flags]="$flags"
         outs_for[$flags]+="$o"$'\t'"$(we_fit "$pic")"$'\t'"$(scene_dir "$pic")"$'\n'
@@ -425,6 +458,10 @@ sync_scenes() {
         [ "$key" = "running" ] && { next+="$line"$'\n'; continue; }
         next+="$line"$'\n'
         eval "args=($line)"
+        if lwe_has_sound_hold; then
+            mkdir -p -m 700 "$SOUND_STATUS"
+            for o in ${key//+/ }; do printf '?\n' > "$SOUND_STATUS/$o"; done
+        fi
         # Hyprland-launched processes may lack XDG_SESSION_TYPE, which the renderer needs to pick Wayland.
         XDG_SESSION_TYPE=wayland setsid -f linux-wallpaperengine "${args[@]}" >"${LWE_LOG%.log}-$key.log" 2>&1 7>&-
         spawned+=("${LWE_LOG%.log}-$key.log")

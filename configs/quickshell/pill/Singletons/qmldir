@@ -35,6 +35,7 @@ singleton Taildrop Taildrop.qml
 singleton BtPair BtPair.qml
 singleton WallEngine WallEngine.qml
 singleton WallGame WallGame.qml
+singleton WallSound WallSound.qml
 singleton WallCycle WallCycle.qml
 singleton WallCover WallCover.qml
 singleton Workshop Workshop.qml

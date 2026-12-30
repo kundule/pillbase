@@ -160,7 +160,18 @@ PillSurface {
 
     holdsFocus: searching
 
+    /** The list of wallpaper sounds, one switch per screen (WallSoundMenu) */
+    property bool soundList: false
+
+    function back() {
+        const was = soundList;
+        soundList = false;
+        return was;
+    }
+
     function handleKey(e) {
+        if (soundList && soundMenu.handleKey(e))
+            return true;
         if (!searching && e.text.length === 1 && e.text > " ")
             startSearch(e.text);
         else if (e.key === Qt.Key_Left || e.key === Qt.Key_Right)
@@ -240,7 +251,9 @@ PillSurface {
         Qt.callLater(searchField.input.forceActiveFocus);
     }
 
-    onActiveChanged: if (active) {
+    onActiveChanged: if (!active) {
+        soundList = false;
+    } else {
         searching = false;
         editingDir = false;
         query = "";
@@ -458,6 +471,7 @@ PillSurface {
      */
     Rectangle {
         id: soundBtn
+        objectName: "wall-sound"
         anchors.verticalCenter: filterRow.verticalCenter
         anchors.right: filterRow.left
         anchors.rightMargin: Theme.sp.m * root.s
@@ -487,10 +501,31 @@ PillSurface {
             onClicked: (e) => {
                 if (e.button === Qt.RightButton)
                     Quickshell.execDetached(["sh", Quickshell.env("HOME") + "/.config/hypr/scripts/open-surface.sh", "liveWall"]);
+                else if (WallSound.live.length > 1)
+                    root.soundList = !root.soundList;
                 else
                     WallEngine.toggleSound();
             }
         }
+    }
+
+    /** A click anywhere else in the panel only closes the list. */
+    MouseArea {
+        anchors.fill: parent
+        z: 45
+        enabled: root.soundList
+        onClicked: root.soundList = false
+        onWheel: (w) => w.accepted = true
+    }
+
+    WallSoundMenu {
+        id: soundMenu
+        s: root.s
+        open: root.soundList && WallSound.live.length > 1
+        anchors.top: soundBtn.bottom
+        anchors.topMargin: Theme.sp.xs * root.s
+        anchors.right: filterRow.right
+        z: 50
     }
 
     SurfaceHeader {
@@ -1004,7 +1039,7 @@ PillSurface {
             spacing: Theme.sp.l * root.s
             visible: soundArea.containsMouse && root.monHover.length === 0
 
-            HintKey { key: "Click"; caption: WallEngine.sound ? "Mute wallpapers" : "Wallpaper sound" }
+            HintKey { key: "Click"; caption: WallSound.live.length > 1 ? "Choose what plays" : WallEngine.sound ? "Mute wallpapers" : "Wallpaper sound" }
             HintKey { key: "Right-click"; caption: "Sound and options" }
         }
 
