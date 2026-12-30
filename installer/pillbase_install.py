@@ -294,7 +294,7 @@ def _build_plan(manifest, info, choices):
         rows = [r for r in rows if r["group"] == "core" or r["id"] in optional]
 
     repos, native, aur, fb, skipped, manual = [], [], [], [], [], []
-    optional_native = set()
+    optional_native, ids = set(), {}
     atom_repos = {}
     for r in rows:
         if r["action"] == "skip":
@@ -314,12 +314,14 @@ def _build_plan(manifest, info, choices):
         if r["repo"] and r["repo"] not in repos:
             repos.append(r["repo"])
         (aur if r["aur"] else native).append(r["target"])
+        ids[r["target"]] = r["id"]
         atom_repos[r["target"]] = r["repo"]
         if not r["aur"] and not r["required"]:
             optional_native.add(r["target"])
     return {"repos": repos, "native": native, "aur": aur, "fallbacks": fb,
             "skipped": skipped, "optional_native": optional_native,
-            "manual": manual, "atom_repos": atom_repos}
+            "manual": manual, "atom_repos": atom_repos, "ids": ids,
+            "required": {r["id"] for r in rows if r["required"]}}
 
 
 def _aur_install_argv(names, family, aur_choice):
@@ -726,22 +728,31 @@ def _seed_update_baseline(source, config_root, dry, kept=()):
     return True, ""
 
 
-def _report(plan, failures, notes, info, choices, args, do_pkgs, dry):
-    """The closing report: a package tally, the next steps, and anything still owed."""
+def _report(plan, failures, notes, info, choices, args, do_pkgs, dry, lost, configs_ok):
+    """
+    The closing report: a package tally, the next steps, and anything still owed. lost holds the ids of the
+    planned packages that did not land; a required one, or the configs, makes the title say so.
+    """
     tally = None
     if do_pkgs:
         parts = []
-        landed = plan["native"] + plan["aur"]
+        landed = [name for name in plan["native"] + plan["aur"] if plan["ids"][name] not in lost]
+        built = [fid for fid, _, _ in plan["fallbacks"] if fid not in lost]
         if landed:
             parts.append(f"{len(landed)} new")
-        if plan["fallbacks"]:
-            parts.append(f"{len(plan['fallbacks'])} built")
+        if built:
+            parts.append(f"{len(built)} built")
         if plan["skipped"]:
             parts.append(f"{len(plan['skipped'])} already here")
+        if lost:
+            parts.append(f"{len(lost)} missing")
         if parts:
             tally = ("would add " if dry else "") + " · ".join(parts)
 
+    missing = sorted(lost & plan["required"]) + ([] if configs_ok else ["the configs"])
     steps = []
+    if missing:
+        steps.append(("run this again", "safe: skips what is installed, keeps your settings"))
     if dry:
         steps.append(("dry run", "nothing changed, a real run ends like this"))
     steps.append(("log back in", "fish and the input group need a fresh session"))
@@ -761,6 +772,11 @@ def _report(plan, failures, notes, info, choices, args, do_pkgs, dry):
         attention.append((step, cmd))
 
     title = "Dry run complete" if dry else "Pillbase is in"
+    if missing:
+        title = f"Pillbase is not complete, {len(missing)} required part{'' if len(missing) == 1 else 's'} missing"
+        attention.append(("Still missing", ", ".join(missing)))
+        # --reinstall, or install.sh stops at the configs that are already there
+        attention.append(("Run this again", f"sh {shlex.quote(str(Path(__file__).resolve().parent.parent / 'install.sh'))} --reinstall"))
     tui.closing(title, tally, steps, attention, notes or None)
 
 
@@ -845,6 +861,7 @@ def run(args):
     # Settled now: restoring settings and the seeds change what these look at.
     update, ai_off = _is_update(info), _ai_off(info, choices)
     failures, notes = [], []
+    lost = set()  # ids of planned packages that did not land
 
     def record(ok, detail, step, hint):
         if not ok:
@@ -902,22 +919,28 @@ def run(args):
                 if family == "fedora":
                     batch = [*batch, "--skip-broken"]
                 ok, detail = _run(pkg.privileged(batch, family), dry)
-                if ok or dry:
-                    record(ok, detail, "Install packages",
-                           "Re-run; a single failed package will not block the rest.")
-                else:
-                    for name in plan["native"]:
-                        argv = pkg.privileged(pkg.install_argv([name], family), family)
-                        ok, detail = _run(argv, dry)
-                        if not ok and name in plan["optional_native"]:
-                            notes.append(f"Optional package {name} did not install, skipped.")
-                            continue
-                        record(ok, detail, f"Install {name}",
-                               "Install this one package by hand, then re-run.")
+                left = [] if ok else plan["native"]
+                if ok and family == "fedora" and not dry:
+                    # --skip-broken leaves packages out and still calls it a success
+                    left = [name for name in plan["native"] if not pkg.rpm_provided(name)]
+                for name in left:
+                    argv = pkg.privileged(pkg.install_argv([name], family), family)
+                    ok, detail = _run(argv, dry)
+                    if not ok:
+                        lost.add(plan["ids"][name])
+                    if not ok and name in plan["optional_native"]:
+                        notes.append(f"Optional package {name} did not install, skipped.")
+                        continue
+                    record(ok, detail, f"Install {name}",
+                           "Install this one package by hand, then re-run.")
 
             # e. the AUR batch, unwrapped, the helper escalates itself. Same
             #    per-package retry on a batch abort.
-            if plan["aur"]:
+            if plan["aur"] and not dry and pkg.aur_helper() is None:
+                lost.update(plan["ids"][name] for name in plan["aur"])
+                notes.append("AUR packages skipped, there is no helper to build them: "
+                             + " ".join(plan["aur"]))
+            elif plan["aur"]:
                 argv = _aur_install_argv(plan["aur"], family, choices["aur_choice"])
                 ok, detail = _run(argv, dry)
                 if ok or dry:
@@ -927,6 +950,8 @@ def run(args):
                     for name in plan["aur"]:
                         one = _aur_install_argv([name], family, choices["aur_choice"])
                         ok, detail = _run(one, dry)
+                        if not ok:
+                            lost.add(plan["ids"][name])
                         record(ok, detail, f"Install AUR {name}",
                                "Build this AUR package by hand, then re-run.")
 
@@ -944,13 +969,16 @@ def run(args):
                     if not ok:
                         record(ok, detail, f"Fallback {fid} ({handler})",
                                "Follow the project's own install steps for this one.")
+                        lost.add(fid)
                         break
 
             # g. wire up uinput on every family, the dotool handler's last steps.
             #    Skipped only when the dotool fallback already ran them (off Arch),
             #    so uinput ends up set up everywhere with no double work.
             dotool_fb = any(handler == "dotool" for _, handler, _ in plan["fallbacks"])
-            if not dotool_fb:
+            if "dotool" in lost:
+                notes.append("dotool did not install, so its uinput setup was left for the next run.")
+            elif not dotool_fb:
                 for step in fallbacks.steps_for("dotool", {"id": "dotool"}, family)[4:]:
                     if "run" in step:
                         ok, detail = _run(step["run"], dry)
@@ -960,18 +988,24 @@ def run(args):
                            "Add yourself to the input group and reload udev by hand.")
 
             # h. services: enable on systemd, print the manual commands otherwise.
+            #    One whose package did not land has nothing to enable.
+            no_service = {name for name, pid in (("NetworkManager", "networkmanager"), ("bluetooth", "bluez"))
+                          if pid in lost}
+            for name in sorted(no_service):
+                notes.append(f"{name} did not install, so its service was not enabled.")
             if info["init"] == "systemd":
                 if _active("systemd-networkd") or _active("iwd"):
                     notes.append("Another network manager is active, left NetworkManager "
                                  "alone. The Link surface wants NetworkManager.")
-                else:
+                elif "NetworkManager" not in no_service:
                     ok, detail = _run(
                         [distro.ROOT, "systemctl", "enable", "--now", "NetworkManager.service"], dry)
                     record(ok, detail, "Enable NetworkManager",
                            "Enable NetworkManager.service yourself.")
-                ok, detail = _run(
-                    [distro.ROOT, "systemctl", "enable", "--now", "bluetooth.service"], dry)
-                record(ok, detail, "Enable bluetooth", "Enable bluetooth.service yourself.")
+                if "bluetooth" not in no_service:
+                    ok, detail = _run(
+                        [distro.ROOT, "systemctl", "enable", "--now", "bluetooth.service"], dry)
+                    record(ok, detail, "Enable bluetooth", "Enable bluetooth.service yourself.")
                 if shutil.which("hyprsunset"):
                     ok, detail = _run(
                         ["systemctl", "--user", "enable", "--now", "hyprsunset.service"], dry)
@@ -982,6 +1016,8 @@ def run(args):
                                  "Install it and run: systemctl --user enable --now hyprsunset.service")
             elif info["init"] == "openrc" and choices["services"]:
                 for name in ("NetworkManager", "bluetooth"):
+                    if name in no_service:
+                        continue
                     ok, detail = _shell(_openrc_service_shell(name), dry)
                     record(ok, detail, f"Enable {name}", f"Enable {name} with rc-update yourself.")
             else:
@@ -1018,7 +1054,7 @@ def run(args):
         # k. deploy the configs and make them portable. A copytree or write
         #    that hits an OSError mid-iteration is recorded and stepped past,
         #    so a real run still finishes with a report instead of a traceback.
-        saved_edits, kept, deployed = [], [], False
+        saved_edits, kept, deployed, portable = [], [], False, False
         try:
             if not dry:
                 subprocess.run(["sh", str(Path(args.source) / "hypr" / "scripts" / "migrate-names.sh")])
@@ -1049,6 +1085,7 @@ def run(args):
                                             src=args.source):
                 head = "would neutralize" if dry else "neutralized"
                 print(f"  {head}: {action['step']}")
+            portable = True
         except OSError as exc:
             record(False, str(exc), "Neutralize configs",
                    "Check ~/.config permissions and re-run the installer.")
@@ -1150,6 +1187,8 @@ def run(args):
                             ok, detail = _shell(step["shell"], dry)
                         record(ok, detail, "Install Brave",
                                "Install Brave by hand.")
+                        if not ok:
+                            break
                 elif pkg.is_installed(target, family):
                     notes.append("Brave is already installed.")
                 elif distro.is_aur(brave_pkg, family):
@@ -1175,7 +1214,7 @@ def run(args):
         if keepalive_stop:
             keepalive_stop()
 
-    _report(plan, failures, notes, info, choices, args, do_pkgs, dry)
+    _report(plan, failures, notes, info, choices, args, do_pkgs, dry, lost, deployed and portable)
     return 0
 
 

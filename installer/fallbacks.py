@@ -10,6 +10,7 @@ either {"desc": ..., "run": [argv...]} for a plain command, or
 {"desc": ..., "shell": "..."} when it needs a pipe or a redirect. The installer
 decides when and how to execute them; this module only describes the work.
 """
+import hashlib
 import os
 import shlex
 import shutil
@@ -34,12 +35,18 @@ BIN_DIR = os.path.expanduser("~/.local/bin")
 BUILD_DIR = os.path.expanduser("~/.cache/pillbase/build")
 
 
-def _clone_step(desc, url, name, extra_args=""):
-    """One shell step that clears the build subdir and clones url into it fresh."""
+def _clone_step(desc, url, name, tag, commit):
+    """
+    One shell step that clears the build subdir and clones url's tag into it fresh. A tag can be
+    moved, so nothing gets built unless it is still the full commit pinned here.
+    """
     dest = shlex.quote(os.path.join(BUILD_DIR, name))
     return {"desc": desc,
             "shell": f"mkdir -p {shlex.quote(BUILD_DIR)} && rm -rf {dest} && "
-                     f"git clone {extra_args}{shlex.quote(url)} {dest}"}
+                     f"git clone --depth 1 --branch {tag} {shlex.quote(url)} {dest} && "
+                     f'{{ got="$(git -C {dest} rev-parse HEAD)"; [ "$got" = {commit} ] || '
+                     f'{{ echo "{name} {tag} is commit $got now, not the {commit} this installer was '
+                     f'checked with, so it was not built." >&2; rm -rf {dest}; exit 1; }}; }}'}
 
 
 def _in_build(name, cmd):
@@ -92,14 +99,54 @@ def _dotool_build_deps(family):
             "run": _pm_install(family, *deps.get(family, deps["debian"]))}
 
 
+# The commit each tag pointed at when it was pinned: git ls-remote <url> '<tag>*', the ^{} line when there is one.
+SWWW_TAG, SWWW_COMMIT = "v0.11.2", "a2864804e48533f4c70c63930d8cb24b394288ec"
+DOTOOL_TAG, DOTOOL_COMMIT = "1.6", "180af21c46dcc848d93dbec2644c011f4eea1592"
 # Bumping GHOSTTY_TAG means matching ZIG_VERSION to the minimum_zig_version in its build.zig.zon.
-GHOSTTY_TAG = "v1.3.1"
+GHOSTTY_TAG, GHOSTTY_COMMIT = "v1.3.1", "332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28"
 ZIG_VERSION = "0.15.2"
 # Official tarball sha256 per `uname -m`, from ziglang.org/download/index.json.
 ZIG_SHA256 = {
     "x86_64": "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239",
     "aarch64": "958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f",
 }
+
+
+# sha256 of Terra's signing key per Fedora release, https://repos.fyralabs.com/terra<release>/key.asc. The same
+# files are in github.com/terrapkg/packages, anda/terra/gpg-keys; add the next release from there.
+TERRA_KEY_SHA256 = {
+    "42": "a566bfa1809c3751669075d9c54a28ad21322e2d4b30047c89c1d65acc37aded",
+    "43": "5dc85eb2d7d8a2e630dba443e33b6c5a298626ebd4b3b637e02cef487590bc8f",
+    "44": "77e2f7e36fe522c4c14d509741cadf83308b67b69800cf1ddc9ff8539925f468",
+    "45": "411e0c66b22a3f3d79651c05b13c0dbcd9edd72f6839e5e33d1fd5e1c6248f7b",
+    "rawhide": "0b78f3bb259cadbc22b4e76f04b21a634ce6bd7141ce2e5436699bdd179db2b9",
+}
+
+
+def _terra_step(os_release_path="/etc/os-release"):
+    """
+    One shell step that adds the Terra repo. Terra's own instructions pass --nogpgcheck, since its key
+    comes inside the package being installed. Here the key is downloaded first and compared with the
+    pinned sha256, then handed to dnf (4 and 5 alike) to check that package with. Skipped when the repo
+    is already there: dnf refuses a --repofrompath with the name of a repo it knows.
+    """
+    data = distro._os_release(os_release_path)
+    release = data.get("VERSION_ID", "")
+    if data.get("REDHAT_BUGZILLA_PRODUCT_VERSION") == "rawhide":
+        release = "rawhide"  # what dnf calls it too, while VERSION_ID is already the next number
+    desc = "add the fyralabs Terra repo, a third-party repo that ships ghostty for fedora"
+    have = "rpm -q terra-release >/dev/null 2>&1 || "
+    sha = TERRA_KEY_SHA256.get(release)
+    if not sha:
+        msg = "This installer has no checked Terra signing key for this Fedora release, so the repo was not added."
+        return {"desc": desc, "shell": f"{have}{{ echo '{msg}' >&2; exit 1; }}"}
+    url = f"https://repos.fyralabs.com/terra{release}"
+    return {"desc": desc,
+            "shell": f'{have}{{ k="$(mktemp)" && curl -fsSL -o "$k" {url}/key.asc && '
+                     f'echo "{sha}  $k" | sha256sum -c --quiet - && '
+                     f"{distro.ROOT} dnf install -y --repofrompath terra,{url} "
+                     '--setopt=terra.gpgcheck=1 --setopt="terra.gpgkey=file://$k" terra-release && '
+                     'rm -f "$k"; }'}
 
 
 def _zig_ensure_step():
@@ -145,8 +192,8 @@ def _cargo(pkg, family):
         release = os.path.join(BUILD_DIR, "swww", "target", "release")
         return [
             _swww_build_deps(family),
-            _clone_step("no swww crate on crates.io, clone the source from github",
-                        "https://github.com/LGFae/swww", "swww", extra_args="--depth 1 --branch v0.11.2 "),
+            _clone_step("no swww crate on crates.io, clone the %s source from github" % SWWW_TAG,
+                        "https://github.com/LGFae/swww", "swww", SWWW_TAG, SWWW_COMMIT),
             {"desc": "make sure cargo is here, then build swww and swww-daemon (release)",
              "shell": _CARGO_PREP + "; " + _in_build("swww", "cargo build --release"), "compiles": True},
             {"desc": "install both swww binaries into ~/.local/bin, no root needed",
@@ -171,9 +218,7 @@ def _ghostty(pkg, family):
     """
     if family == "fedora":
         return [
-            {"desc": "add the fyralabs Terra repo, a third-party repo that ships ghostty for fedora",
-             "shell": distro.ROOT + " dnf install -y --nogpgcheck "
-                      "--repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' terra-release"},
+            _terra_step(),
             {"desc": "install ghostty from Terra",
              "run": [distro.ROOT, "dnf", "install", "-y", "ghostty"]},
         ]
@@ -181,8 +226,7 @@ def _ghostty(pkg, family):
     return [
         _zig_ensure_step(),
         _clone_step("no ghostty package here, clone the %s source (the build needs the exact Zig it pins)" % GHOSTTY_TAG,
-                    "https://github.com/ghostty-org/ghostty", "ghostty",
-                    extra_args="--depth 1 --branch %s " % GHOSTTY_TAG),
+                    "https://github.com/ghostty-org/ghostty", "ghostty", GHOSTTY_TAG, GHOSTTY_COMMIT),
         {"desc": "compile a release build with Zig as you, staged for /usr",
          "shell": 'export PATH="$HOME/.local/bin:$PATH"; '
                   + _in_build("ghostty", "DESTDIR=%s zig build -j${CARGO_BUILD_JOBS:-1} --prefix /usr -Doptimize=ReleaseFast" % stage), "compiles": True},
@@ -193,21 +237,29 @@ def _ghostty(pkg, family):
 
 def _dotool(pkg, family):
     """
-    Build dotool from sourcehut, then wire up uinput. The build installs the
-    binaries and the project's own 0620 udev rule, but that mode leaves an
+    Build dotool from sourcehut, then wire up uinput. Its build.sh only ever runs
+    as the user, into a staging folder; root copies the files out of there. They
+    include the project's own 0620 udev rule, but that mode leaves an
     EACCES on /dev/uinput, so we drop in a 0660 rule and add the user to the
     input group, which is the fix the rice already runs on.
     """
     rule = ('KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", '
             'MODE="0660", OPTIONS+="static_node=uinput"')
+    stage = os.path.join(BUILD_DIR, "dotool", "stage")
+    staged = lambda *paths: " ".join(shlex.quote(os.path.join(stage, p)) for p in paths)
     return [
         _dotool_build_deps(family),
-        _clone_step("no dotool package off arch, clone it from sourcehut",
-                    "https://git.sr.ht/~geb/dotool", "dotool", extra_args="--depth 1 --branch 1.6 "),
-        {"desc": "build the binaries (needs go, libxkbcommon-dev and scdoc)",
-         "shell": _in_build("dotool", "./build.sh"), "compiles": True},
-        {"desc": "install dotool, dotoolc and dotoold plus the man page",
-         "shell": _in_build("dotool", distro.ROOT + " ./build.sh install")},
+        _clone_step("no dotool package off arch, clone the %s source from sourcehut" % DOTOOL_TAG,
+                    "https://git.sr.ht/~geb/dotool", "dotool", DOTOOL_TAG, DOTOOL_COMMIT),
+        {"desc": "build the binaries as you and stage them (needs go, libxkbcommon-dev and scdoc)",
+         "shell": _in_build("dotool", "./build.sh && DOTOOL_DESTDIR=%s ./build.sh install" % shlex.quote(stage)),
+         "compiles": True},
+        {"desc": "copy the staged dotool, dotoolc and dotoold, the udev rule and the man page into place",
+         "shell": " && ".join([
+             "%s install -Dm755 %s -t /usr/local/bin" % (distro.ROOT, staged(
+                 "usr/local/bin/dotool", "usr/local/bin/dotoolc", "usr/local/bin/dotoold")),
+             "%s install -Dm644 %s -t /etc/udev/rules.d" % (distro.ROOT, staged("etc/udev/rules.d/80-dotool.rules")),
+             "%s install -Dm644 %s -t /usr/share/man/man1" % (distro.ROOT, staged("usr/share/man/man1/dotool.1"))])},
         {"desc": "load the uinput module now and keep it loading on every boot",
          "shell": "%s modprobe uinput && echo uinput | %s tee /etc/modules-load.d/uinput.conf"
                   % (distro.ROOT, distro.ROOT)},
@@ -336,6 +388,112 @@ def present(fallback_id, pkg):
     return False
 
 
+def _stub(folder, name, body):
+    """A stand-in command for the checks below."""
+    path = os.path.join(folder, name)
+    with open(path, "w") as fh:
+        fh.write("#!/bin/sh\n" + body + "\n")
+    os.chmod(path, 0o755)
+
+
+def _check_clone():
+    """A clone only stands when the tag is still the pinned commit, for annotated tags too."""
+    global BUILD_DIR
+    real = BUILD_DIR
+    with tempfile.TemporaryDirectory() as tmp:
+        BUILD_DIR = os.path.join(tmp, "build")
+        repo = os.path.join(tmp, "repo")
+
+        def git(*args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", repo, *args],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        def clone(commit):
+            step = _clone_step("x", "file://" + repo, "thing", "1.0", commit)
+            return subprocess.run(["sh", "-c", step["shell"]], capture_output=True, text=True)
+
+        try:
+            os.mkdir(repo)
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "one")
+            git("tag", "-a", "1.0", "-m", "one")
+            pinned = git("rev-parse", "HEAD")
+            assert clone(pinned).returncode == 0 and os.path.isdir(os.path.join(BUILD_DIR, "thing"))
+            git("commit", "-q", "--allow-empty", "-m", "two")
+            git("tag", "-f", "-a", "1.0", "-m", "moved")
+            moved = clone(pinned)
+            assert moved.returncode != 0 and pinned in moved.stderr and git("rev-parse", "HEAD") in moved.stderr
+            assert not os.path.exists(os.path.join(BUILD_DIR, "thing")), "a moved tag leaves nothing to build"
+        finally:
+            BUILD_DIR = real
+
+
+def _check_terra():
+    """The Terra repo only goes in with a checked key, with stand-ins for rpm, curl, sudo and dnf."""
+    with tempfile.TemporaryDirectory() as tmp:
+        osr = os.path.join(tmp, "os-release")
+
+        def step(text):
+            with open(osr, "w") as fh:
+                fh.write(text)
+            return _terra_step(osr)["shell"]
+
+        for release in TERRA_KEY_SHA256:
+            sh = step("VERSION_ID=99\nREDHAT_BUGZILLA_PRODUCT_VERSION=rawhide\n" if release == "rawhide"
+                      else f"VERSION_ID={release}\n")
+            assert f"/terra{release}/key.asc" in sh and TERRA_KEY_SHA256[release] in sh, release
+            assert "nogpgcheck" not in sh and "terra.gpgcheck=1" in sh and "terra.gpgkey=file://" in sh
+        sh = step("VERSION_ID=43\n")
+
+        bins = os.path.join(tmp, "bin")
+        os.mkdir(bins)
+        log = os.path.join(tmp, "log")
+        _stub(bins, "sudo", 'exec "$@"')
+        _stub(bins, "dnf", f'echo "$@" >> {log}')
+        # $3 is curl's -o file
+        _stub(bins, "curl", 'printf key > "$3"')
+        _stub(bins, "rpm", "exit 1")
+
+        def go(cmd):
+            open(log, "w").close()
+            env = {"PATH": bins + ":/usr/bin:/bin", "TMPDIR": tmp}
+            done = subprocess.run(["sh", "-c", cmd], env=env, capture_output=True, text=True)
+            with open(log) as fh:
+                return done, fh.read()
+
+        done, ran = go(sh)
+        assert done.returncode != 0 and not ran, "another key than the pinned one stops before dnf"
+        good = sh.replace(TERRA_KEY_SHA256["43"], hashlib.sha256(b"key").hexdigest())
+        done, ran = go(good)
+        assert done.returncode == 0 and "--repofrompath terra,https://repos.fyralabs.com/terra43 " in ran, done
+        done, ran = go(step("VERSION_ID=99\n"))
+        assert done.returncode != 0 and not ran and "no checked Terra signing key" in done.stderr
+        _stub(bins, "rpm", "exit 0")
+        done, ran = go(good)
+        assert done.returncode == 0 and not ran, "a repo that is there already is left alone"
+
+
+def _check_dotool_install():
+    """Root runs nothing of dotool's own: it only copies the staged files to where build.sh puts them."""
+    build, copy = steps_for("dotool", {"id": "dotool"}, "debian")[2:4]
+    assert distro.ROOT not in build["shell"].split() and "DOTOOL_DESTDIR=" in build["shell"]
+    assert "build.sh" not in copy["shell"]
+    assert all(part.startswith(distro.ROOT + " install -Dm") for part in copy["shell"].split(" && "))
+    with tempfile.TemporaryDirectory() as tmp:
+        stage, root = os.path.join(BUILD_DIR, "dotool", "stage"), os.path.join(tmp, "root")
+        want = {"usr/local/bin/dotool": 0o755, "usr/local/bin/dotoolc": 0o755, "usr/local/bin/dotoold": 0o755,
+                "etc/udev/rules.d/80-dotool.rules": 0o644, "usr/share/man/man1/dotool.1": 0o644}
+        for f in want:
+            path = Path(tmp, "stage", f)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f)
+        _stub(tmp, distro.ROOT, 'exec "$@"')
+        sh = copy["shell"].replace(stage, os.path.join(tmp, "stage")).replace(" -t /", f" -t {root}/")
+        subprocess.run(["sh", "-c", "umask 077; " + sh], env={"PATH": tmp + ":/usr/bin:/bin"}, check=True)
+        got = {str(p.relative_to(root)): p.stat().st_mode & 0o777 for p in Path(root).rglob("*") if p.is_file()}
+        assert got == want, got
+
+
 def _selftest():
     m = load_manifest()
     seen = set()
@@ -350,6 +508,10 @@ def _selftest():
                 assert "desc" in s and ("run" in s or "shell" in s), \
                     "bad step for %s on %s: %r" % (fb, fam, s)
         seen.add(fb)
+
+    _check_clone()
+    _check_terra()
+    _check_dotool_install()
 
     # an unknown id gets no steps
     assert steps_for("nope", {}, "debian") == []

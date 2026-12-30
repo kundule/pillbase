@@ -201,6 +201,11 @@ def _selftest():
     assert native_name(by_id["swww"], "gentoo") == "gui-apps/awww"
     assert native_name(by_id["hyprpolkitagent"], "gentoo") == "sys-auth/hyprpolkitagent"
 
+    # app-install.sh unpacks with bsdtar; core and named everywhere, so the updater's missing check sees it
+    assert by_id["bsdtar"]["group"] == "core"
+    assert [native_name(by_id["bsdtar"], f) for f in FAMILIES] == [
+        "libarchive", "libarchive-tools", "bsdtar", "bsdtar", "app-arch/libarchive"]
+
     # resolve rule
     assert resolve(by_id["bluez-utils"], "debian") == ("skip", None)
     assert resolve(by_id["bluez-utils"], "arch") == ("native", "bluez-utils")

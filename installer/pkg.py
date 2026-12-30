@@ -50,6 +50,14 @@ def is_installed(name, family):
         return False
 
 
+def rpm_provided(name):
+    """Whether an installed rpm has or provides this name, read-only like is_installed."""
+    try:
+        return subprocess.run(["rpm", "-q", "--whatprovides", name], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
 def aur_helper():
     """The AUR helper on PATH, yay preferred over paru, or None when neither is."""
     for helper in ("yay", "paru"):
@@ -120,7 +128,8 @@ def enable_repo_argv(repo, family):
     Turn a manifest repo string into the ordered argv steps that enable it. Always
     a list of argvs so the caller runs them with one loop: copr first pulls the
     dnf plugin that ships the copr subcommand (absent on a minimal Fedora) then
-    enables the repo; obs adds the repo then refreshes to import its signing key;
+    enables the repo; obs adds the repo unless it is there (zypper fails on a
+    repeat) then refreshes to import its signing key;
     ppa applies only on an Ubuntu-like box and returns [] on plain Debian, where
     the package must come from the distro's own archive instead; overlay pulls
     eselect-repository, enables the overlay unless portage already knows it
@@ -169,7 +178,8 @@ def enable_repo_argv(repo, family):
                f"{project.replace(':', ':/')}/{_obs_build_target()}/")
         alias = project.replace(":", "_")
         return [
-            ["zypper", "--non-interactive", "addrepo", url, alias],
+            ["sh", "-c", f"[ -e /etc/zypp/repos.d/{alias}.repo ] || "
+                         f"zypper --non-interactive addrepo {url} {alias}"],
             ["zypper", "--non-interactive", "--gpg-auto-import-keys", "refresh"],
         ]
     raise ValueError(f"cannot enable repo {repo!r} on family {family!r}")
@@ -365,10 +375,9 @@ def _selftest():
     checks += 3
 
     obs = enable_repo_argv("obs:home:AvengeMedia:danklinux", "suse")
-    assert obs[0] == ["zypper", "--non-interactive", "addrepo",
-                      "https://download.opensuse.org/repositories/"
-                      "home:/AvengeMedia:/danklinux/%s/" % _obs_build_target(),
-                      "home_AvengeMedia_danklinux"]
+    assert obs[0] == ["sh", "-c", "[ -e /etc/zypp/repos.d/home_AvengeMedia_danklinux.repo ] || "
+                      "zypper --non-interactive addrepo https://download.opensuse.org/repositories/"
+                      "home:/AvengeMedia:/danklinux/%s/ home_AvengeMedia_danklinux" % _obs_build_target()]
     assert obs[1] == ["zypper", "--non-interactive", "--gpg-auto-import-keys", "refresh"]
     checks += 2
 
