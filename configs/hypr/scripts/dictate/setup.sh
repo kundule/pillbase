@@ -18,7 +18,12 @@
 #                         forms that would rewrite normal speech
 #   5. icons/       the tray icon (microphone, and slashed when unloaded)
 #
-# Needs: python, curl, tar with bzip2, plus pipewire-audio (pw-record), wtype,
+# Everything fetched is a fixed version: pip packages by number, git repos by
+# commit, and the models and word list by revision and sha256, so a changed or
+# damaged download is refused. When moving to a newer one, change both. (Only on
+# a Python too old or new for those pip packages does pip pick the version.)
+#
+# Needs: python, curl, plus pipewire-audio (pw-record), wtype,
 # wl-clipboard, libpulse (pactl), cava and zenity for the shell side. Whisper
 # also needs git, a C++ compiler, shaderc (glslc), vulkan-icd-loader and your
 # GPU's Vulkan driver (vulkan-intel, vulkan-radeon or nvidia-utils). Without
@@ -30,16 +35,31 @@ set -eu
 
 DIR="${PILLBASE_DICTATE_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pillbase-dictate}"
 MODEL="sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
-MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$MODEL.tar.bz2"
+# The sherpa-onnx author's own copy at a fixed revision. Not the archive on their
+# GitHub releases: that one is replaced in place, with other files in it.
+MODEL_URL="https://huggingface.co/csukuangfj/$MODEL/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114"
+# <sha256> <file>, the big one last so the progress shown is mostly its own
+MODEL_FILES="ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d tokens.txt
+77a29f3e5ac7d37074e0af465391b80f314015d5b97f0f90c6c7767f1d56f428 joiner.int8.onnx
+4d097bae3bac5c96018d5293ba39f1b657296102b142affda40378f38b020f41 decoder.int8.onnx
+92a10bd9c23936ea0566c29f963bc57c2a5df4261b6a8921c39abea66557ca8b encoder.int8.onnx"
 # A tested whisper.cpp commit (after v1.9.5; adds the unix-socket server the
 # service talks to, so Whisper never opens a network port).
 WHISPER_REF="5eaee0cc9024eb9e9a99469199920c8b7f5cb9ec"
+# The headers it is built with (Vulkan 1.4.370). They don't have to match the
+# installed Vulkan loader: the server only links calls that every loader since
+# Vulkan 1.1 has, and looks up the rest while running.
+VULKAN_HEADERS_REF="4112c5f61af56e5327e9088b46d9643f44247cd5"
+SPIRV_HEADERS_REF="fb1379425b16e58dcbdda7be0f8604a7f5cdce78"
+BUILD_TOOLS="cmake==4.5.1 ninja==1.13.2"
 WHISPER_MODEL="ggml-large-v3-q5_0.bin"
 # The service loads this name; point it at another model file to switch
 # (e.g. ln -sf ggml-large-v3-turbo-q8_0.bin "Whisper Large.bin").
 WHISPER_LINK="Whisper Large.bin"
-WHISPER_MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$WHISPER_MODEL"
-WORDS_URL="https://raw.githubusercontent.com/first20hours/google-10000-english/master/google-10000-english-no-swears.txt"
+WHISPER_MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/$WHISPER_MODEL"
+WHISPER_MODEL_SHA="d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"
+WORDS_URL="https://raw.githubusercontent.com/first20hours/google-10000-english/bdf4c221bc120b0b7f6c3f1eff1cc1abb975f8d8/google-10000-english-no-swears.txt"
+WORDS_SHA="d6b3e04f1ac30be6525d41474166c0bff28486ecd8c48dcb0ab9c7c9cc05ed86"
 
 # --cpu-only: skip step 3 (Whisper build and its 1.1 GB model): Parakeet on the
 # CPU only, for machines with little RAM or no Vulkan driver.
@@ -54,7 +74,7 @@ say() { printf '  · %s\n' "$*"; }
 warn() { printf '  ! %s\n' "$*" >&2; }
 die() { printf '  ! %s\n' "$*" >&2; exit 1; }
 
-for c in python3 curl tar; do
+for c in python3 curl sha256sum; do
     command -v "$c" >/dev/null 2>&1 || die "$c not found"
 done
 
@@ -66,17 +86,44 @@ room() {
     [ "${free:-99}" -ge "$1" ] || die "$2 needs about $1 GB of free disk space, and there is $free GB"
 }
 
-# download <url> <file>: picks up where an interrupted one stopped. The file only
-# gets its name once it is complete. 33 is a server that can't resume: start over.
+# download <url> <file> <sha256> <name>: picks up where an interrupted one stopped.
+# The file only gets its name once it is complete and is the expected one.
 download() {
-    rc=0
-    curl -fL --retry 3 -C - --progress-bar -o "$2.part" "$1" || rc=$?
-    case $rc in
-        0) ;;
-        33|22) rm -f "$2.part"; curl -fL --retry 3 --progress-bar -o "$2.part" "$1" || return ;;
-        *) return "$rc" ;;
-    esac
+    if ! is_file "$2.part" "$3"; then
+        rc=0
+        code=$(curl -fL --retry 3 -C - --progress-bar -w '%{http_code}' -o "$2.part" "$1") || rc=$?
+        # A server that can't resume (33), or nothing left to add to a wrong file (416): start over
+        case "$rc $code" in
+            33*|"22 416") rm -f "$2.part"; rc=0; curl -fL --retry 3 --progress-bar -o "$2.part" "$1" || rc=$? ;;
+        esac
+        [ "$rc" = 0 ] || die "The download of $4 stopped early (curl error $rc). Run the setup again to continue"
+        is_file "$2.part" "$3" || {
+            rm -f "$2.part"
+            die "The download of $4 is damaged or not the expected file, so it was deleted. Run the setup again to fetch it once more"
+        }
+    fi
     mv "$2.part" "$2"
+}
+
+# is_file <file> <sha256>
+is_file() { [ -f "$1" ] && [ "$(sha256sum < "$1")" = "$2  -" ]; }
+
+# checkout <folder> <url> <commit>: just that commit
+checkout() {
+    git init -q "$1"
+    git -C "$1" fetch -q --depth 1 "$2" "$3"
+    git -C "$1" -c advice.detachedHead=false checkout -q FETCH_HEAD
+}
+
+# The tested versions for a Python <version>, with ready-made x86_64 and aarch64
+# packages. On any other Python pip picks, rather than having none that fits.
+packages() {
+    case $1 in
+        3.12|3.13|3.14|3.15) echo "sherpa-onnx==2.0.4 numpy==2.5.5 dbus-fast==5.2.0" ;;
+        3.11) echo "sherpa-onnx==2.0.4 numpy==2.4.6 dbus-fast==5.2.0" ;;
+        3.10) echo "sherpa-onnx==2.0.4 numpy==2.2.6 dbus-fast==5.0.24" ;;
+        *) echo "sherpa-onnx numpy dbus-fast" ;;
+    esac
 }
 
 # ── 1. Python environment ──
@@ -85,7 +132,9 @@ if [ -x "$DIR/venv/bin/python" ] && "$DIR/venv/bin/python" -c "import sherpa_onn
 else
     say "Setting up the Python environment"
     [ -x "$DIR/venv/bin/python" ] || python3 -m venv "$DIR/venv"
-    "$DIR/venv/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check sherpa-onnx numpy dbus-fast
+    py=$("$DIR/venv/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+    # shellcheck disable=SC2046  # one word per package
+    "$DIR/venv/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check $(packages "$py")
 fi
 
 # ── 2. Parakeet ──
@@ -93,19 +142,17 @@ if [ -f "$DIR/models/$MODEL/encoder.int8.onnx" ]; then
     say "Parakeet model already downloaded"
 else
     say "Downloading the Parakeet model (~630 MB)"
-    room 2 "The Parakeet model"
-    tmp="$DIR/models/.download.tar.bz2"
-    [ -f "$tmp" ] || download "$MODEL_URL" "$tmp"
-    # unpacked beside its final place, so an interrupted unpack never looks finished
-    rm -rf "$DIR/models/.unpack"
-    mkdir "$DIR/models/.unpack"
-    if ! tar xjf "$tmp" -C "$DIR/models/.unpack"; then
-        rm -rf "$tmp" "$DIR/models/.unpack"
-        die "The Parakeet download was damaged. Run the setup again to fetch it once more"
-    fi
+    room 1 "The Parakeet model"
+    # gathered beside its final place, so an interrupted download never looks finished
+    tmp="$DIR/models/.parakeet"
+    mkdir -p "$tmp"
+    echo "$MODEL_FILES" | while read -r sha f; do
+        [ -f "$tmp/$f" ] || download "$MODEL_URL/$f" "$tmp/$f" "$sha" "the Parakeet model"
+    done
     rm -rf "${DIR:?}/models/$MODEL"
-    mv "$DIR/models/.unpack/$MODEL" "$DIR/models/$MODEL"
-    rm -rf "$DIR/models/.unpack" "$tmp"
+    mv "$tmp" "$DIR/models/$MODEL"
+    # what an interrupted older setup left
+    rm -rf "$DIR/models/.unpack" "$DIR/models/.download.tar.bz2" "$DIR/models/.download.tar.bz2.part"
 fi
 
 # ── 3. Whisper (GPU) ──
@@ -126,14 +173,11 @@ elif whisper_deps; then
     rm -rf "$B"
     mkdir -p "$B"
     python3 -m venv "$B/tools"
-    "$B/tools/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check cmake ninja
-    git init -q "$B/whisper.cpp"
-    git -C "$B/whisper.cpp" fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_REF"
-    git -C "$B/whisper.cpp" -c advice.detachedHead=false checkout -q FETCH_HEAD
-    vk=$(sed -n 's/^Version: *//p' /usr/lib/pkgconfig/vulkan.pc 2>/dev/null || true)
-    git clone -q --depth 1 ${vk:+-b v$vk} https://github.com/KhronosGroup/Vulkan-Headers.git "$B/Vulkan-Headers" 2>/dev/null ||
-        git clone -q --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git "$B/Vulkan-Headers"
-    git clone -q --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git "$B/SPIRV-Headers"
+    # shellcheck disable=SC2086  # one word per package
+    "$B/tools/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check $BUILD_TOOLS
+    checkout "$B/whisper.cpp" https://github.com/ggml-org/whisper.cpp.git "$WHISPER_REF"
+    checkout "$B/Vulkan-Headers" https://github.com/KhronosGroup/Vulkan-Headers.git "$VULKAN_HEADERS_REF"
+    checkout "$B/SPIRV-Headers" https://github.com/KhronosGroup/SPIRV-Headers.git "$SPIRV_HEADERS_REF"
     PATH="$B/tools/bin:$PATH"
     cmake -S "$B/SPIRV-Headers" -B "$B/SPIRV-Headers/build" -G Ninja -Wno-deprecated -DCMAKE_INSTALL_PREFIX="$B/prefix" \
         -DSPIRV_HEADERS_ENABLE_TESTS=OFF >/dev/null
@@ -160,7 +204,7 @@ if [ -x "$DIR/whisper/whisper-server" ]; then
     else
         say "Downloading the Whisper model (~1.1 GB)"
         room 2 "The Whisper model"
-        download "$WHISPER_MODEL_URL" "$DIR/models/$WHISPER_MODEL"
+        download "$WHISPER_MODEL_URL" "$DIR/models/$WHISPER_MODEL" "$WHISPER_MODEL_SHA" "the Whisper model"
     fi
     # Left alone if it exists, so a model you linked yourself is kept.
     if [ -e "$DIR/models/$WHISPER_LINK" ]; then
@@ -176,7 +220,7 @@ if [ -s "$DIR/common-words.txt" ]; then
     say "Word list already downloaded"
 else
     say "Downloading the common-words list"
-    curl -fsSL -o "$DIR/common-words.txt" "$WORDS_URL"
+    download "$WORDS_URL" "$DIR/common-words.txt" "$WORDS_SHA" "the common-words list"
 fi
 
 # ── 5. Tray icon ──
