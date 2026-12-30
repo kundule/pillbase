@@ -332,6 +332,20 @@ AppPage {
         }
 
         AppRow {
+            visible: WallSound.names.length > 1
+            label: "Main screen"
+            sub: "Only its wallpaper sets the colours, and it is heard first"
+            key: "wallpaper.main"
+
+            AppSeg {
+                s: page.s
+                options: WallSound.names.map(n => ({ label: n, value: n }))
+                value: WallSound.main
+                onPicked: (v) => WallEngine.setGlobal("soundMain", v)
+            }
+        }
+
+        AppRow {
             label: "Show"
             sub: "Live is videos and Wallpaper Engine scenes"
             key: "wallpaper.filter"
@@ -699,25 +713,13 @@ AppPage {
         AppRow {
             visible: WallSound.names.length > 1
             label: "Sound from"
-            sub: WallEngine.soundFrom === "all" ? "Every screen's wallpaper plays at once" : "Others wait until the main screen's wallpaper is silent"
+            sub: WallEngine.soundFrom === "all" ? "Every screen's wallpaper plays at once" : "Others wait until the wallpaper on " + WallSound.main + " is silent"
             key: "livewall.soundfrom"
             opacity: WallEngine.sound ? 1 : 0.5
             AppSeg {
                 options: [{ label: "Main screen", value: "main" }, { label: "All screens", value: "all" }]
                 value: WallEngine.soundFrom
                 onPicked: (v) => WallEngine.setGlobal("soundFrom", v)
-            }
-        }
-        AppRow {
-            visible: WallSound.names.length > 1 && WallEngine.soundFrom !== "all"
-            label: "Main screen"
-            sub: "Its wallpaper is heard first"
-            key: "livewall.soundmain"
-            opacity: WallEngine.sound ? 1 : 0.5
-            AppSeg {
-                options: WallSound.names.map(n => ({ label: n, value: n }))
-                value: WallSound.main
-                onPicked: (v) => WallEngine.setGlobal("soundMain", v)
             }
         }
 

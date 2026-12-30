@@ -15,7 +15,7 @@ Item {
     readonly property string gate: 't="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallcolors"; echo $$ > "$t.$1"; exec 9>"$t.lock"; flock 9; [ "$(cat "$t.$1" 2>/dev/null)" = "$$" ] || exit 0; export PILLBASE_PALETTE="$2"; shift 2; '
     readonly property string wc: 'python3 "$HOME/.config/hypr/scripts/wallcolors.py"'
     readonly property string ghostty: 'busctl --user call com.mitchellh.ghostty /com/mitchellh/ghostty org.gtk.Actions Activate "sava{sv}" reload-config 0 0 >/dev/null 2>&1 || true'
-    readonly property string wallpaper: 'f="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper"; pic=$(cat "$f" 2>/dev/null); case "$pic" in *.[Mm][Pp]4|*.[Ww][Ee][Bb][Mm]|*.[Mm][Kk][Vv]|*.[Mm][Oo][Vv]) pic="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper-still.png";; esac; '
+    readonly property string wallpaper: 'f="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper"; pic=$(cat "$f" 2>/dev/null); case "$pic" in *.[Mm][Pp]4|*.[Ww][Ee][Bb][Mm]|*.[Mm][Kk][Vv]|*.[Mm][Oo][Vv]|*/project.json) pic="${XDG_STATE_HOME:-$HOME/.local/state}/pillbase-wallpaper-still.png";; esac; '
 
     function schedulePalette() {
         palettePending = true;

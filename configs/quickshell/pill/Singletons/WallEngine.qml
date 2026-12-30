@@ -39,8 +39,16 @@ Singleton {
     readonly property bool automute: val("automute")
     /** "main": only the main screen's wallpaper is heard (WallSound), "all": every one. */
     readonly property string soundFrom: val("soundFrom")
-    /** The chosen main screen, "" for none; WallSound.main is the one that counts. */
+    /** The chosen main screen, for sound and for the colours, "" for none; WallSound.main is the one that counts. */
     readonly property string soundMain: val("soundMain")
+    onSoundMainChanged: colours.restart()
+
+    /** Gives the file time to land. The script does nothing when the colours are from the main screen already. */
+    Timer {
+        id: colours
+        interval: 500
+        onTriggered: Quickshell.execDetached(["bash", root.setScript, "palette"])
+    }
     readonly property int fps: val("fps")
     readonly property bool particles: val("particles")
     readonly property bool mouse: val("mouse")

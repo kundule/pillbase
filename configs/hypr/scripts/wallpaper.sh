@@ -126,6 +126,17 @@ focused_output() {
     hyprctl monitors -j 2>/dev/null | jq -r '[.[] | select(.focused)] | first.name // empty'
 }
 
+# The main screen: the one chosen in Settings while connected, else DP-1, else the first by name (as lib/wallSound.js mainOf).
+main_output() {
+    local all want
+    all=$(outputs | sort)
+    want=$(jq -r '.soundMain // ""' "$WECONF" 2>/dev/null) || want=""
+    for want in "$want" DP-1; do
+        [ -n "$want" ] && grep -qxF -- "$want" <<<"$all" && { printf '%s\n' "$want"; return; }
+    done
+    head -n1 <<<"$all"
+}
+
 cursor_output() {
     local pos cx cy hit
     pos=$(hyprctl cursorpos 2>/dev/null) || { focused_output; return; }
@@ -504,14 +515,14 @@ map_has_scene() {
     return 1
 }
 
-# The palette follows the focused monitor: whatever hangs there drives matugen,
-# the global state file and the global still, so the Settings dynamic re-run
-# and the strip's current marker stay coherent with what the user looks at.
+# The palette follows the main screen alone: whatever hangs there drives matugen,
+# the global state file and the global still, which the Settings dynamic re-run
+# reads as well. Wallpapers on other screens never change the colours.
 palette_update() {
-    local pmode focused pic show mh md
-    focused=$(focused_output)
+    local pmode main pic show mh md
+    main=$(main_output)
     pic=""
-    [ -n "$focused" ] && pic=$(map_get "$focused")
+    [ -n "$main" ] && pic=$(map_get "$main")
     [ -n "$pic" ] || pic=$(cat "$STATE" 2>/dev/null || true)
     [ -n "$pic" ] && [ -f "$pic" ] || return 0
     show="$pic"
@@ -563,6 +574,13 @@ restore_all() {
     exit 0
 }
 
+# Another screen became the main one: its wallpaper sets the colours, unless they come from that one already.
+if [ "${1:-}" = "palette" ]; then
+    pic=$(map_get "$(main_output)")
+    [ -z "$pic" ] || [ "$pic" = "$(cat "$STATE" 2>/dev/null)" ] || palette_update
+    exit 0
+fi
+
 daemon_was_running=true
 awww query >/dev/null 2>&1 || daemon_was_running=false
 ensure_daemon || exit 0
@@ -613,4 +631,4 @@ fi
 
 apply_visual "$pic" "$target"
 sync_live
-palette_update
+if [ -z "$target" ] || [ "$target" = "$(main_output)" ]; then palette_update; fi
