@@ -41,7 +41,7 @@ AppPage {
 
         AppRow {
             label: "Ask AI"
-            sub: "Super+R: ask about highlighted text or the screen, open programs, find files, play music. Needs Ollama and a model"
+            sub: "Super+R: ask about highlighted text or the screen, open programs, find files, play music. Needs Ollama and a model. Ask Claude sends the question, with its text or picture, to Anthropic, and Claude Code keeps the chat on this computer, for 30 days by default"
             key: "ai.ask"
             clickable: true
             onClicked: Flags.askAi = !Flags.askAi

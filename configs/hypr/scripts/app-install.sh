@@ -9,8 +9,12 @@
 #
 # Usage:
 #   app-install.sh install <file>   -> prints "<kind>\t<name>\t<action>"  (kind = app|native|font|wallpaper)
+#   app-install.sh install-unsigned <file.rpm>   -> the same after a yes, for a package nobody vouches for
 #   app-install.sh remove  <slug>
 #   app-install.sh rename  <slug> <new name>
+#
+# A failure the user can do something about prints "why\t<reason>". An .rpm without a known signature prints
+# "unsigned\t<reason>" and isn't installed: the pill asks (DropFace.qml) and comes back with install-unsigned.
 #
 set -euo pipefail
 
@@ -26,6 +30,46 @@ cleanup() {
 		chmod -R u+rwX "$d" 2>/dev/null || true # archives can hold read-only folders
 		rm -rf "$d" || true
 	done
+}
+
+# A failure with a reason for the pill to show.
+refuse() { printf 'why\t%s\n' "$1"; die "$1"; }
+
+# Whether an .rpm is signed by a key this system knows: ok, unsigned, nokey or damaged. rpmkeys' exit code doesn't say:
+# before rpm 6 an unsigned package passes.
+rpm_signature() {
+	local out
+	out="$(LC_ALL=C rpmkeys --checksig --verbose "$1" 2>/dev/null | grep '^ ' || true)"
+	if grep -q ': BAD' <<<"$out" || ! grep -qi 'digest: OK' <<<"$out"; then echo damaged
+	elif grep -qiE 'signature.*: (NOKEY|NOTTRUSTED)' <<<"$out"; then echo nokey
+	elif grep -qi 'signature.*: OK' <<<"$out"; then echo ok
+	else echo unsigned; fi
+}
+
+# dnf doesn't check the signature of a file by default and zypper does, so both are told what to do.
+install_rpm() {
+	local src="$1" anyway="$2" sig reason="" check=1 allow=()
+	command -v rpmkeys >/dev/null 2>&1 || refuse "Can't check its signature: rpm is missing"
+	sig="$(rpm_signature "$src")"
+	case "$sig" in
+		damaged) refuse "The file is damaged or was changed" ;;
+		unsigned) reason="Not signed, so its maker is unknown" ;;
+		nokey)
+			reason="Signed with a key this system lacks"
+			# zypper could only take it with every check off, for the packages it pulls in too
+			command -v dnf >/dev/null 2>&1 || refuse "$reason. Import its maker's key first"
+			;;
+	esac
+	if [ -n "$reason" ]; then
+		[ "$anyway" = yes ] || { printf 'unsigned\t%s\n' "$reason"; die "$reason"; }
+		check=0
+		allow=(--allow-unsigned-rpm)
+	fi
+	if command -v dnf >/dev/null 2>&1; then
+		pkexec dnf install -y --setopt=localpkg_gpgcheck="$check" "$src"
+	else
+		pkexec zypper --non-interactive install "${allow[@]}" "$src"
+	fi
 }
 
 # Locate the first executable ELF in an extracted tree, ignoring shared-lib dirs,
@@ -50,7 +94,12 @@ find_app_binary() {
 # tree, resolve the app binary out of its .desktop (or by scanning for an ELF),
 # and write a launcher entry pointing at that binary.
 extract_install() {
-	local src="$1" base stem tmp tree
+	local src="$1" base stem tmp tree pkg=bsdtar
+	if ! command -v bsdtar >/dev/null 2>&1; then
+		if command -v pacman >/dev/null 2>&1; then pkg=libarchive
+		elif command -v apt-get >/dev/null 2>&1; then pkg=libarchive-tools; fi
+		refuse "Unpacking needs bsdtar: install the package $pkg"
+	fi
 	base="$(one_line "$(basename "$src")")"
 
 	# Strip the archive suffix before slugging, else ".tar.gz" leaks into the
@@ -272,11 +321,8 @@ app_install() {
 			fi
 			;;
 		*.rpm)
-			if command -v dnf >/dev/null 2>&1; then
-				pkexec dnf install -y "$src"
-				printf 'native\t%s\t%s\n' "$(prettify "$base")" "new"
-			elif command -v zypper >/dev/null 2>&1; then
-				pkexec zypper --non-interactive install --allow-unsigned-rpm "$src"
+			if command -v dnf >/dev/null 2>&1 || command -v zypper >/dev/null 2>&1; then
+				install_rpm "$src" "${2:-no}"
 				printf 'native\t%s\t%s\n' "$(prettify "$base")" "new"
 			else
 				extract_install "$src"
@@ -305,7 +351,8 @@ app_install() {
 cmd="${1:-}"
 case "$cmd" in
 	install) app_install "${2:-}" ;;
+	install-unsigned) app_install "${2:-}" yes ;;
 	remove) remove_appimage "${2:-}" ;;
 	rename) rename_appimage "${2:-}" "${3:-}" ;;
-	*) die "usage: app-install.sh install|remove|rename ..." ;;
+	*) die "usage: app-install.sh install|install-unsigned|remove|rename ..." ;;
 esac

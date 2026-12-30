@@ -3378,12 +3378,16 @@ def picture_data(r):
 
 @check
 def appimage_asks(r):
-    """An AppImage runs only after a yes; a no and no other kind of file asks or starts anything."""
+    """An AppImage runs only after a yes, and so does an .rpm the script finds unsigned; a no and no other kind of file asks or starts anything."""
     installer, log = HOME + "/.config/hypr/scripts/app-install.sh", RUN + "/asked-installs"
     real = open(installer).read()
-    r.write(installer, """echo "${2##*/}" >> %s
+    r.write(installer, """[ "$1" = install ] && echo "${2##*/}" >> %s || echo "$1:${2##*/}" >> %s
+case "$1 $2" in
+    *changed.rpm) printf 'why\\tThe file is damaged or was changed\\n'; exit 1 ;;
+    "install "*.rpm) printf 'unsigned\\tNot signed, so its maker is unknown\\n'; exit 1 ;;
+esac
 printf 'wallpaper\\tFine\\tset\\n'
-""" % log)
+""" % (log, log))
     ran = lambda: open(log).read().split() if os.path.exists(log) else []
     mine = len(r.procs)
 
@@ -3426,6 +3430,31 @@ printf 'wallpaper\\tFine\\tset\\n'
         r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
         drop("photo.png")
         r.until(lambda: ran()[1:] == ["photo.png"], "a picture without a question")
+        r.move(960, 900)
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+
+        def unsigned(answer, *names):
+            open(log, "w").close()
+            drop(*names)
+            r.until(lambda: "Install anyway?" in r.texts() and "Not signed, so its maker is unknown" in r.texts(), "the question about the unsigned package")
+            r.settled()
+            r.picture("unsigned-asks")
+            need(ran() == [names[0]], "it went on before the answer: %s" % ran())
+            r.click_on(answer)
+            r.move(960, 900)
+        unsigned("^Cancel$", "tool.rpm")
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        need(ran() == ["tool.rpm"], "it was installed after a no: %s" % ran())
+        unsigned("^Cancel$", "tool.rpm", "photo.png")
+        r.until(lambda: ran() == ["tool.rpm", "photo.png"], "the file after the one turned down")
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        unsigned("^Install$", "tool.rpm", "photo.png")
+        r.until(lambda: ran() == ["tool.rpm", "install-unsigned:tool.rpm", "photo.png"], "the install after a yes, then the next file")
+        r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
+        drop("changed.rpm")
+        r.until(lambda: "Install failed" in r.texts() and "The file is damaged or was changed" in r.texts(), "the reason of a failure")
+        r.settled()
+        r.picture("install-reason")
         r.move(960, 900)
         r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest")
     finally:

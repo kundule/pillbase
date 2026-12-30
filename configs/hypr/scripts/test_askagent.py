@@ -441,6 +441,16 @@ def main():
         (a.HOME / ".config/hypr").symlink_to(a.HOME / "repo/hypr")
         assert "monitors.lua" in quiet(a.act, st, "search_inside", {"text": "needle", "folder": ".config"})[0], "linked settings"
         assert "monitors.lua" in find(words="monitors", kind="config", folder=".config")
+        # without the search programs the answer says which one is missing, and the rest works
+        path = os.environ["PATH"]
+        os.environ["PATH"] = str(a.HOME / "nothing-here")
+        try:
+            assert "needs fd " in find(words="app"), find(words="app")
+            inside, _ = quiet(a.act, st, "search_inside", {"text": "needle"})
+            assert "needs ripgrep installed" in inside, inside
+            assert "needle" in quiet(a.act, st, "read_file", {"path": str(a.HOME / "Downloads/note.txt")})[0]
+        finally:
+            os.environ["PATH"] = path
         inside, _ = quiet(a.act, st, "search_inside", {"text": "password"})
         assert "hunter2" not in inside and "[hidden]" in inside, inside
         assert "hunter2" not in quiet(a.act, st, "read_file", {"path": str(a.HOME / "Downloads/note.txt")})[0]

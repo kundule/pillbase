@@ -218,7 +218,8 @@ folder and `Ctrl` + `C` copies the path.
 
 **What goes online.** Weather comes from Open-Meteo and finds your rough location by IP address until you set a town. Lyrics,
 wallpaper search and place names are looked up when you use them. Ask AI answers locally, but its web search uses Exa, and
-its Claude button sends that question to Claude.
+its Claude button sends that question, with the text or picture it is about, to Anthropic. Claude Code also keeps those chats
+on your computer in `~/.claude/projects`, for 30 days by default (`cleanupPeriodDays` in its settings).
 
 **Spotify colours** keep a debug port open on your own computer (`localhost:9222`) while Spotify runs.
 

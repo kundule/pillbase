@@ -27,6 +27,8 @@ Item {
     property string pct: ""
     property int seconds: 0
     property string error: ""
+    /** An .rpm that nobody known has signed: the script left it alone until there is a yes. */
+    property string unsigned: ""
 
     /** Where the carried files can go: { id: "install" } or a machine, { id: <address>, name, target }. */
     property bool installable: false
@@ -43,7 +45,7 @@ Item {
     readonly property int rows: Math.ceil(zones.length / perRow)
 
     readonly property real wantW: choosing ? Math.max(300, 22 + perRow * 104 - 8) : 300
-    readonly property real wantH: choosing ? 48 + rows * 82 - 8 : stage === "asking" ? 168 : 126
+    readonly property real wantH: choosing ? 48 + rows * 82 - 8 : stage === "asking" ? 168 : stage === "fail" && error ? 140 : 126
 
     /** The nearest tile takes the drop, but none does above them: that is where a file comes in, and nothing should be sent by a slip. */
     function pickZone(x, y) {
@@ -151,6 +153,7 @@ Item {
     /** Reading an AppImage's name and icon runs it, and a drop alone doesn't say that. The other kinds are only unpacked, or ask for the password. */
     function ask(files) {
         queue = files;
+        unsigned = "";
         const apps = files.filter(p => /\.appimage$/i.test(p));
         if (apps.length === 0) {
             install();
@@ -172,8 +175,21 @@ Item {
         runNext();
     }
 
+    function installAnyway() {
+        askTimer.stop();
+        stage = "installing";
+        start("install-unsigned", unsigned);
+    }
+
     function decline() {
         askTimer.stop();
+        // a no to one package isn't a no to the files after it
+        if (unsigned && (queue.length > 0 || installedAny)) {
+            failed = true;
+            stage = "installing";
+            runNext();
+            return;
+        }
         queue = [];
         active = false;
         stage = "";
@@ -192,12 +208,17 @@ Item {
             (installedAny ? doneTimer : badTimer).restart();
             return;
         }
-        var next = queue.shift();
+        start("install", queue.shift());
+    }
+
+    function start(how, next) {
+        unsigned = "";
+        error = "";
         name = next.substring(next.lastIndexOf("/") + 1).replace(dropExt, "");
         line = "";
         proto = "";
         pct = "";
-        installProc.command = ["bash", Quickshell.env("HOME") + "/.config/hypr/scripts/app-install.sh", "install", next];
+        installProc.command = ["bash", Quickshell.env("HOME") + "/.config/hypr/scripts/app-install.sh", how, next];
         installProc.running = true;
     }
 
@@ -213,6 +234,11 @@ Item {
                     return;
                 if (/^(app|native|font|wallpaper)\t/.test(seg)) {
                     root.proto = seg;
+                } else if (/^why\t/.test(seg)) {
+                    root.error = seg.substring(4);
+                } else if (/^unsigned\t/.test(seg)) {
+                    root.error = seg.substring(9);
+                    root.unsigned = installProc.command[3];
                 } else {
                     root.line = seg;
                     var m = seg.match(/(\d{1,3})\s*%/);
@@ -225,6 +251,7 @@ Item {
         onExited: (exitCode) => {
             ended = true;
             if (exitCode === 0 && root.proto.length > 0) {
+                root.unsigned = "";
                 root.installedAny = true;
                 var parts = root.proto.split("\t");
                 root.kind = parts[0];
@@ -233,7 +260,7 @@ Item {
                     root.installedApp = true;
                 if (parts[0] === "font" && parts[3])
                     droppedFont.source = "file://" + parts[3];
-            } else {
+            } else if (!root.unsigned) {
                 root.failed = true;
             }
         }
@@ -244,6 +271,11 @@ Item {
             if (!ended)
                 root.failed = true;
             ended = false;
+            if (root.unsigned) {
+                root.stage = "asking";
+                askTimer.restart();
+                return;
+            }
             root.runNext();
         }
     }
@@ -276,7 +308,7 @@ Item {
 
     Timer {
         id: badTimer
-        interval: 1300
+        interval: root.stage === "fail" && root.error ? 5000 : 1300
         onTriggered: {
             root.active = false;
             root.stage = "";
@@ -420,7 +452,7 @@ Item {
                     : root.stage === "sent" ? "Sent to " + root.sendTo
                     : root.stage === "unsent" ? "Not sent to " + root.sendTo
                     : root.stage === "fail" ? "Install failed"
-                    : root.stage === "asking" ? "Install and run?"
+                    : root.stage === "asking" ? (root.unsigned ? "Install anyway?" : "Install and run?")
                     : root.stage === "installing" ? "Installing"
                         + (root.pct.length > 0 ? " " + root.pct : "")
                         + (root.seconds >= 3 ? "  " + Math.floor(root.seconds / 60) + ":" + String(root.seconds % 60).padStart(2, "0") : "")
@@ -440,20 +472,22 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: root.stage === "installing" && root.line.length > 0 ? root.line : root.stage === "unsent" ? root.error : root.name
+                text: root.stage === "installing" && root.line.length > 0 ? root.line
+                    : root.stage === "unsent" || (root.stage === "fail" && root.error) ? root.error : root.name
                 textFormat: Text.PlainText
                 color: Theme.subtle
                 font.family: Theme.font
                 font.pixelSize: 11 * root.s
-                elide: Text.ElideMiddle
-                maximumLineCount: 1
+                elide: root.stage === "fail" ? Text.ElideRight : Text.ElideMiddle
+                wrapMode: root.stage === "fail" ? Text.Wrap : Text.NoWrap
+                maximumLineCount: root.stage === "fail" ? 2 : 1
             }
 
             Text {
                 visible: root.stage === "asking"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: "It can reach all your files"
+                text: root.unsigned ? root.error : "It can reach all your files"
                 color: Theme.textFaint
                 font.family: Theme.font
                 font.pixelSize: 11 * root.s
@@ -475,7 +509,7 @@ Item {
                     s: root.s
                     kind: "primary"
                     text: "Install"
-                    onClicked: root.install()
+                    onClicked: root.unsigned ? root.installAnyway() : root.install()
                 }
             }
         }

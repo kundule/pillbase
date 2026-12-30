@@ -1310,6 +1310,9 @@ def act(state, name, args):
         return "The web didn't answer. Say so."
     except subprocess.TimeoutExpired:
         return "That took too long and was stopped."
+    except FileNotFoundError as exc:
+        missing = {"fdfind": "fd (some systems call the package fd-find)", "rg": "ripgrep"}.get(exc.filename)
+        return f"File search needs {missing} installed. Tell the user." if missing else f"That didn't work: {str(exc)[:200]}"
     except Exception as exc:  # noqa: BLE001  whatever a model or a page comes up with, the user gets an answer
         return f"That didn't work: {str(exc)[:200]}"
 
