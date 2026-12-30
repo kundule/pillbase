@@ -1,6 +1,7 @@
 #!/bin/sh
 # Live monitor change with a dead-man revert, driven by the pill's Display page.
-#   apply  OUT NEW_SPEC OLD_SPEC   eval NEW_SPEC now; eval OLD_SPEC after 14 s unless kept
+#   apply  OUT NEW_SPEC OLD_SPEC   eval NEW_SPEC now; eval OLD_SPEC after 14 s unless kept.
+#                                  Refused: OLD_SPEC goes back at once, exit 3 (4 if that fails too)
 #   keep   OUT                     cancel the pending revert
 #   revert OUT                     put OLD_SPEC back now
 # Specs are whole `hl.monitor({ ... })` calls, so a revert restores every field
@@ -22,9 +23,16 @@ apply)
     [ -n "$new_spec" ] && [ -n "$old_spec" ] || exit 2
     # A second apply before keep/revert still reverts to the first, truly old, state.
     [ -e "$old_file" ] || printf '%s' "$old_spec" > "$old_file" || exit 1
+    known_good=$(cat "$old_file")
     token=$(date +%s%N)
     printf '%s' "$token" > "$pending_file"
-    run "$new_spec"
+    if ! run "$new_spec"; then
+        # The new token already stopped any earlier timer, so nothing else would put this back.
+        code=3
+        run "$known_good" || code=4
+        rm -f "$pending_file" "$old_file"
+        exit "$code"
+    fi
     setsid -f sh -c '
         pending=$1
         old=$2

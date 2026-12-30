@@ -323,12 +323,14 @@ AppPage {
         const mon = selMon;
         if (!mon || locked || !draft)
             return;
+        const oldMain = mainName;
         if (pendingMain && !selIsMain)
             applyMainSwap(mon.name);
         if (!dirty)
             return;
         applied = { out: mon.name, diff: pendingDiff, full: Mon.luaFields(draft), hadBlock: selLua !== null, draft: draft };
         applyProc.out = mon.name;
+        applyProc.mainSwapped = mainName !== oldMain;
         applyProc.newSpec = Mon.fullSpec(mon.name, selLua, draft);
         applyProc.oldSpec = Mon.fullSpec(mon.name, selLua, base);
         pendingOut = mon.name;
@@ -394,6 +396,7 @@ AppPage {
         property string out: ""
         property string newSpec: ""
         property string oldSpec: ""
+        property bool mainSwapped: false
         command: ["sh", page.helper, "apply", out, newSpec, oldSpec]
         onExited: (code) => {
             if (code === 0) {
@@ -401,7 +404,11 @@ AppPage {
                 countTimer.start();
             } else {
                 page.pendingOut = "";
-                page.note = "Apply failed before anything changed.";
+                page.note = (code === 3 ? "Hyprland refused the change. The previous settings were put back."
+                    : code === 4 ? "Hyprland refused the change, and the previous settings could not be put back."
+                    : "The change could not be applied.")
+                    + (mainSwapped ? " " + out + " is still the new main monitor." : "");
+                readProc.running = true;
             }
         }
     }
@@ -943,6 +950,7 @@ AppPage {
                         AppButton {
                             visible: page.locked
                             kind: "primary"
+                            enabled: !applyProc.running
                             text: "Keep"
                             onClicked: page.keep()
                         }
