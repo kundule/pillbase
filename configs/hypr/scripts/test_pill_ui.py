@@ -1246,6 +1246,8 @@ def hover(r):
     r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest after a panel")
     r.move(960, p["y"] + p["h"] / 2)
     r.until(lambda: r.pill()["mode"] == "hover", "hover after a panel")
+    r.move(960, 900)
+    r.until(lambda: r.pill()["mode"] == "rest", "the pill to rest once the mouse has left again")
 
 
 @check

@@ -704,8 +704,32 @@ ShellRoot {
                 }
                 Connections {
                     target: overlay
-                    function onModalChanged() { Qt.callLater(hover.recheck); }
+                    function onModalChanged() {
+                        Qt.callLater(hover.recheck);
+                        overlay.modal ? lookAgain.stop() : lookAgain.restart();
+                    }
                     function onOpenElsewhereChanged() { Qt.callLater(hover.recheck); }
+                }
+                /**
+                 * A mouse that comes to a stop on the pill in the instant something closes goes unnoticed: Hyprland loses that last
+                 * movement and sends nothing until the next. So the pill asks where the mouse is, once, just after closing.
+                 */
+                Timer {
+                    id: lookAgain
+                    interval: 150
+                    onTriggered: if (!pill.hovered && !overlay.pillHidden) whereMouse.running = true
+                }
+                Process {
+                    id: whereMouse
+                    command: ["hyprctl", "cursorpos"]
+                    stdout: StdioCollector {
+                        onStreamFinished: {
+                            const at = text.split(",").map(Number);
+                            const x = at[0] - overlay.modelData.x - slot.x - pill.x, y = at[1] - overlay.modelData.y - slot.y - pill.y;
+                            if (x >= 0 && x <= pill.width && y >= 0 && y <= pill.height && !overlay.modal && !overlay.pillHidden)
+                                pill.hovered = true;
+                        }
+                    }
                 }
                 Connections {
                     target: pill
