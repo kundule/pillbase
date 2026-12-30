@@ -104,6 +104,9 @@
     { "id": "desktop-file-utils", "group": "core", "required": true, "desc": "Registers dropped AppImages in the launcher", "aur": false,
       "names": { "arch": "desktop-file-utils", "debian": "desktop-file-utils", "fedora": "desktop-file-utils", "suse": "desktop-file-utils", "gentoo": "dev-util/desktop-file-utils" }, "fallback": null },
 
+    { "id": "bsdtar", "group": "core", "required": false, "desc": "Unpacks dropped archives, .deb and .rpm files into apps", "aur": false,
+      "names": { "arch": "libarchive", "debian": "libarchive-tools", "fedora": "bsdtar", "suse": "bsdtar", "gentoo": "app-arch/libarchive" }, "fallback": null },
+
     { "id": "brightnessctl", "group": "core", "required": true, "desc": "Backlight control", "aur": false,
       "names": { "arch": "brightnessctl", "debian": "brightnessctl", "fedora": "brightnessctl", "suse": "brightnessctl", "gentoo": "app-misc/brightnessctl" }, "repo": { "gentoo": "overlay:guru" }, "fallback": null },
 
