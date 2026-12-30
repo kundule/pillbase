@@ -105,6 +105,7 @@ QtObject {
 
     readonly property Component clockdate: Component {
         Item {
+            function pick() { mods.row.open("calendar"); }
             implicitWidth: stack.implicitWidth
             implicitHeight: stack.implicitHeight
 
@@ -157,6 +158,7 @@ QtObject {
             actions: mods.row.actions
             enabled: mods.row.live
             onHoverIndexChanged: mods.row.wsHover(hoverIndex)
+            function pick() { mods.row.open("wsmap"); }
             onMapRequested: mods.row.open("wsmap")
             Component.onCompleted: mods.row.wsItem = w
         }
@@ -165,6 +167,7 @@ QtObject {
     readonly property Component weather: Component {
         Item {
             readonly property bool shown: Weather.ready
+            function pick() { mods.row.open("calendar"); }
             implicitWidth: wx.implicitWidth
             implicitHeight: wx.implicitHeight
 

@@ -61,6 +61,24 @@ Item {
     readonly property bool hasMedia: Players.list.length > 0
     readonly property bool surfaceOpen: surface.length > 0
     property bool hoverLatch: false
+    /** Keyboard only: open for as long as Super is held, with an icon chosen by the arrow keys. */
+    property bool heldOpen: false
+    property Item picked: null
+    onHeldOpenChanged: picked = null
+
+    /** Moves the choice along the row; the first press takes the end it comes from. */
+    function pickStep(dir) {
+        const all = hoverFace.picks();
+        if (all.length === 0)
+            return;
+        const at = all.indexOf(picked);
+        picked = all[at < 0 ? (dir > 0 ? 0 : all.length - 1) : (at + dir + all.length) % all.length];
+        soulItem = picked;
+    }
+    function pickEnter() {
+        if (picked)
+            picked.pick();
+    }
 
     /**
      * Hyprland hands a freshly mapped layer the pointer, which would latch hover on boot (issue #20).
@@ -73,7 +91,7 @@ Item {
         onTriggered: pill.bootSettled = true
     }
 
-    readonly property bool expanded: !ScreenRec.shooting && (surfaceOpen || held || hoverLatch)
+    readonly property bool expanded: !ScreenRec.shooting && (surfaceOpen || held || hoverLatch || heldOpen)
 
     /**
      * The special workspace on this monitor, named in place of the clock; empty normally.
@@ -523,11 +541,14 @@ Item {
      * "click" opens the hover state only on a click on free pill space; pointer entry alone never latches it.
      */
     readonly property bool clickMode: Flags.expandMode === "click"
+    /** "keys": the mouse never opens it, holding Super does. */
+    readonly property bool keysMode: Flags.expandMode === "keys"
+    onKeysModeChanged: if (keysMode) fold()
 
     onHoveredChanged: {
         if (hovered) {
             graceTimer.stop();
-            if (bootSettled && !clickMode) {
+            if (bootSettled && !clickMode && !keysMode) {
                 if (Flags.openDelay > 0)
                     openTimer.restart();
                 else
@@ -542,7 +563,7 @@ Item {
     Timer {
         id: openTimer
         interval: Math.max(0, Flags.openDelay)
-        onTriggered: if (pill.hovered && !pill.clickMode) pill.hoverLatch = true
+        onTriggered: if (pill.hovered && !pill.clickMode && !pill.keysMode) pill.hoverLatch = true
     }
 
     Timer {
@@ -561,7 +582,7 @@ Item {
      * Hover mode: a tap pins the open pill. Click mode: a tap opens it, the next one closes it.
      */
     TapHandler {
-        enabled: !pill.surfaceOpen && pill.mode !== "game"
+        enabled: !pill.surfaceOpen && pill.mode !== "game" && !pill.keysMode
         gesturePolicy: TapHandler.WithinBounds
         onTapped: {
             if (!pill.clickMode) {

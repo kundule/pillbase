@@ -45,6 +45,7 @@ Item {
         }
     }
 
+    function pick() { activate(); }
     function activate() {
         if (kind === "agent") {
             Agents.focus(Agents.top);

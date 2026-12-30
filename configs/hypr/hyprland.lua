@@ -10,6 +10,7 @@ end
 require("modules.input")
 require("modules.decoration")
 require("modules.animations")
+require("modules.pill-keys")
 require("modules.binds")
 require("rishot")
 require("modules.window_rules")

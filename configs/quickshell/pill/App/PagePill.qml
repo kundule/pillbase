@@ -244,12 +244,13 @@ AppPage {
 
         AppRow {
             label: "Expand"
-            sub: "Click opens only on free space; moving away closes it"
+            sub: Flags.expandMode === "keys" ? "Hold Super to open it; Left and Right choose, Enter opens. The mouse doesn't open it"
+                : "Click opens only on free space; moving away closes it"
             key: "pill.expand"
 
             AppSeg {
                 s: page.s
-                options: [{ label: "Hover", value: "hover" }, { label: "Click", value: "click" }]
+                options: [{ label: "Hover", value: "hover" }, { label: "Click", value: "click" }, { label: "Keyboard", value: "keys" }]
                 value: Flags.expandMode
                 onPicked: (v) => Flags.expandMode = v
             }
@@ -419,7 +420,7 @@ AppPage {
             label: "Hold Super to show it"
             sub: "The hidden pill comes back over your windows until you let go"
             key: "pill.hideSuper"
-            visible: Flags.pillAutoHide
+            visible: Flags.pillAutoHide && Flags.expandMode !== "keys"
 
             AppToggle {
                 s: page.s

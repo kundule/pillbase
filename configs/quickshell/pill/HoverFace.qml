@@ -36,6 +36,32 @@ Face {
         return ws.mapToItem(face, ws.activeDotPoint.x, ws.activeDotPoint.y + drop);
     }
 
+    function picks() {
+        return modules.picks();
+    }
+
+    /** Where the arrow keys are. */
+    Rectangle {
+        objectName: "pickMark"
+        readonly property Item on: face.host.picked
+        readonly property point at: {
+            void face.host.width;
+            void face.host.height;
+            void modules.width;
+            return on ? on.mapToItem(face, 0, 0) : Qt.point(0, 0);
+        }
+        readonly property real pad: 6 * face.s
+        visible: on !== null
+        x: at.x - pad
+        y: at.y - pad
+        width: on ? on.width + 2 * pad : 0
+        height: on ? on.height + 2 * pad : 0
+        radius: 8 * face.s
+        color: Theme.frameBg
+        border.width: 1
+        border.color: Theme.frameBorder
+    }
+
     ModuleRow {
         id: modules
         anchors.centerIn: parent

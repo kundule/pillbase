@@ -239,10 +239,41 @@ ShellRoot {
         appid: "quickshell"
         name: "reveal"
         description: "Show a hidden pill while held"
-        onPressed: if (Flags.pillHideSuper && Flags.pillAutoHide && !Flags.gameMode) revealWait.restart()
+        onPressed: if ((root.keysMode || (Flags.pillHideSuper && Flags.pillAutoHide)) && !Flags.gameMode) revealWait.restart()
         onReleased: {
             revealWait.stop();
             root.revealMon = "";
+        }
+    }
+    /** Keyboard only: Super opens the pill, and then has the arrows and Enter (modules/pill-keys.lua). */
+    readonly property bool keysMode: Flags.expandMode === "keys"
+    property Pill keysPill: null
+    onKeysPillChanged: Hyprland.dispatch("function() if pill_keys then pill_keys(" + (keysPill !== null) + ") end end")
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "pillLeft"
+        description: "Previous icon in the open pill"
+        onPressed: if (root.keysPill) root.keysPill.pickStep(-1)
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "pillRight"
+        description: "Next icon in the open pill"
+        onPressed: if (root.keysPill) root.keysPill.pickStep(1)
+    }
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "pillEnter"
+        description: "Open the chosen icon in the open pill"
+        onPressed: if (root.keysPill) root.keysPill.pickEnter()
+    }
+    /** Going through the workspaces with Super kept down is not a wish for the pill. */
+    Connections {
+        target: Hyprland
+        enabled: root.keysMode && revealWait.running
+        function onRawEvent(event) {
+            if (["workspacev2", "focusedmon", "activespecial", "submap"].indexOf(event.name) >= 0)
+                revealWait.stop();
         }
     }
     /** Long enough that Super with another key doesn't flash the pill. */
@@ -503,9 +534,9 @@ ShellRoot {
              * before it on a mode change, read a stale false, and un-collapse the pill for a frame. The reset is deferred
              * for the same reason, so only a busy state that survives the binding pass brings the pill back.
              */
-            readonly property bool pillBusy: modal || pill.hovered || pill.held || (ScreenRec.recording && !Flags.pillHideLine)
+            readonly property bool pillBusy: modal || (pill.hovered && !(root.keysMode && (pill.mode === "rest" || pill.heldOpen))) || pill.held || (ScreenRec.recording && !Flags.pillHideLine)
                 || (Dictate.active && Dictate.mon === pill.screenName)
-                || (pill.mode !== "rest" && !pill.osdOver && !((pill.mode === "toast"
+                || (pill.mode !== "rest" && !(pill.heldOpen && pill.mode === "hover") && !pill.osdOver && !((pill.mode === "toast"
                         || (pill.mode === "osd" && (pill.osdKind === "track" || pill.osdKind === "battery")))
                     && idleCollapsed && !Flags.pillHideToasts
                     && !(pill.mode === "toast" && ScreenRec.toastDue && Notifs.popups.some(n => n && n.appName === "Screenshot"))))
@@ -530,6 +561,14 @@ ShellRoot {
             /** Folded away; `autoHidden` leaves out the while Super shows it, when windows stay where they are. */
             readonly property bool folded: hideHere && idleCollapsed && !summoned && !monFullscreen
             readonly property bool autoHidden: folded && root.revealMon !== modelData.name
+            /** The pill has the arrow keys: open under Super, with nothing else in its place. */
+            readonly property bool steered: pill.heldOpen && pill.mode === "hover"
+            onSteeredChanged: {
+                if (steered)
+                    root.keysPill = pill;
+                else if (root.keysPill === pill)
+                    root.keysPill = null;
+            }
             readonly property bool pillHidden: (fullscreenQuiet && !levelOver) || autoHidden
 
             /** The collapsed line: what stays lit while hidden, and the strip to hover to bring the pill back. */
@@ -822,6 +861,7 @@ ShellRoot {
                     onScreen: !overlay.pillHidden
                     unseen: overlay.monFullscreen && opacity === 0
                     onOpacityChanged: if (opacity === 0 && !overlay.levelOver) osdOver = false
+                    heldOpen: root.keysMode && root.revealMon === overlay.modelData.name && !overlay.monFullscreen
                     forcePinned: root.peekMon === overlay.modelData.name
 
                     opacity: overlay.pillHidden ? 0 : pill.swipeFade

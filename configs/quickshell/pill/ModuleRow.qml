@@ -103,7 +103,8 @@ Item {
     }
 
     function open(name) {
-        if (actions && host && name)
+        // keyboard only: a click on the resting pill opens nothing either
+        if (actions && host && name && (hover || !host.keysMode))
             host.requestSurface(name);
     }
 
@@ -112,6 +113,22 @@ Item {
      */
     function requestSurface(name) {
         open(name);
+    }
+
+    /** What the arrow keys can stop at, from left to right: everything on show that has a `pick()`. */
+    function picks() {
+        const out = [];
+        const walk = it => {
+            if (!it.visible)
+                return;
+            if (typeof it.pick === "function" && it.width > 0)
+                out.push(it);
+            else
+                for (const kid of it.children)
+                    walk(kid);
+        };
+        walk(outer);
+        return out.sort((a, b) => a.mapToItem(strip, 0, 0).x - b.mapToItem(strip, 0, 0).x);
     }
 
     function soul(item) {

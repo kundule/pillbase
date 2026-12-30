@@ -25,7 +25,7 @@ AppPage {
     function summary(v) {
         const names = (v.idleModules || []).filter(id => id !== "div").map(id => Defaults.moduleInfo(id).label);
         const head = names.length > 0 ? names.join(", ") : "An empty resting pill";
-        return head + (v.expandMode === "click" ? ". Opens on click" : "");
+        return head + (v.expandMode === "click" ? ". Opens on click" : v.expandMode === "keys" ? ". Opens by keyboard" : "");
     }
 
     function current() {

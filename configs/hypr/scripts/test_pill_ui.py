@@ -2096,6 +2096,132 @@ def hold_super(r):
 
 
 @check
+def keyboard_only(r):
+    """Set to keyboard only, the mouse opens nothing; held Super does, arrows choose, Enter opens, and the keys go back."""
+    r.dispatch("hl.dsp.focus({ workspace = 1 })")
+    r.window("Editor")
+    r.window("Far", 2)
+
+    def mode():
+        return r.pill()["mode"]
+
+    def mark():
+        got = json.loads(r.ipc("test", "shown", "pickMark"))
+        return got[0] if got else None
+
+    def workspace():
+        return r.hypr("activeworkspace")["id"]
+
+    def press(key):
+        r.keyboard.send(r.keyboard.CODES[key], True)
+        r.keyboard.roundtrip()
+        time.sleep(0.03)
+        r.keyboard.send(r.keyboard.CODES[key], False)
+        r.keyboard.roundtrip()
+
+    def on_super():
+        return sorted((b["key"].upper(), b["dispatcher"]) for b in r.hypr("binds") if b["modmask"] == 64 and b["key"].upper() in ("LEFT", "RIGHT", "RETURN"))
+    usual = on_super()
+    r.ipc("test", "setFlag", "expandMode", '"keys"')
+    try:
+        # the mouse: over it, a click on free space, one on the clock
+        spot = r.settled()
+        r.move(980, spot["y"] + 4)
+        time.sleep(0.8)
+        need(mode() == "rest", "hovering opened it")
+        for x in (980, spot["x"] + spot["w"] / 2, spot["x"] + spot["w"] - 20):
+            r.click(x, spot["y"] + spot["h"] / 2)
+            time.sleep(0.5)
+            need(mode() == "rest" and not r.pill()["keyboard"], "a click at %d opened it: %s" % (x, mode()))
+        r.move(500, 800)
+        need(workspace() == 1, "a click on the resting pill switched workspace")
+        # held: arrows and Enter
+        r.hold_super(True)
+        r.until(lambda: mode() == "hover", "Super to open it")
+        r.settled()
+        need(mark() is None, "something is chosen before a key was pressed")
+        press("Right")
+        first = r.until(mark, "Right to choose the first")
+        press("Right")
+        r.until(lambda: mark()["x"] > first["x"], "Right to go on")
+        r.picture("keyboard-only")
+        press("Left")
+        r.until(lambda: abs(mark()["x"] - first["x"]) < 1, "Left to go back")
+        press("Left")
+        r.until(lambda: mark()["x"] > first["x"] + 100, "Left to go round to the end")
+        need(workspace() == 1, "the arrows switched workspace")
+        press("Return")
+        r.opened("power")
+        r.hold_super(False)
+        time.sleep(0.4)
+        r.opened("power")
+        r.key("Escape")
+        r.until(lambda: mode() == "rest", "Escape to close the panel")
+        # let go: closed, and the shortcuts are what they were
+        r.hold_super(True)
+        r.until(lambda: mode() == "hover", "Super to open it again")
+        need(mark() is None, "the last choice was kept")
+        r.hold_super(False)
+        r.until(lambda: mode() == "rest", "letting go to close it")
+        r.until(lambda: on_super() == usual, "the shortcuts to come back: %s, were %s" % (on_super(), usual))
+        r.key("Right", "logo")
+        r.until(lambda: workspace() == 2, "a quick Super+Right to switch workspace")
+        r.key("Left", "logo")
+        r.until(lambda: workspace() == 1, "Super+Left to go back")
+        need(mode() != "hover", "a quick shortcut opened it")
+        # switching with Super kept down doesn't open it
+        r.hold_super(True)
+        time.sleep(0.1)
+        press("Right")
+        for _ in range(10):
+            need(mode() != "hover", "switching workspace opened it")
+            time.sleep(0.06)
+        press("Left")
+        r.until(lambda: workspace() == 1, "the second switch, Super still down")
+        r.hold_super(False)
+        # the other shortcuts work while it is open
+        r.hold_super(True)
+        r.until(lambda: mode() == "hover", "Super to open it")
+        press("space")
+        r.opened("launcher")
+        r.hold_super(False)
+        r.key("Escape")
+        r.until(lambda: mode() == "rest", "the launcher to close")
+        need(on_super() == usual, "the launcher kept the arrows")
+        # folded away: windows stay put, the mouse on the line does nothing
+        r.ipc("test", "setFlag", "pillHideDelay", "1")
+        r.ipc("test", "setFlag", "pillAutoHide", "true")
+        r.until(lambda: r.pill()["autoHidden"] and r.pill()["opacity"] == 0, "it to hide")
+        time.sleep(0.5)
+        place = r.hypr("clients")[0]["at"]
+        r.move(960, 2)
+        time.sleep(0.8)
+        need(r.pill()["hidden"], "the mouse brought it back")
+        r.move(500, 800)
+        r.hold_super(True)
+        r.until(lambda: mode() == "hover" and r.pill()["opacity"] == 1, "Super to bring it back, open")
+        time.sleep(1.5)
+        need(mode() == "hover" and r.hypr("clients")[0]["at"] == place, "it left, or the window moved")
+        r.hold_super(False)
+        r.until(lambda: r.pill()["hidden"], "it to go again")
+        time.sleep(0.4)
+        need(r.hypr("clients")[0]["at"] == place, "the window moved after it")
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+        # over a fullscreen window it stays away and leaves the arrows alone
+        r.dispatch('hl.dsp.window.fullscreen({ window = "title:Editor" })')
+        r.until(lambda: r.pill()["fullscreen"], "fullscreen")
+        r.hold_super(True)
+        time.sleep(0.6)
+        need(r.pill()["hidden"] and on_super() == usual, "it came over a fullscreen window")
+        r.hold_super(False)
+        r.dispatch('hl.dsp.window.fullscreen({ window = "title:Editor" })')
+    finally:
+        r.hold_super(False)
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
+        r.ipc("test", "setFlag", "expandMode", '"hover"')
+
+
+@check
 def settings(r):
     """Super+I opens Settings; every page loads without an error."""
     r.key("i", "logo")

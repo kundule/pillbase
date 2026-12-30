@@ -16,8 +16,13 @@ Item {
     property bool shown: true
     /** Left-click action for toggle icons; null opens `surface` as before. A custom hover action still wins. */
     property var leftAction: null
-    readonly property bool hovered: area.containsMouse
+    readonly property bool hovered: area.containsMouse || (row.host !== null && row.host.picked === root)
     default property alias content: extra.data
+
+    /** A left click, or Enter with the arrow keys here. */
+    function pick() {
+        row.press(iconId, "left", surface, () => leftAction ? leftAction() : row.open(surface));
+    }
 
     signal rightClicked()
     signal doubleClicked()
@@ -29,7 +34,7 @@ Item {
         anchors.fill: parent
         visible: root.glyph.length > 0
         name: root.glyph
-        color: area.containsMouse ? Theme.cream : root.tint
+        color: root.hovered ? Theme.cream : root.tint
         stroke: root.stroke
     }
 
@@ -50,7 +55,7 @@ Item {
             if (e.button === Qt.RightButton)
                 root.row.press(root.iconId, "right", root.surface, () => root.rightClicked());
             else
-                root.row.press(root.iconId, "left", root.surface, () => root.leftAction ? root.leftAction() : root.row.open(root.surface));
+                root.pick();
         }
         onDoubleClicked: (e) => {
             if (e.button === Qt.LeftButton && root.row.actions)

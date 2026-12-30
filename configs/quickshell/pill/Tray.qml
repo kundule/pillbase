@@ -48,6 +48,9 @@ Item {
 
                 required property var modelData
 
+                /** Its menu is for the mouse, so an icon with nothing else is passed over by the keys. */
+                readonly property var pick: modelData.onlyMenu ? null : () => modelData.activate()
+
                 Layout.preferredWidth: 24 * tray.s
                 Layout.preferredHeight: 24 * tray.s
 

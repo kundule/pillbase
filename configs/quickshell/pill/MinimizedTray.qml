@@ -49,6 +49,13 @@ Row {
             width: 18 * root.s
             height: 18 * root.s
 
+            function pick() {
+                var addr = chip.modelData.address;
+                if (addr.indexOf("0x") !== 0)
+                    addr = "0x" + addr;
+                Hyprland.dispatch('hl.dsp.window.move({ workspace = ' + root.restoreWorkspace() + ', window = "address:' + addr + '" })');
+            }
+
             readonly property string iconSrc: root.iconFor(chip.modelData)
 
             Image {
@@ -71,12 +78,7 @@ Row {
                 anchors.margins: -3 * root.s
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    var addr = chip.modelData.address;
-                    if (addr.indexOf("0x") !== 0)
-                        addr = "0x" + addr;
-                    Hyprland.dispatch('hl.dsp.window.move({ workspace = ' + root.restoreWorkspace() + ', window = "address:' + addr + '" })');
-                }
+                onClicked: chip.pick()
             }
 
             Tooltip {
