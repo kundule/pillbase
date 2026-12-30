@@ -2315,6 +2315,8 @@ def wallpaper_sound(r):
     eq = {"index": 5, "corked": False, "mute": False,
           "properties": {"node.name": "pillbase_eq.out", "media.name": "Pillbase EQ", "node.link-group": "filter-chain-1-8"}}
     app = {"index": 9, "corked": False, "mute": False, "properties": {"application.name": "Spotify"}}
+    web = {"index": 6, "corked": False, "mute": False,
+           "properties": {"application.name": "Chromium", "application.process.binary": "linux-wallpaperengine"}}
 
     def playing(*items):
         r.write(streams + ".new", json.dumps(items))
@@ -2343,6 +2345,9 @@ esac
     try:
         time.sleep(2)
         need(not asked(), "the equaliser alone muted the wallpaper: %r" % asked())
+        playing(wall, eq, web)
+        time.sleep(1)
+        need(not asked(), "a web wallpaper counts as another app: %r" % asked())
         playing(wall, eq, app)
         r.until(lambda: asked() == ["7 1"], "another app to mute the wallpaper")
         wall["mute"] = True

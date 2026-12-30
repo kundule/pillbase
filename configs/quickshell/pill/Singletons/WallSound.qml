@@ -10,7 +10,8 @@ import "../lib/wallSound.js" as Rules
  * Decides which live wallpapers are heard: the main screen's (WallEngine "soundFrom"), or the next one's while that is silent
  * or muted, and none that is muted by itself. Nothing restarts for it. Scenes: the outputs to keep quiet go into the engine's
  * --sound-hold-file, and it says in --sound-status-dir which ones have something to play. Videos: each mpvpaper has an mpv
- * socket (wallpaper.sh), for the same two things. An engine without these options says nothing, so it holds up nobody.
+ * socket (wallpaper.sh), for the same two things. An engine without these options says nothing, so it holds up nobody; nor
+ * does a web wallpaper, which always counts as silent: the engine can't tell whether a page has sound.
  */
 Singleton {
     id: root

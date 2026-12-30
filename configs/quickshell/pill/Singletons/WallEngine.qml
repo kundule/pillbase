@@ -538,6 +538,8 @@ Singleton {
 
     /** Stream names of wallpaper audio: the engine's SDL stream, and mpvpaper's (wallpaper.sh sets audio-client-name). */
     readonly property var wallNames: ["linux-wallpaperengine", "pillbase-wallpaper"]
+    /** A web wallpaper's stream calls itself Chromium; only the program behind it gives it away. */
+    readonly property string engineBin: "linux-wallpaperengine"
     /** Never counts as something else playing: notification blips, the shell's own sounds. */
     readonly property var ignoredRoles: ["event", "notification", "a11y", "accessibility"]
     readonly property var ignoredBins: ["quickshell", "qs", "canberra-gtk-play", "pw-play", "paplay"]
@@ -612,7 +614,7 @@ Singleton {
                     const p = si.properties || {};
                     const bin = String(p["application.process.binary"] || "");
                     const name = String(p["application.name"] || p["node.name"] || "");
-                    if (root.wallNames.indexOf(name) >= 0) {
+                    if (root.wallNames.indexOf(name) >= 0 || bin === root.engineBin) {
                         const key = String(si.index);
                         seen[key] = true;
                         /*
