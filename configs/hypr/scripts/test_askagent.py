@@ -666,6 +666,23 @@ def main():
         a.chat = broken
         assert quiet(a.run, {"instruction": "x", "model": "m"})[1][-1].get("error"), "always ends with an answer or an error"
     a.chat = chat
+
+    # Claude starts in the folder of the request, also from a terminal that opens somewhere else
+    with tempfile.TemporaryDirectory() as d:
+        for name, does in (("term", 'cd / && shift && exec "$@"'), ("claude", 'pwd -P && printf "%s\\n" "$@"')):
+            (Path(d) / name).write_text(f"#!/bin/sh\n{does}\n")
+            (Path(d) / name).chmod(0o755)
+        before = dict(os.environ)
+        os.environ.update(XDG_RUNTIME_DIR=d, TERMINAL=f"{d}/term", PATH=d + ":" + os.environ["PATH"])
+        _, (cmd,) = quiet(a.claude, {"instruction": "my question", "text": "my text", "dry": True})
+        folder, = (Path(d) / "ask-ai").iterdir()
+        cwd, *args = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.splitlines()
+        os.environ.clear()
+        os.environ.update(before)
+        assert cwd == str(folder.resolve()), f"started in {cwd}, which it reads without asking"
+        assert args[1:] == ["--permission-mode", "manual"] and str(folder / "request.md") in args[0], args
+        assert "my " not in " ".join(cmd) and "my text" in (folder / "request.md").read_text(), "others can read arguments"
+        assert folder.stat().st_mode & 0o77 == 0
     print("ok")
 
 

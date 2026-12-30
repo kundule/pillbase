@@ -140,13 +140,14 @@ def forget():
     folder = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / "ask-ai"
     (folder / "shot.png").unlink(missing_ok=True)
     running = []
-    for p in Path("/proc").glob("[0-9]*/cmdline"):
-        try:
-            running.append(p.read_bytes())
-        except OSError:
-            pass
+    for p in Path("/proc").glob("[0-9]*"):
+        for read in (lambda: (p / "cmdline").read_bytes(), lambda: os.fsencode(os.readlink(p / "cwd"))):
+            try:
+                running.append(read())
+            except OSError:
+                pass
     for f in folder.glob("claude-*"):
-        # Claude is started with the folder's name, which takes a terminal a moment
+        # Claude is started with the folder's name and works in it, which takes a terminal a moment
         if time.time() - f.stat().st_mtime > 60 and not any(os.fsencode(f) in r for r in running):
             shutil.rmtree(f, ignore_errors=True)
 
