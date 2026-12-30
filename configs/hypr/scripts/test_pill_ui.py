@@ -2358,6 +2358,47 @@ esac
 
 
 @check
+def wallpaper_game(r):
+    """Asked to, live wallpapers close while a game is open, and stay closed whatever is set meanwhile; off, a game changes nothing."""
+    state, scene, marker = HOME + "/.local/state/", HOME + "/walls/scene/project.json", RUN + "/pillbase-wallpaper-game"
+    conf = state + "pillbase/wallpaper-engine.json"
+    script = HOME + "/.config/hypr/scripts/wallpaper.sh"
+
+    def engines():
+        return subprocess.run(["pgrep", "-x", "linux-wallpaper"], capture_output=True, text=True).stdout.split()
+    for name, does in (("linux-wallpaperengine", "while :; do sleep 0.2; done"), ("awww", "exit 0"), ("awww-daemon", "exit 0")):
+        r.write(RUN + "/bin/" + name, "#!/bin/sh\n%s\n" % does)
+        os.chmod(RUN + "/bin/" + name, 0o755)
+    r.write(scene, json.dumps({"type": "scene", "title": "A scene", "file": "scene.json"}))
+    r.write(state + "pillbase-wallpaper-map", "%s\t%s\n" % (r.MON, scene))
+    try:
+        r.write(conf, "{}")
+        r.run("bash", script, "media")
+        first = r.until(engines, "the wallpaper to start")
+        with Film(r, "steam_app_480"):
+            time.sleep(2.5)
+            need(engines() == first, "a game closed it with the setting off")
+            r.write(conf, json.dumps({"closeForGames": True}))
+            r.until(lambda: not engines(), "it to close for the game")
+            r.run("bash", script, "media")
+            time.sleep(0.5)
+            need(not engines(), "a change of settings started it during the game")
+        time.sleep(3)
+        need(not engines(), "it came back at once, though another game window may be on its way")
+        r.until(engines, "it to come back after the game", 12)
+        need(not os.path.exists(marker), "the marker stayed")
+        with Film(r, "steam_app_480"):
+            r.until(lambda: not engines(), "it to close for the next game")
+            r.write(conf, "{}")
+            r.until(engines, "it to come back as the setting goes off")
+    finally:
+        r.write(conf, "{}")
+        r.run("pkill", "-x", "linux-wallpaper")
+        for f in (RUN + "/bin/linux-wallpaperengine", RUN + "/bin/awww", RUN + "/bin/awww-daemon", scene, conf, state + "pillbase-wallpaper-map"):
+            os.remove(f)
+
+
+@check
 def wallpaper_size(r):
     """Fill, Fit and Stretch for the wallpaper on screen: saved per wallpaper, there for videos, not for web pages."""
     state, made = HOME + "/.local/state/", []

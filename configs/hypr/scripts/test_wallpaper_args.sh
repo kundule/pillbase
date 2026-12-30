@@ -25,7 +25,7 @@ jq -n --arg k "$scene" '{fps: 60, items: {($k): {props: {skin: "light"}}}}' >"$W
 [ "$(args)" = "--silent --noautomute --fps 60 --zoom 150 --offset-x 0 --offset-y 0 --set-property skin=light " ]
 
 eval "$(sed -n '/^we_fit() {/,/^}/p; /^sync_scenes() {/,/^}/p; /^sync_videos() {/,/^}/p; /^is_scene() {/,/^}/p; /^is_video() {/,/^}/p; /^scene_dir() {/,/^}/p' "$here/wallpaper.sh")"
-SCENES="$tmp/scenes" LWE_LOG="$tmp/log/engine.log"
+SCENES="$tmp/scenes" GAME_FILE="$tmp/game" LWE_LOG="$tmp/log/engine.log"
 outputs() { printf '%s\n' "${!map[@]}"; }
 map_get() { printf '%s\n' "${map[$1]}"; }
 pgrep() { return 1; }
@@ -58,5 +58,13 @@ echo '{}' >"$WECONF"
 [ "$(starts sync_videos)" = "$base panscan=1.0 DP-1 $v"$'\n'"$base panscan=1.0 DP-2 $w" ]
 fits '"fit"' '"stretch"'
 [ "$(starts sync_videos)" = "$base keepaspect=no DP-2 $w"$'\n'"$base panscan=0 DP-1 $v" ]
+
+# a game is open: neither starts, and both do again after it
+touch "$GAME_FILE"
+[ -z "$(starts sync_videos)" ]
+map=([DP-1]="$a" [DP-2]="$b")
+[ -z "$(starts sync_scenes)" ]
+rm "$GAME_FILE"
+[ -n "$(starts sync_scenes)" ]
 
 echo ok

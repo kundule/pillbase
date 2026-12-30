@@ -25,7 +25,8 @@ Singleton {
         particles: true,
         mouse: true,
         parallax: true,
-        pauseCovered: true
+        pauseCovered: true,
+        closeForGames: false
     })
 
     property var conf: ({})
@@ -39,6 +40,8 @@ Singleton {
     readonly property bool parallax: val("parallax")
     /** Pause a scene while windows cover its monitor (WallCover). */
     readonly property bool pauseCovered: val("pauseCovered")
+    /** Close live wallpapers while a game is open, for its graphics memory (WallGame). */
+    readonly property bool closeForGames: val("closeForGames")
 
     function val(key) {
         return conf[key] !== undefined ? conf[key] : defaults[key];

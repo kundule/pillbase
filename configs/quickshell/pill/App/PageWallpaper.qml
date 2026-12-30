@@ -740,6 +740,17 @@ AppPage {
                 onToggled: (on) => WallEngine.setGlobal("pauseCovered", on)
             }
         }
+        AppRow {
+            label: "Close for games"
+            sub: "Frees its graphics memory while a game is open, on every screen. Shows a still meanwhile and starts over afterwards"
+            key: "livewall.closeforgames"
+            clickable: true
+            onClicked: WallEngine.setGlobal("closeForGames", !WallEngine.closeForGames)
+            AppToggle {
+                checked: WallEngine.closeForGames
+                onToggled: (on) => WallEngine.setGlobal("closeForGames", on)
+            }
+        }
 
         advanced: [
             AppRow {

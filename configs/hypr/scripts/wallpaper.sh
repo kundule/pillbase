@@ -223,6 +223,8 @@ we_fit() {
 }
 
 LWE_PAUSE_FILE="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-paused"
+# There while a game is open and live wallpapers are to stay closed for it (the pill's WallGame.qml)
+GAME_FILE="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-game"
 
 # Whether the installed engine takes --pause-file (checked once per run).
 lwe_has_pause_file() {
@@ -296,7 +298,7 @@ sync_videos() {
     outs=$(outputs)
     for o in $outs; do
         pic=$(map_get "$o")
-        [ -n "$pic" ] && [ -f "$pic" ] && is_video "$pic" || continue
+        [ ! -e "$GAME_FILE" ] && [ -n "$pic" ] && [ -f "$pic" ] && is_video "$pic" || continue
         desired+="$o"$'\t'"$pic"$'\n'
     done
     n_out=$(printf '%s\n' "$outs" | sed '/^$/d' | wc -l)
@@ -377,6 +379,7 @@ sync_scenes() {
     local off=""
     # switched off in Settings: the scene's still stays up, without the engine
     [ "$(jq -r '.enabled' "$WECONF" 2>/dev/null)" = false ] && off=1
+    [ ! -e "$GAME_FILE" ] || off=1
     for o in $(outputs | sort); do
         [ -z "$off" ] || break
         pic=$(map_get "$o")
