@@ -1429,7 +1429,9 @@ def claude(req):
     note.write_text("\n\n".join(parts) + "\n")
     term = os.environ.get("TERMINAL") or "ghostty"
     exe = shutil.which("claude") or str(HOME / ".local/bin/claude")
-    cmd = [term, "-e", exe, f"Read {note} and do what I ask there.", "--permission-mode", "manual", "--add-dir", str(folder)]
+    # Claude reads the folder it starts in without asking, so that is this one and not the home folder. env goes there
+    # itself: a terminal that is already running may open its windows somewhere else.
+    cmd = [term, "-e", "env", "-C", str(folder), exe, f"Read {note} and do what I ask there.", "--permission-mode", "manual"]
     if req.get("dry"):
         return print(json.dumps(cmd))
     subprocess.Popen(cmd, cwd=HOME, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

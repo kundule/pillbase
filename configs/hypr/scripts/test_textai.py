@@ -93,16 +93,19 @@ def main():
         run = lambda *args: [sys.executable, spec.origin, *args]
         folder = Path(d) / "ask-ai"
         folder.mkdir()
-        for name in ("claude-old", "claude-open", "claude-new"):
+        for name in ("claude-old", "claude-open", "claude-inside", "claude-new"):
             (folder / name).mkdir()
             (folder / name / "request.md").write_text("x")
             if name != "claude-new":
                 os.utime(folder / name, (1, 1))
         (folder / "shot.png").write_text("x")
         reader = subprocess.Popen([sys.executable, "-c", "input()", str(folder / "claude-open")], stdin=subprocess.PIPE)
+        inside = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE, cwd=folder / "claude-inside")
         subprocess.run(run("forget"), env=env, check=True)
-        assert sorted(p.name for p in folder.iterdir()) == ["claude-new", "claude-open"], "all but what Claude is reading"
+        left = sorted(p.name for p in folder.iterdir())
         reader.communicate(b"\n")
+        inside.communicate(b"\n")
+        assert left == ["claude-inside", "claude-new", "claude-open"], "all but what Claude is reading or working in"
 
         # a model that can see is looked for before the user picks anything
         (Path(d) / "rishot").write_text("#!/bin/sh\nprintf '\\211PNG'\n")
