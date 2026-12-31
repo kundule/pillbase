@@ -25,7 +25,13 @@ echo '{}' >"$WECONF"
 jq -n --arg k "$scene" '{fps: 60, items: {($k): {props: {skin: "light"}}}}' >"$WECONF"
 [ "$(args)" = "--silent --noautomute --fps 60 --zoom 150 --offset-x 0 --offset-y 0 --set-property skin=light " ]
 
-eval "$(sed -n '/^we_fit() {/,/^}/p; /^sync_scenes() {/,/^}/p; /^sync_videos() {/,/^}/p; /^video_held() {/,/^}/p; /^is_scene() {/,/^}/p; /^is_video() {/,/^}/p; /^scene_dir() {/,/^}/p' "$here/wallpaper.sh")"
+eval "$(sed -n '/^we_fit() {/,/^}/p; /^sync_scenes() {/,/^}/p; /^sync_videos() {/,/^}/p; /^video_held() {/,/^}/p; /^is_scene() {/,/^}/p; /^is_video() {/,/^}/p; /^scene_dir() {/,/^}/p; /^videos_do() {/,/^}/p; /^lwe_bare() {/,/^}/p; /^lwe_level_ok() {/,/^}/p; /^lwe_reuse() {/,/^}/p' "$here/wallpaper.sh")"
+pactl() { :; }
+# the engines that run: process id -> arguments as one line; the levels set, one per line
+declare -A engines=()
+lwe_line() { [ -n "${engines[$1]:-}" ] && printf '%s' "${engines[$1]}"; }
+lwe_kill() { printf 'stopped %s\n' "$1" >>"$tmp/started"; }
+lwe_level() { printf '%s%s\n' "$2" "${3:+ $3}" >>"$tmp/levels"; }
 SCENES="$tmp/scenes" GAME_FILE="$tmp/game" LWE_LOG="$tmp/log/engine.log" SOUND_HOLD="$tmp/hold" SOUND_STATUS="$tmp/status" VIDEO_SOCK="$tmp/video-"
 outputs() { printf '%s\n' "${!map[@]}"; }
 map_get() { printf '%s\n' "${map[$1]}"; }
@@ -118,5 +124,75 @@ for m in "" " mute=yes"; do
     echo >"$tmp/fifo"; wait "$running"; rm "$tmp/fifo"
 done
 pgrep() { return 1; }
+
+# running videos: another volume or no sound keeps them; the first sound, another file or another framing doesn't
+map=([DP-1]="$v" [DP-2]="$w")
+one=$'DP-1\t'"$v"$'\t' two=$'DP-2\t'"$w"$'\t'
+loud() { echo "loop-file=inf hwdec=auto panscan=1.0 volume=$1 audio-client-name=pillbase-wallpaper input-ipc-server=$tmp/video-$2.sock"; }
+mute="no-audio loop-file=inf hwdec=auto panscan=1.0"
+runs="$one$(loud 15 DP-1)"$'\n'"$two$(loud 15 DP-2)"
+videos_do "$one$(loud 80 DP-1)"$'\n'"$two$(loud 0 DP-2)" "$runs"
+videos_do "$one$mute"$'\n'"$two$mute" "$runs"
+videos_do "$one$mute" "$one$mute"
+! videos_do "$one$(loud 15 DP-1)" "$one$mute" || exit 1
+! videos_do "$one$(loud 15 DP-1)" "$runs" || exit 1
+! videos_do "" "$runs" || exit 1
+! videos_do "$one$(loud 15 DP-1)"$'\n'"DP-2"$'\t'"$v"$'\t'"$(loud 15 DP-2)" "$runs" || exit 1
+! videos_do "$one${mute/panscan=1.0/panscan=0}"$'\n'"$two$mute" "$runs" || exit 1
+
+# running scenes, in the same way. sees <process id>=<arguments>...: what sync_scenes starts, stops and sets then
+map=([DP-1]="$a" [DP-2]="$b")
+echo '{"type": "scene"}' | tee "$a" >"$b"
+pgrep() { [ "${#engines[@]}" -gt 0 ] && printf '%s\n' "${!engines[@]}"; }
+line() { local x; x=$(starts sync_scenes | sed -n 's/^linux-wallpaperengine //p'); [ "$(wc -l <<<"$x")" = 1 ]; tail -n1 "$SCENES"; }
+sees() { : >"$tmp/levels"; starts sync_scenes | cut -d' ' -f1-3; sort "$tmp/levels"; }
+conf '{sound: true, volume: 20}'
+engines=(); from=$(line)
+engines=([41]="$from")
+[ "$(sees)" = "1.0000" ]
+conf '{sound: true, volume: 30}'
+[ "$(sees)" = "1.5000" ]
+[ "$(cat "$SCENES")" = "$from" ]
+conf '{sound: true, volume: 0}'
+[ "$(sees)" = "0.0000" ]
+conf '{volume: 30}'
+[ -z "$(sees)" ]
+[ "$(cat "$SCENES")" = "$from" ]
+# an engine that can't be held is started again without sound
+lwe_has_sound_hold() { return 1; }
+conf '{sound: true, volume: 20}'
+engines=(); old=$(line); engines=([41]="$old")
+conf '{volume: 20}'
+[ "$(sees)" = "linux-wallpaperengine --silent --noautomute"$'\n'"stopped 41" ]
+lwe_has_sound_hold() { return 0; }
+# started silent, or far too quiet, or with other options
+engines=([41]="--silent ${from#--volume 20 }")
+conf '{sound: true, volume: 20}'
+[ "$(sees)" = "linux-wallpaperengine --volume 20"$'\n'"stopped 41"$'\n'"1.0000 new" ]
+engines=([41]="$from")
+conf '{sound: true, volume: 20, fps: 60}'
+[ "$(sees)" = "linux-wallpaperengine --volume 20"$'\n'"stopped 41"$'\n'"1.0000 new" ]
+engines=([41]="--volume 5 ${from#--volume 20 }")
+conf '{sound: true, volume: 41}'
+[ "$(sees)" = "linux-wallpaperengine --volume 41"$'\n'"stopped 41"$'\n'"1.0000 new" ]
+engines=([41]="--volume 0 ${from#--volume 20 }")
+[ "$(sees)" = "linux-wallpaperengine --volume 41"$'\n'"stopped 41"$'\n'"1.0000 new" ]
+# a volume of its own: a process of its own, once, and then none for any volume or for sound going off
+engines=()
+own() { conf "{sound: $1, volume: 20, items: {(\$b): {volume: $2}}}"; }
+own true 20; sees >/dev/null
+[ "$(wc -l <"$SCENES")" = 2 ]
+engines=([41]="$(grep DP-1 "$SCENES")" [42]="$(grep DP-2 "$SCENES")")
+own true 50
+[ "$(sees)" = $'1.0000\n2.5000' ]
+own false 50
+[ -z "$(sees)" ]
+# a video in a project.json counts its volume in another way
+echo '{"type": "Video"}' | tee "$a" >"$b"
+engines=([41]="$from")
+conf '{sound: true, volume: 30}'
+[ "$(sees)" = "linux-wallpaperengine --volume 30"$'\n'"stopped 41"$'\n'"1.0000 new" ]
+conf '{volume: 30}'
+[ -z "$(sees)" ]
 
 echo ok

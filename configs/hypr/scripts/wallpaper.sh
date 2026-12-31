@@ -242,6 +242,8 @@ GAME_FILE="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-game"
 # 1 when its wallpaper has something to play, 0 when not, and ? from here while a new engine loads.
 SOUND_HOLD="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-sound-hold"
 SOUND_STATUS="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-sound"
+# How loud each running engine's stream was last set, against the --volume it started with
+LEVELS="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-levels"
 # mpv sockets of the videos: this, the output ("all" for one on every screen) and .sock
 VIDEO_SOCK="${XDG_RUNTIME_DIR:-/tmp}/pillbase-wallpaper-video-"
 
@@ -327,11 +329,27 @@ video_held() {
     return 0
 }
 
+# Whether the running videos ($2) will do for the wanted ones ($1), both sorted lines of output, file and mpv options. One
+# that has its sound loaded also does at another volume or silent: the pill sets those over its socket.
+videos_do() {
+    local d a dm am
+    [ "$1" = "$2" ] && return 0
+    [ "$(printf '%s\n' "$1" | wc -l)" = "$(printf '%s\n' "$2" | wc -l)" ] || return 1
+    while IFS= read -r d <&3 && IFS= read -r a <&4; do
+        [ "$d" = "$a" ] && continue
+        [ "${d%$'\t'*}" = "${a%$'\t'*}" ] || return 1
+        dm=${d##*$'\t'} am=${a##*$'\t'}
+        [[ "$am" = *" volume="*" input-ipc-server="* ]] || return 1
+        dm=${dm#no-audio }
+        [ "${dm%% volume=*}" = "${am%% volume=*}" ] || return 1
+    done 3<<< "$1" 4<<< "$2"
+}
+
 # The desired video set comes from the map, collapsed to one '*' instance when
 # every output plays the same file so a shared video decodes once. The running
-# instances are compared with their mpv options too, so a sound change restarts
-# only what it touches and changing one monitor's still never restarts another's
-# video. Muting doesn't restart any: the pill does that over the mpv sockets (WallSound.qml). They only start muted
+# instances are compared with their mpv options too, and changing one monitor's still never restarts another's
+# video. Muting and volume don't restart any: the pill sets them over the mpv sockets (WallSound.qml). Only the first
+# sound does, as a video starts without its sound track while sound is off. They only start muted
 # where that is known already, or where the same file sounds on another output.
 sync_videos() {
     local desired="" actual="" o pic outs n_out n_vid opts vol heard=$'\n'
@@ -366,7 +384,7 @@ sync_videos() {
     actual=$(for pid in $(pgrep -x mpvpaper 2>/dev/null); do
         mapfile -d '' -t a 2>/dev/null < "/proc/$pid/cmdline" && [ "${#a[@]}" -ge 3 ] && printf '%s\t%s\t%s\n' "${a[-2]}" "${a[-1]}" "${a[-3]% mute=yes}"
     done | sort || true)
-    [ "$desired" = "$actual" ] && return 0
+    videos_do "$desired" "$actual" && return 0
     if pgrep -x mpvpaper >/dev/null 2>&1; then
         pkill -x mpvpaper 2>/dev/null || true
         for _ in $(seq 1 10); do
@@ -416,22 +434,105 @@ lwe_stop() {
     rm -f "$SCENES"
 }
 
+# The arguments of a running engine as one line, like those in $SCENES.
+lwe_line() {
+    local -a a
+    mapfile -d '' -t a 2>/dev/null < "/proc/$1/cmdline" && [ "${#a[@]}" -gt 1 ] || return 1
+    printf '%q ' "${a[@]:1}"
+}
+
+# Such a line without its sound, which comes first: what has to be the same for a running engine to be kept.
+lwe_bare() {
+    local line=${1#--silent }
+    [[ ! "$line" =~ ^--volume\ [0-9]+\ (.*)$ ]] || line=${BASH_REMATCH[1]}
+    printf '%s' "$line"
+}
+
+# Whether the volume of scene $1 can be set on its stream. The engine plays a video's sound through mpv, which counts
+# volume in another way, so a video in a project.json starts again.
+lwe_level_ok() {
+    command -v pactl >/dev/null 2>&1 || return 1
+    case "$(jq -r '.type // "" | ascii_downcase' "$(scene_dir "$1")/project.json" 2>/dev/null)" in
+        scene|web) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Sets the stream of the engine that runs with the arguments $1 to $2 times what it started with. It waits for the stream
+# in the background, as an engine opens it a moment after it starts. A new engine needs this too: the sound server gives
+# it the level the last one had.
+lwe_level() {
+    local file
+    file="$LEVELS/$(printf '%s' "$1" | cksum | tr ' ' -)"
+    [ "${3:-}" = new ] || [ "$(cat "$file" 2>/dev/null || echo 1.0000)" != "$2" ] || return 0
+    mkdir -p -m 700 "$LEVELS"
+    printf '%s\n' "$2" > "$file"
+    (
+        for _ in $(seq 1 100); do
+            level=$(cat "$file" 2>/dev/null) || exit 0
+            for pid in $(pgrep -f '^\./linux-wallpaperengine' 2>/dev/null); do
+                [ "$(lwe_line "$pid")" = "$1" ] || continue
+                ids=$(lwe_streams "$pid")
+                [ -n "$ids" ] || continue
+                for id in $ids; do LC_ALL=C pactl set-sink-input-volume "$id" "$level"; done
+                # changed again meanwhile: once more
+                [ "$level" != "$(cat "$file" 2>/dev/null)" ] || exit 0
+            done
+            sleep 0.2
+        done
+    ) </dev/null >/dev/null 2>&1 7>&- &
+    disown 2>/dev/null || true
+}
+
+# The sound streams of engine process $1. A web wallpaper's belongs to Chromium: its volume was never the engine's to set.
+lwe_streams() {
+    { LC_ALL=C pactl -f json list clients; LC_ALL=C pactl -f json list sink-inputs; } 2>/dev/null | jq -rs --arg pid "$1" '
+        (.[0] | map(select(.properties["application.process.id"] == $pid) | .index | tostring)) as $mine
+        | .[1][] | select((.client | tostring) as $c | $mine | index($c))
+        | select(.properties["application.name"] == "linux-wallpaperengine") | .index' 2>/dev/null
+}
+
+# Whether an engine started with the arguments $1 will do where $2 is wanted, the two being the same but for the sound; it
+# prints the level its stream has to have, or nothing when the engine is to be held. $3: 1 when that level can be set.
+lwe_reuse() {
+    local from to
+    [[ "$1" = "--volume "* ]] || return 1
+    # silent: the pill has it held, with its sound still loaded, and turning sound on again takes no restart
+    if [[ "$2" = "--silent "* ]]; then lwe_has_sound_hold; return; fi
+    from=${1#--volume } from=${from%% *} to=${2#--volume } to=${to%% *}
+    # a stream can't be made much more than ten times as loud
+    [ "$3" = 1 ] && [ "$from" -gt 0 ] && [ "$to" -le $((from * 8)) ] || return 1
+    LC_ALL=C awk -v a="$to" -v b="$from" 'BEGIN { printf "%.4f\n", a / b }'
+}
+
 sync_scenes() {
-    local o pic flags key line next="" pid i
-    local -a args a
-    local -A flags_for=() outs_for=() want=()
+    local o pic flags key line next="" pid i group rest level sounding=""
+    local -a args
+    local -A flags_for=() outs_for=() want=() stiff=() stiff_for=() wanted=() running=()
     local off=""
     # switched off in Settings: the scene's still stays up, without the engine
     [ "$(jq -r '.enabled' "$WECONF" 2>/dev/null)" = false ] && off=1
     [ ! -e "$GAME_FILE" ] || off=1
+    for pid in $(pgrep -f '^\./linux-wallpaperengine' 2>/dev/null); do
+        line=$(lwe_line "$pid") || continue
+        running[$pid]="$line"
+        [[ "$line" != "--volume "* ]] || sounding=1
+    done
     for o in $(outputs | sort); do
         [ -z "$off" ] || break
         pic=$(map_get "$o")
         [ -n "$pic" ] && [ -f "$pic" ] && is_scene "$pic" || continue
         mapfile -d '' -t args < <(lwe_args "$pic" "$o")
         flags=$(printf '%q ' "${args[@]}")
-        flags_for[$flags]="$flags"
-        outs_for[$flags]+="$o"$'\t'"$(we_fit "$pic")"$'\t'"$(scene_dir "$pic")"$'\n'
+        group="$flags"
+        # one with a volume of its own gets its own process, whatever the volume, so that setting it never regroups them
+        if { [ -n "$sounding" ] || [[ "$flags" = "--volume "* ]]; } \
+            && jq -e --arg k "$pic" '.items[$k].volume != null' "$WECONF" >/dev/null 2>&1; then
+            group+=$'\t'"$pic"
+        fi
+        flags_for[$group]="$flags"
+        lwe_level_ok "$pic" || stiff_for[$group]=1
+        outs_for[$group]+="$o"$'\t'"$(we_fit "$pic")"$'\t'"$(scene_dir "$pic")"$'\n'
     done
     if [ "${#flags_for[@]}" -eq 0 ]; then
         { lwe_running || [ -s "$SCENES" ]; } && lwe_stop
@@ -440,8 +541,8 @@ sync_scenes() {
     command -v linux-wallpaperengine >/dev/null 2>&1 || return 0
     # Outputs whose engine flags match share one process (one GPU wakeup, one copy of the engine in RAM);
     # $want maps each process's full argument line to the outputs it draws.
-    for flags in "${!flags_for[@]}"; do
-        eval "args=($flags)"
+    for group in "${!flags_for[@]}"; do
+        eval "args=(${flags_for[$group]})"
         key=""
         while IFS=$'\t' read -r o fit line; do
             [ -n "$o" ] || continue
@@ -449,23 +550,34 @@ sync_scenes() {
             # black bars, instead of the picture's last row of pixels drawn out to the edge
             [ "$fit" != fit ] || args+=(--clamp border)
             key+="${key:++}$o"
-        done <<< "${outs_for[$flags]}"
-        want[$(printf '%q ' "${args[@]}")]="$key"
+        done <<< "${outs_for[$group]}"
+        line=$(printf '%q ' "${args[@]}")
+        want[$line]="$key"
+        [ -z "${stiff_for[$group]:-}" ] || stiff[$line]=1
+        wanted[$(lwe_bare "$line")]="$line"
     done
-    # Stop every engine process that isn't one of the wanted argument lines.
-    for pid in $(pgrep -f '^\./linux-wallpaperengine' 2>/dev/null); do
-        mapfile -d '' -t a 2>/dev/null < "/proc/$pid/cmdline" || continue
-        line=$(printf '%q ' "${a[@]:1}")
-        if [ -z "${want[$line]+x}" ]; then
-            lwe_kill "$pid"
-        else
+    # Stop every engine process that isn't one of the wanted argument lines, or as good as one: a change of volume, or no
+    # sound for one that has it loaded, is no reason to start again.
+    for pid in "${!running[@]}"; do
+        line=${running[$pid]}
+        rest=$(lwe_bare "$line")
+        key=${wanted[$rest]:-}
+        if [ -n "${want[$line]+x}" ]; then
             want[$line]="running"
+            [[ "$line" != "--volume "* ]] || lwe_level "$line" 1.0000
+        elif [ -n "$key" ] && [ "${want[$key]}" != replaced ] && level=$(lwe_reuse "$line" "$key" "$([ -n "${stiff[$key]:-}" ] || echo 1)"); then
+            want[$key]="replaced"
+            want[$line]="running"
+            [ -z "$level" ] || lwe_level "$line" "$level"
+        else
+            lwe_kill "$pid"
         fi
     done
     mkdir -p "$(dirname "$LWE_LOG")"
     local -a spawned=()
     for line in "${!want[@]}"; do
         key=${want[$line]}
+        [ "$key" = "replaced" ] && continue
         [ "$key" = "running" ] && { next+="$line"$'\n'; continue; }
         next+="$line"$'\n'
         eval "args=($line)"
@@ -475,6 +587,7 @@ sync_scenes() {
         fi
         # Hyprland-launched processes may lack XDG_SESSION_TYPE, which the renderer needs to pick Wayland.
         XDG_SESSION_TYPE=wayland setsid -f linux-wallpaperengine "${args[@]}" >"${LWE_LOG%.log}-$key.log" 2>&1 7>&-
+        [[ "$line" != "--volume "* ]] || lwe_level "$line" 1.0000 new
         spawned+=("${LWE_LOG%.log}-$key.log")
     done
     printf '%s' "$next" > "$SCENES"

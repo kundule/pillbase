@@ -2699,11 +2699,30 @@ def wallpaper_sound_screens(r):
             time.sleep(1.5)  # the stand-in is started again for any change of settings, and that says ? once more
             says(r.SECOND, "0")
             r.until(lambda: quiet() is False, "the video to be heard while the other one is silent")
+
+            # volume and sound on or off reach the running video
+            def loud():
+                line.sendall(b'{"command":["get_property","volume"]}\n')
+                while True:
+                    got = json.loads(answers.readline())
+                    if "event" not in got:
+                        return got.get("data")
+            now = json.load(open(conf))
+            r.until(lambda: loud() == 15, "the usual volume")
+            r.write(conf, json.dumps(dict(now, volume=40)))
+            r.until(lambda: loud() == 40, "another volume")
+            r.write(conf, json.dumps(dict(now, volume=40, items={film: {"volume": 70}})))
+            r.until(lambda: loud() == 70, "the video's own volume")
+            r.write(conf, json.dumps(dict(now, sound=False)))
+            r.until(lambda: quiet() is True and sorted(held()) == [r.MON, r.SECOND], "sound off to keep both quiet")
+            r.write(conf, json.dumps(now))
+            r.until(lambda: quiet() is False and loud() == 15, "sound on to bring the video back")
     finally:
         if mpv:
             # Quickshell logs a warning when the other end of a connection goes first
+            shows(r.MON, a)
+            time.sleep(0.8)
             r.write(conf, "{}")
-            time.sleep(0.6)
             mpv.kill()
             mpv.wait()
         r.write(script, before)

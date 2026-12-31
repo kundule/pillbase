@@ -7,7 +7,8 @@ import "../lib/wallSound.js" as Rules
 /**
  * Live wallpaper settings: sound, engine performance switches and each Wallpaper Engine scene's own options.
  * Stored in pillbase/wallpaper-engine.json, which wallpaper.sh reads when it spawns linux-wallpaperengine and mpvpaper;
- * every change is written, then `wallpaper.sh media` respawns only the outputs it touches.
+ * every change is written, then `wallpaper.sh media` respawns only the outputs it touches. Volume and sound on or off
+ * respawn nothing that has its sound loaded: wallpaper.sh sets a scene's stream, WallSound a video's mpv.
  * Item keys are the exact paths the wallpaper map holds: a scene's project.json, a video's file.
  */
 Singleton {

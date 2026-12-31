@@ -10,7 +10,8 @@ import "../lib/wallSound.js" as Rules
  * Decides which live wallpapers are heard: the main screen's (WallEngine "soundFrom"), or the next one's while that is silent
  * or muted, and none that is muted by itself. Nothing restarts for it. Scenes: the outputs to keep quiet go into the engine's
  * --sound-hold-file, and it says in --sound-status-dir which ones have something to play. Videos: each mpvpaper has an mpv
- * socket (wallpaper.sh), for the same two things. An engine without these options says nothing, so it holds up nobody; nor
+ * socket (wallpaper.sh), for the same two things and its volume. With sound off all of them keep quiet: what plays already
+ * keeps its sound loaded, so turning it on again takes no restart either. An engine without these options says nothing, so it holds up nobody; nor
  * does a web wallpaper, which always counts as silent: the engine can't tell whether a page has sound.
  */
 Singleton {
@@ -75,8 +76,8 @@ Singleton {
     }
 
     function apply(gapOver) {
-        const screens = live.map(s => ({ output: s.output, path: s.path, sounds: sounding[s.output] === true,
-            muted: WallEngine.mutedOn(s.path, s.output) }));
+        const screens = live.map(s => ({ output: s.output, path: s.path, sounds: sounding[s.output] === true && WallEngine.itemVolume(s.path) > 0,
+            muted: !WallEngine.sound || WallEngine.mutedOn(s.path, s.output) }));
         const next = Rules.decide(screens, all, main);
         if (!all && !gapOver && Rules.mayBeGap(player, screens, next, main)) {
             if (!gap.running)
@@ -154,7 +155,9 @@ Singleton {
             }
 
             /** The socket of this video's mpvpaper; it goes away and comes back whenever wallpaper.sh starts another one. */
-            readonly property bool wanted: video && WallEngine.sound
+            property bool linked: false
+            /** With sound off a new video has no socket, but one that was heard before still does. */
+            readonly property bool wanted: video && (WallEngine.sound || linked)
             readonly property string socket: root.runDir + "/pillbase-wallpaper-video-" + (root.oneVideo ? "all" : modelData) + ".sock"
             onWantedChanged: find()
             onSocketChanged: find()
@@ -162,6 +165,7 @@ Singleton {
 
             function find() {
                 link.connected = false;
+                linked = false;
                 link.audio = -1;
                 finder.running = false;
                 if (!wanted)
@@ -206,8 +210,10 @@ Singleton {
                     }
                 }
                 onConnectionStateChanged: {
+                    spot.linked = connected;
                     if (connected) {
                         say(["observe_property", 1, "track-list"]);
+                        spot.sendVolume();
                         spot.sendMute();
                     } else if (spot.wanted) {
                         again.restart();
@@ -219,6 +225,12 @@ Singleton {
             /** One mpvpaper on every screen is only quiet when none of them is to be heard. */
             readonly property bool quiet: root.oneVideo ? root.live.every(s => root.held.indexOf(s.output) >= 0) : root.held.indexOf(modelData) >= 0
             onQuietChanged: sendMute()
+            readonly property int volume: Math.max(0, Math.min(100, WallEngine.itemVolume(path)))
+            onVolumeChanged: sendVolume()
+            function sendVolume() {
+                if (link.connected)
+                    link.say(["set_property", "volume", volume]);
+            }
             function sendMute() {
                 if (link.connected)
                     link.say(["set_property", "mute", quiet]);
