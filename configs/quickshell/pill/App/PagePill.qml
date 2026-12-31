@@ -244,7 +244,7 @@ AppPage {
 
         AppRow {
             label: "Expand"
-            sub: Flags.expandMode === "keys" ? "Hold Super to open it; Left and Right choose, Enter opens. The mouse doesn't open it"
+            sub: Flags.expandMode === "keys" ? "Hold " + HoldKey.label + " to open it; Left and Right choose, Enter opens. The mouse doesn't open it"
                 : "Click opens only on free space; moving away closes it"
             key: "pill.expand"
 
@@ -253,6 +253,20 @@ AppPage {
                 options: [{ label: "Hover", value: "hover" }, { label: "Click", value: "click" }, { label: "Keyboard", value: "keys" }]
                 value: Flags.expandMode
                 onPicked: (v) => Flags.expandMode = v
+            }
+        }
+
+        AppRow {
+            label: "Key to hold"
+            sub: holdBox.error.length > 0 ? holdBox.error
+                : holdBox.listening ? "Press a key, a combo or a side button of the mouse. Escape keeps the old one"
+                : "Brings the pill up for as long as you hold it"
+            key: "pill.holdKey"
+            visible: Flags.expandMode === "keys" || (Flags.pillAutoHide && Flags.pillHideSuper)
+
+            AppHoldKey {
+                id: holdBox
+                s: page.s
             }
         }
 
@@ -417,8 +431,8 @@ AppPage {
         }
 
         AppRow {
-            label: "Hold Super to show it"
-            sub: "The hidden pill comes back over your windows until you let go"
+            label: "Hold a key to show it"
+            sub: "Hold " + HoldKey.label + " and the hidden pill comes back over your windows until you let go"
             key: "pill.hideSuper"
             visible: Flags.pillAutoHide && Flags.expandMode !== "keys"
 

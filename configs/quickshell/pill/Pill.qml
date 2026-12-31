@@ -541,7 +541,7 @@ Item {
      * "click" opens the hover state only on a click on free pill space; pointer entry alone never latches it.
      */
     readonly property bool clickMode: Flags.expandMode === "click"
-    /** "keys": the mouse never opens it, holding Super does. */
+    /** "keys": the mouse never opens it, holding its key (HoldKey) does. */
     readonly property bool keysMode: Flags.expandMode === "keys"
     onKeysModeChanged: if (keysMode) fold()
 

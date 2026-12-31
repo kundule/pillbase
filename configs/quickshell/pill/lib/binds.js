@@ -328,6 +328,38 @@ function add(luaText, combo, cmd, name) {
     return { text: lines.join("\n"), ok: true, error: "" };
 }
 
+/**
+ * Makes `combo` the one key held for the pill's `name` shortcut, adding the line where an older binds.lua lacks it. A lone
+ * modifier and a mouse button go on to the window as well; any other key is the pill's alone.
+ */
+function setHold(luaText, name, combo, comment) {
+    var action = 'hl.dsp.global("quickshell:' + name + '")';
+    var shared = /^\S+_(L|R|Shift)$|^mouse:/.test(combo);
+    var line = "hl.bind(" + comboExpr(combo, readMod(luaText)) + ", " + action + (shared ? ", { non_consuming = true }" : "") + ")"
+        + (comment ? " -- " + comment : "");
+    var lines = luaText.split("\n");
+    var old = holdLines(luaText, name);
+    if (old.length === 0) {
+        var at = lines.length;
+        while (at > 0 && !lines[at - 1].trim().length)
+            at--;
+        lines.splice(at, 0, line);
+    } else {
+        lines[old[0].lineIndex] = line;
+        for (var i = old.length - 1; i > 0; i--)
+            lines.splice(old[i].lineIndex, 1);
+    }
+    return lines.join("\n");
+}
+
+/** The binds that call the pill's `name` shortcut, leaving out lines that are commented away. */
+function holdLines(luaText, name) {
+    var lines = luaText.split("\n");
+    return parse(luaText).filter(function (b) {
+        return b.action.indexOf('"quickshell:' + name + '"') >= 0 && !/^\s*--/.test(lines[b.lineIndex]);
+    });
+}
+
 function del(luaText, lineIndex) {
     var lines = luaText.split("\n");
     if (lineIndex < 0 || lineIndex >= lines.length)
@@ -429,5 +461,5 @@ function editName(luaText, lineIndex, name) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { parse, rebind, add, del, editCmd, editAction, execCmd, balanceOk };
+    module.exports = { setHold, holdLines, parse, rebind, add, del, editCmd, editAction, execCmd, balanceOk };
 }

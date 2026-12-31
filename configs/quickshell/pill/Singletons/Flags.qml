@@ -223,7 +223,7 @@ Singleton {
             property bool pillPixelShift: true
             /** While auto-hidden, a notification brings the pill back to show it. Off keeps it collapsed (notifications still land in the inbox). */
             property bool pillHideToasts: false
-            /** Holding Super shows a hidden pill until it is let go. */
+            /** Holding the pill's key (HoldKey) shows a hidden pill until it is let go. */
             property bool pillHideSuper: true
             property bool clipPreview: false
             /** Fetch files your other Tailscale machines send into Downloads. See Taildrop. */

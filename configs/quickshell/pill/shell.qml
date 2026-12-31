@@ -236,7 +236,7 @@ ShellRoot {
         root.peekMon = root.peekMon === mon ? "" : mon;
     }
 
-    /** The monitor whose hidden pill shows while Super is held. Not a peek: that one pins the pill open. */
+    /** The monitor whose hidden pill shows while its key (HoldKey) is held. Not a peek: that one pins the pill open. */
     property string revealMon: ""
     GlobalShortcut {
         appid: "quickshell"
@@ -248,10 +248,10 @@ ShellRoot {
             root.revealMon = "";
         }
     }
-    /** Keyboard only: Super opens the pill, and then has the arrows and Enter (modules/pill-keys.lua). */
+    /** Keyboard only: the held key opens the pill, and then has the arrows and Enter (modules/pill-keys.lua). */
     readonly property bool keysMode: Flags.expandMode === "keys"
     property Pill keysPill: null
-    onKeysPillChanged: Hyprland.dispatch("function() if pill_keys then pill_keys(" + (keysPill !== null) + ") end end")
+    onKeysPillChanged: Hyprland.dispatch("function() if pill_keys then pill_keys(" + (keysPill !== null) + ", \"" + HoldKey.mods + "\") end end")
     GlobalShortcut {
         appid: "quickshell"
         name: "pillLeft"
@@ -270,7 +270,7 @@ ShellRoot {
         description: "Open the chosen icon in the open pill"
         onPressed: if (root.keysPill) root.keysPill.pickEnter()
     }
-    /** Going through the workspaces with Super kept down is not a wish for the pill. */
+    /** Going through the workspaces with the key kept down is not a wish for the pill. */
     Connections {
         target: Hyprland
         enabled: root.keysMode && revealWait.running
@@ -279,13 +279,13 @@ ShellRoot {
                 revealWait.stop();
         }
     }
-    /** Long enough that Super with another key doesn't flash the pill. */
+    /** Long enough that a shortcut on the same key doesn't flash the pill. */
     Timer {
         id: revealWait
         interval: 250
         onTriggered: root.revealMon = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
     }
-    /** In case the release never arrives, as when the screen locks with Super down. */
+    /** In case the release never arrives, as when the screen locks with the key down. */
     Timer {
         interval: 15000
         running: root.revealMon.length > 0

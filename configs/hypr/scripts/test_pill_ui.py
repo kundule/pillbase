@@ -655,10 +655,29 @@ class Rig:
     def type(self, text):
         self.keyboard.type(text)
 
-    def hold_super(self, down):
-        self.keyboard.send(self.keyboard.MODS["logo"][0], down)
-        self.keyboard.request(self.keyboard.keyboard, 2, "uuuu", self.keyboard.MODS["logo"][1] if down else 0, 0, 0, 0)
+    def hold(self, down, mod="ctrl"):
+        """The pill's key as shipped, the left Ctrl, or another modifier."""
+        self.keyboard.send(self.keyboard.MODS[mod][0], down)
+        self.keyboard.request(self.keyboard.keyboard, 2, "uuuu", self.keyboard.MODS[mod][1] if down else 0, 0, 0, 0)
         self.keyboard.roundtrip()
+
+    BINDS = HOME + "/.config/hypr/modules/binds.lua"
+
+    def keep_monitors(self):
+        """Hyprland forgets the monitors set up by command when it reads its config again, so they go in there."""
+        self.write(HOME + "/.config/hypr/modules/monitors.lua", 'hl.monitor({ output = "WAYLAND-1", disabled = true })\n'
+                   'hl.monitor({ output = "%s", mode = "1920x1080@60", position = "0x0", scale = 1 })\n' % self.MON)
+
+    def held_line(self):
+        return [l for l in open(self.BINDS).read().split("\n") if "quickshell:reveal" in l]
+
+    def hold_key(self, combo):
+        """Writes the pill's key into binds.lua, as an editor would."""
+        text = open(self.BINDS).read()
+        self.keep_monitors()
+        self.write(self.BINDS, re.sub(r'hl\.bind\("[^"]*"(,\s*hl\.dsp\.global\("quickshell:reveal"\))', r'hl.bind("%s"\1' % combo, text))
+        self.run("hyprctl", "reload")
+        time.sleep(0.6)
 
     def key(self, key, *mods):
         self.keyboard.key(key, *mods)
@@ -2051,8 +2070,8 @@ def line_signals(r):
 
 
 @check
-def hold_super(r):
-    """Holding Super shows a hidden pill over the windows, which stay put; a quick shortcut doesn't."""
+def hold_key(r):
+    """Holding Ctrl shows a hidden pill over the windows, which stay put; a quick shortcut doesn't."""
     r.window("Editor")
 
     def top():
@@ -2066,40 +2085,56 @@ def hold_super(r):
         r.until(lambda: r.pill()["autoHidden"] and r.pill()["opacity"] == 0, "the pill to hide")
         time.sleep(0.5)
         place = top()
-        r.hold_super(True)
-        r.until(shown, "Super to bring it back")
+        r.hold(True)
+        r.until(shown, "Ctrl to bring it back")
         r.until(lambda: r.pill()["opacity"] == 1, "it to fade in")
-        r.picture("hold-super")
+        r.picture("hold-key")
         time.sleep(1.5)
         need(shown() and top() == place, "it left, or the window moved to %s from %s" % (top(), place))
-        r.hold_super(False)
+        # the mouse is the pill's meanwhile: no window is dragged, and a panel opened with it stays
+        at = r.hypr("clients")[0]["at"]
+        r.click_on(r"^\d\d:\d\d$")
+        r.until(lambda: r.pill()["mode"] not in ("rest", "hover"), "a click with Ctrl held to open the calendar")
+        now = r.hypr("clients")[0]
+        need(now["at"][0] == at[0] and not now["floating"], "the click dragged the window")
+        r.hold(False)
+        time.sleep(0.4)
+        need(r.pill()["mode"] not in ("rest", "hover"), "letting go closed the panel")
+        r.key("Escape")
+        r.until(lambda: r.pill()["mode"] in ("rest", "hover"), "Escape to close it")
+        time.sleep(0.5)
+        r.move(960, 900)
+        r.until(lambda: r.pill()["hidden"], "it to go again")
+        r.hold(True)
+        r.until(shown, "Ctrl to bring it back again")
+        r.hold(False)
         r.until(lambda: r.pill()["hidden"], "it to go again")
         need(top() == place, "the window moved")
-        r.key("j", "logo")
+        r.key("j", "ctrl")
         for _ in range(8):
             need(not shown(), "a quick shortcut showed it")
             time.sleep(0.06)
-        # a shortcut that changes what the keys do, before Super is up
-        r.hold_super(True)
-        r.until(shown, "Super to bring it back")
+        # a shortcut that changes what the keys do, before Ctrl is up
+        r.hold(True)
+        r.until(shown, "Ctrl to bring it back")
         r.lua('hl.define_submap("held-test", function() hl.bind("F12", hl.dsp.submap("reset")) end)')
         r.dispatch('hl.dsp.submap("held-test")')
-        r.hold_super(False)
+        r.hold(False)
         r.dispatch('hl.dsp.submap("reset")')
         r.until(lambda: r.pill()["hidden"], "it to go although another mode was on")
         r.ipc("test", "setFlag", "pillHideSuper", "false")
-        r.hold_super(True)
+        r.hold(True)
         time.sleep(0.6)
         need(not shown(), "it showed with the setting off")
     finally:
-        r.hold_super(False)
+        r.hold(False)
         r.ipc("test", "setFlag", "pillHideSuper", "true")
         r.ipc("test", "setFlag", "pillAutoHide", "false")
 
 
 @check
 def keyboard_only(r):
-    """Set to keyboard only, the mouse opens nothing; held Super does, arrows choose, Enter opens, and the keys go back."""
+    """Set to keyboard only, the mouse opens nothing; its held key does, arrows choose, Enter opens, and the keys go back."""
     r.dispatch("hl.dsp.focus({ workspace = 1 })")
     r.window("Editor")
     r.window("Far", 2)
@@ -2123,6 +2158,7 @@ def keyboard_only(r):
 
     def on_super():
         return sorted((b["key"].upper(), b["dispatcher"]) for b in r.hypr("binds") if b["modmask"] == 64 and b["key"].upper() in ("LEFT", "RIGHT", "RETURN"))
+    r.hold_key("Super_L")
     usual = on_super()
     r.ipc("test", "setFlag", "expandMode", '"keys"')
     try:
@@ -2138,7 +2174,7 @@ def keyboard_only(r):
         r.move(500, 800)
         need(workspace() == 1, "a click on the resting pill switched workspace")
         # held: arrows and Enter
-        r.hold_super(True)
+        r.hold(True, "logo")
         r.until(lambda: mode() == "hover", "Super to open it")
         r.settled()
         need(mark() is None, "something is chosen before a key was pressed")
@@ -2154,16 +2190,16 @@ def keyboard_only(r):
         need(workspace() == 1, "the arrows switched workspace")
         press("Return")
         r.opened("power")
-        r.hold_super(False)
+        r.hold(False, "logo")
         time.sleep(0.4)
         r.opened("power")
         r.key("Escape")
         r.until(lambda: mode() == "rest", "Escape to close the panel")
         # let go: closed, and the shortcuts are what they were
-        r.hold_super(True)
+        r.hold(True, "logo")
         r.until(lambda: mode() == "hover", "Super to open it again")
         need(mark() is None, "the last choice was kept")
-        r.hold_super(False)
+        r.hold(False, "logo")
         r.until(lambda: mode() == "rest", "letting go to close it")
         r.until(lambda: on_super() == usual, "the shortcuts to come back: %s, were %s" % (on_super(), usual))
         r.key("Right", "logo")
@@ -2172,7 +2208,7 @@ def keyboard_only(r):
         r.until(lambda: workspace() == 1, "Super+Left to go back")
         need(mode() != "hover", "a quick shortcut opened it")
         # switching with Super kept down doesn't open it
-        r.hold_super(True)
+        r.hold(True, "logo")
         time.sleep(0.1)
         press("Right")
         for _ in range(10):
@@ -2180,13 +2216,13 @@ def keyboard_only(r):
             time.sleep(0.06)
         press("Left")
         r.until(lambda: workspace() == 1, "the second switch, Super still down")
-        r.hold_super(False)
+        r.hold(False, "logo")
         # the other shortcuts work while it is open
-        r.hold_super(True)
+        r.hold(True, "logo")
         r.until(lambda: mode() == "hover", "Super to open it")
         press("space")
         r.opened("launcher")
-        r.hold_super(False)
+        r.hold(False, "logo")
         r.key("Escape")
         r.until(lambda: mode() == "rest", "the launcher to close")
         need(on_super() == usual, "the launcher kept the arrows")
@@ -2200,11 +2236,11 @@ def keyboard_only(r):
         time.sleep(0.8)
         need(r.pill()["hidden"], "the mouse brought it back")
         r.move(500, 800)
-        r.hold_super(True)
+        r.hold(True, "logo")
         r.until(lambda: mode() == "hover" and r.pill()["opacity"] == 1, "Super to bring it back, open")
         time.sleep(1.5)
         need(mode() == "hover" and r.hypr("clients")[0]["at"] == place, "it left, or the window moved")
-        r.hold_super(False)
+        r.hold(False, "logo")
         r.until(lambda: r.pill()["hidden"], "it to go again")
         time.sleep(0.4)
         need(r.hypr("clients")[0]["at"] == place, "the window moved after it")
@@ -2212,15 +2248,125 @@ def keyboard_only(r):
         # over a fullscreen window it stays away and leaves the arrows alone
         r.dispatch('hl.dsp.window.fullscreen({ window = "title:Editor" })')
         r.until(lambda: r.pill()["fullscreen"], "fullscreen")
-        r.hold_super(True)
+        r.hold(True, "logo")
         time.sleep(0.6)
         need(r.pill()["hidden"] and on_super() == usual, "it came over a fullscreen window")
-        r.hold_super(False)
+        r.hold(False, "logo")
         r.dispatch('hl.dsp.window.fullscreen({ window = "title:Editor" })')
+        # with Ctrl as the key the arrows go with that, and Super keeps its own
+        r.hold_key("Control_L")
+        r.move(500, 800)
+        r.hold(True)
+        r.until(lambda: mode() == "hover", "Ctrl to open it")
+        press("Right")
+        r.until(mark, "Ctrl+Right to choose")
+        need(on_super() == usual and workspace() == 1, "Super's shortcuts were touched")
+        r.hold(False)
+        r.until(lambda: mode() == "rest", "letting go of Ctrl to close it")
+        # and with a key that is no modifier, the plain arrows
+        r.hold_key("F9")
+        r.keyboard.send(67, True)
+        r.keyboard.roundtrip()
+        r.until(lambda: mode() == "hover", "F9 to open it")
+        press("Right")
+        r.until(mark, "Right on its own to choose")
+        r.keyboard.send(67, False)
+        r.keyboard.roundtrip()
+        r.until(lambda: mode() == "rest", "letting go of F9 to close it")
     finally:
-        r.hold_super(False)
+        r.hold_key("Control_L")
+        r.hold(False, "logo")
         r.ipc("test", "setFlag", "pillAutoHide", "false")
         r.ipc("test", "setFlag", "expandMode", '"hover"')
+
+
+@check
+def hold_key_choice(r):
+    """The key to hold is chosen in Settings by pressing it: a modifier, a combo, any other key or a side button."""
+    r.keep_monitors()
+    r.ipc("test", "setFlag", "pillHideDelay", "1")
+    r.ipc("test", "setFlag", "pillAutoHide", "true")
+
+    def tap(code):
+        for down in (True, False):
+            r.keyboard.send(code, down)
+            r.keyboard.roundtrip()
+            time.sleep(0.05)
+
+    def listen(shows):
+        r.click_on(shows)
+        r.until(lambda: r.find("^Press a key"), "it to listen")
+
+    def chosen(combo, shows):
+        r.until(lambda: len(r.held_line()) == 1 and '"%s"' % combo in r.held_line()[0], "%s in binds.lua, which has %s" % (combo, r.held_line()))
+        r.until(lambda: r.find("^%s$" % shows), shows + " in Settings")
+        time.sleep(0.8)  # Hyprland takes it over
+        r.move(960, 1000)
+        r.until(lambda: r.pill()["hidden"], "the pill to hide")
+
+    def works(down, up, what):
+        down()
+        r.until(lambda: not r.pill()["hidden"], what + " to bring the pill up")
+        up()
+        r.until(lambda: r.pill()["hidden"], "letting go of %s to hide it" % what)
+
+    def key(code):
+        return lambda: (r.keyboard.send(code, True), r.keyboard.roundtrip()), lambda: (r.keyboard.send(code, False), r.keyboard.roundtrip())
+    try:
+        r.ipc("pill", "page", r.MON, "settings")
+        r.until(lambda: r.state()["page"], "Settings", 10)
+        r.ipc("test", "openPage", "pill")
+        r.click_on("^Behaviour$")
+        listen("^Left Ctrl$")
+        r.picture("hold-key-listening")
+        tap(30)
+        r.until(lambda: r.find("needed for typing"), "a word about the A key")
+        r.hold(True, "logo")
+        tap(16)
+        r.hold(False, "logo")
+        time.sleep(0.4)
+        need("Control_L" in r.held_line()[0], "a refused key was taken: %s" % r.held_line())
+        if not r.find("^Press a key"):
+            r.ipc("pill", "page", r.MON, "settings")
+            r.until(lambda: r.state()["page"], "Settings", 10)
+            r.ipc("test", "openPage", "pill")
+            r.click_on("^Behaviour$")
+            listen("^Left Ctrl$")
+        tap(56)
+        chosen("Alt_L", "Left Alt")
+        works(lambda: r.hold(True, "alt"), lambda: r.hold(False, "alt"), "Alt")
+        listen("^Left Alt$")
+        tap(67)
+        chosen("F9", "F9")
+        works(*key(67), "F9")
+        listen("^F9$")
+        tap(70)
+        chosen("code:78", "Key 78")
+        works(*key(70), "Scroll Lock")
+        listen("^Key 78$")
+        tap(58)
+        r.until(lambda: r.find("lock key can't be held"), "a word about Caps Lock")
+        tap(58)
+        r.mouse.button(True, 0x113)
+        r.mouse.button(False, 0x113)
+        chosen("mouse:275", "Mouse back button")
+        works(lambda: r.mouse.button(True, 0x113), lambda: r.mouse.button(False, 0x113), "the side button")
+        listen("^Mouse back button$")
+        r.hold(True, "ctrl")
+        tap(57)
+        r.hold(False, "ctrl")
+        chosen("CTRL + Space", "Ctrl \\+ Space")
+        listen("^Ctrl \\+ Space$")
+        tap(29)
+        chosen("Control_L", "Left Ctrl")
+        works(lambda: r.hold(True), lambda: r.hold(False), "Ctrl")
+        listen("^Left Ctrl$")
+        tap(1)
+        r.until(lambda: r.find("^Left Ctrl$"), "Escape to keep the old key")
+        r.picture("hold-key-settings")
+    finally:
+        r.hold_key("Control_L")
+        r.ipc("test", "setFlag", "pillAutoHide", "false")
 
 
 @check

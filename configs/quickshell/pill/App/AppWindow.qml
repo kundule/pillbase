@@ -31,6 +31,8 @@ FloatingWindow {
     property string current: ""
     property var history: []
     property int histIndex: -1
+    /** What gets the mouse's side buttons in place of back and forward, through takeSide(button, modifiers). */
+    property Item sideTaker: null
     property var pending: null
     property real keepScroll: -1
 
@@ -560,8 +562,15 @@ FloatingWindow {
         MouseArea {
             anchors.fill: parent
             z: 30
-            acceptedButtons: Qt.BackButton | Qt.ForwardButton
-            onPressed: (mouse) => mouse.button === Qt.BackButton ? win.back() : win.forward()
+            acceptedButtons: Qt.BackButton | Qt.ForwardButton | (win.sideTaker ? Qt.ExtraButton3 | Qt.ExtraButton4 : 0)
+            onPressed: (mouse) => {
+                if (win.sideTaker)
+                    win.sideTaker.takeSide(mouse.button, mouse.modifiers);
+                else if (mouse.button === Qt.BackButton)
+                    win.back();
+                else
+                    win.forward();
+            }
             onWheel: (wheel) => {
                 if (!(wheel.modifiers & Qt.ControlModifier)) {
                     wheel.accepted = false;

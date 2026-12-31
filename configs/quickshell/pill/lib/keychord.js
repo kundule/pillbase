@@ -70,16 +70,70 @@ function chord(key, modifiers) {
     return parts.join(" + ");
 }
 
+/** Keys whose stored name isn't what people call them. */
+var SPOKEN = {
+    Control_L: "Left Ctrl", Control_R: "Right Ctrl", Alt_L: "Left Alt", Alt_R: "Right Alt", ISO_Level3_Shift: "AltGr",
+    Shift_L: "Left Shift", Shift_R: "Right Shift", Super_L: "Left Super", Super_R: "Right Super",
+    "mouse:274": "Middle mouse button", "mouse:275": "Mouse back button", "mouse:276": "Mouse forward button"
+};
+
+/** A modifier key on its own, by scan code: Qt's key doesn't tell left from right. */
+var MODIFIER_CODES = {
+    37: "Control_L", 105: "Control_R", 64: "Alt_L", 108: "Alt_R", 50: "Shift_L", 62: "Shift_R", 133: "Super_L", 134: "Super_R"
+};
+
+/** What the pill needs for itself while its key is held, and what a text field can't do without. */
+var EDITING = {
+    0x01000000: true, 0x01000001: true, 0x01000002: true, 0x01000003: true, 0x01000004: true, 0x01000005: true,
+    0x01000007: true, 0x01000010: true, 0x01000011: true, 0x01000012: true, 0x01000013: true, 0x01000014: true,
+    0x01000015: true, 0x01000016: true, 0x01000017: true
+};
+
+/** The combo for a modifier key pressed alone, or null. */
+function loneModifier(key, scanCode) {
+    if (key === 0x01001103)
+        return "ISO_Level3_Shift";
+    return MODIFIER_KEYS[key] && MODIFIER_CODES[scanCode] || null;
+}
+
+/**
+ * A key to hold, as { combo } or { error }. Any key will do, by number when it has no name here, except one that would
+ * be missed while typing.
+ */
+function holdChord(key, modifiers, scanCode) {
+    var mods = modNames(modifiers);
+    if (EDITING[key])
+        return { error: "That key is needed for typing, pick another" };
+    if (key === 0x01000024 || key === 0x01000025)
+        return { error: "A lock key can't be held for this, pick another" };
+    var types = key >= 0x20 && key < 0x01000000;
+    if (types && !mods.some(function (m) { return m !== "SHIFT"; }))
+        return { error: "That key is needed for typing. Add Ctrl, Alt or Super, or pick another" };
+    var name = keyName(key) || (scanCode > 8 ? "code:" + scanCode : "");
+    return name.length > 0 ? { combo: mods.concat([name]).join(" + ") } : { error: "That key can't be used, pick another" };
+}
+
+/** The modifiers that are down while a combo is held, "CTRL" for the left Ctrl key and "" for F9. */
+function heldMods(combo) {
+    var lone = { Control: "CTRL", Alt: "ALT", Shift: "SHIFT", Super: "SUPER" };
+    var parts = String(combo).split("+").map(function (k) { return k.trim(); }).filter(function (k) { return k.length > 0; });
+    var key = parts.pop() || "";
+    var m = key.match(/^(Control|Alt|Shift|Super)_[LR]$/);
+    if (m && parts.indexOf(lone[m[1]]) < 0)
+        parts.push(lone[m[1]]);
+    return parts.join(" + ");
+}
+
 /**
  * Display form of a stored combo, cased like KeyCap: "SUPER + Return" reads "Super + Return".
  */
 function pretty(combo) {
     return String(combo).split("+").map(function (k) { return k.trim(); })
         .filter(function (k) { return k.length > 0; })
-        .map(function (k) { return k.length > 1 ? k.charAt(0).toUpperCase() + k.slice(1).toLowerCase() : k.toUpperCase(); })
+        .map(function (k) { return SPOKEN[k] ? SPOKEN[k] : /^code:/.test(k) ? "Key " + k.slice(5) : k.length > 1 ? k.charAt(0).toUpperCase() + k.slice(1).toLowerCase() : k.toUpperCase(); })
         .join(" + ");
 }
 
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { chord, pretty };
+    module.exports = { chord, pretty, loneModifier, holdChord, heldMods };
 }

@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import "../lib/keychord.js" as Chord
 
 /**
  * 声 Dictation, from Lumen by Aprameyan Srinivasa Raghavan (MIT; the notice is in
@@ -77,29 +78,6 @@ Singleton {
      */
     property string keyLabel: "Right Alt"
 
-    readonly property var keyNames: ({
-            "Alt_R": "Right Alt",
-            "ISO_Level3_Shift": "AltGr",
-            "Alt_L": "Left Alt",
-            "Control_R": "Right Ctrl",
-            "Control_L": "Left Ctrl",
-            "Shift_R": "Right Shift",
-            "Shift_L": "Left Shift",
-            "Super_R": "Right Super",
-            "Super_L": "Left Super",
-            "SUPER": "Super",
-            "CTRL": "Ctrl",
-            "ALT": "Alt",
-            "SHIFT": "Shift"
-        })
-
-    function prettyCombo(combo) {
-        return combo.split("+").map(function (p) {
-            const k = p.trim();
-            return root.keyNames[k] || (k.length === 1 ? k.toUpperCase() : k);
-        }).join(" + ");
-    }
-
     FileView {
         path: Quickshell.env("HOME") + "/.config/hypr/modules/binds.lua"
         watchChanges: true
@@ -112,7 +90,7 @@ Singleton {
                     continue;
                 const m = l.match(/hl\.bind\(\s*(mod\s*\.\.\s*)?"([^"]*)"/);
                 if (m) {
-                    root.keyLabel = root.prettyCombo((m[1] ? mod : "") + m[2]);
+                    root.keyLabel = Chord.pretty((m[1] ? mod : "") + m[2]);
                     return;
                 }
             }

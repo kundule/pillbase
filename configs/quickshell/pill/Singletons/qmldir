@@ -40,6 +40,7 @@ singleton WallCycle WallCycle.qml
 singleton WallCover WallCover.qml
 singleton Workshop Workshop.qml
 singleton Dictate Dictate.qml
+singleton HoldKey HoldKey.qml
 singleton GameModels GameModels.qml
 singleton UpdateGuard UpdateGuard.qml
 singleton TextAi TextAi.qml
